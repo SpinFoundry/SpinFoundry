@@ -636,13 +636,13 @@
     }
     .timed-start-btn:active { transform: scale(0.96); }
 
-    /* Double Progression One-Tap Bar */
+    /* Double Progression & Adaptive Advice Bar */
     .progress-nudge {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 7px 10px;
+      padding: 8px 10px;
       border-radius: 10px;
       background: var(--ok-soft);
       border: 1px solid rgba(16, 185, 129, 0.3);
@@ -650,6 +650,56 @@
       font-size: 12px;
       font-weight: 700;
       color: var(--ok);
+    }
+    .progress-nudge.accent {
+      background: var(--accent-soft);
+      border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+      color: var(--accent);
+    }
+    .progress-nudge.warn {
+      background: var(--warn-soft);
+      border-color: rgba(245, 158, 11, 0.35);
+      color: var(--warn);
+    }
+    .progress-nudge-sub {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* History Filter Pills & Pulse */
+    .filter-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      margin-bottom: 10px;
+      padding-bottom: 2px;
+    }
+    .filter-row::-webkit-scrollbar { display: none; }
+    .filter-pill {
+      flex: 0 0 auto;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .filter-pill.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    .pulse-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 10px;
     }
 
     /* Cue & Machine Note */
@@ -1115,6 +1165,7 @@
         <div class="field-group">
           <select id="statsExoSelect" class="og-select"></select>
         </div>
+        <div id="statsExoAdvice" style="margin-bottom:10px;"></div>
         <div class="grid-3" id="statsExoKpis" style="margin-bottom:12px;"></div>
         <div id="statsExoChart" style="width:100%;overflow:hidden;"></div>
       </div>
@@ -1154,6 +1205,21 @@
         </div>
       </div>
 
+      <!-- Training Pulse Heuristic Card -->
+      <div class="og-card" id="historyPulseCard"></div>
+
+      <!-- Journal Filters -->
+      <div class="og-section-label">Journal des séances</div>
+      <div class="filter-row" id="historyFilterBar">
+        <button type="button" class="filter-pill active" data-hfilter="all">Toutes</button>
+        <button type="button" class="filter-pill" data-hfilter="A">Séance A</button>
+        <button type="button" class="filter-pill" data-hfilter="B">Séance B</button>
+        <button type="button" class="filter-pill" data-hfilter="pr">🏆 Avec PR</button>
+        <button type="button" class="filter-pill" data-hfilter="sauna">Sauna</button>
+      </div>
+      <div id="historyList"></div>
+
+      <div class="og-section-label" style="margin-top:20px;">Préférences &amp; Sauvegarde</div>
       <!-- Appearance -->
       <div class="og-card">
         <div class="og-card-header">
@@ -1191,9 +1257,6 @@
           </label>
         </div>
       </div>
-
-      <div class="og-section-label">Journal des séances</div>
-      <div id="historyList"></div>
     </section>
 
   </main>
@@ -1277,16 +1340,6 @@
         </div>
         <div class="og-switch" id="switchFinishSauna"></div>
       </label>
-
-      <div class="field-group">
-        <label class="field-label">Ressenti L5-S1 (lombaires)</label>
-        <div class="seg-bar" id="finishL5s1Bar" style="margin-bottom:0;">
-          <button type="button" class="seg-btn active" data-l5s1="0">RAS (0)</button>
-          <button type="button" class="seg-btn" data-l5s1="1">1–2 / 10</button>
-          <button type="button" class="seg-btn" data-l5s1="3">3 / 10</button>
-          <button type="button" class="seg-btn" data-l5s1="4">&gt; 3 / 10</button>
-        </div>
-      </div>
 
       <div class="field-group">
         <label class="field-label" for="finishNotesInput">Notes / Énergie</label>
@@ -1749,6 +1802,7 @@
       let currentTab = 'workout';
       let currentPlanTab = 'A';
       let statsPeriod = 'month';
+      let historyFilter = 'all';
       let selectedStatsExoId = 'a_incline_press';
 
       let currentUsername = localStorage.getItem(KEY_ACTIVE_USER) || '';
@@ -1759,7 +1813,7 @@
       let sessions = [];
       let allSets = [];
       let activeWorkout = null;
-      let finishModalState = { sauna: false, l5s1: 0 };
+      let finishModalState = { sauna: false };
 
       let workoutClockInterval = null;
       let restTimerInterval = null;
@@ -2165,18 +2219,284 @@
         );
       }
 
+      function detectExerciseStep(hist, ex) {
+        const weights = new Set();
+        hist.forEach((entry) => {
+          entry.sets.forEach((s) => {
+            const w = Number(s.weight_kg);
+            if (w > 0) weights.add(w);
+          });
+        });
+        const sortedW = Array.from(weights).sort((a, b) => a - b);
+        let minStep = Infinity;
+        for (let i = 1; i < sortedW.length; i++) {
+          const diff = Math.round((sortedW[i] - sortedW[i - 1]) * 4) / 4;
+          if (diff >= 0.5 && diff <= 10 && diff < minStep) minStep = diff;
+        }
+        if (minStep !== Infinity) return minStep;
+
+        const lastW = sortedW.length ? sortedW[sortedW.length - 1] : 0;
+        if (ex?.isAssisted) return lastW > 0 && lastW <= 15 ? 2.5 : 5;
+        if (ex?.chain === 'jambes') return lastW >= 60 ? 5 : 2.5;
+        if (ex?.chain === 'poussee' || ex?.chain === 'tirage') return lastW >= 40 ? 2.5 : 2;
+        return lastW >= 10 ? 2 : 1;
+      }
+
+      function roundToStep(value, step) {
+        if (!step || step <= 0) return Math.round(value * 2) / 2;
+        return Math.max(0, Math.round(value / step) * step);
+      }
+
+      function computeLinearSlopePerMonth(samples) {
+        // samples: [{ tDays, value }]
+        if (samples.length < 2) return null;
+        const n = samples.length;
+        const meanX = samples.reduce((acc, p) => acc + p.tDays, 0) / n;
+        const meanY = samples.reduce((acc, p) => acc + p.value, 0) / n;
+        let num = 0, den = 0;
+        samples.forEach((p) => {
+          const dx = p.tDays - meanX;
+          num += dx * (p.value - meanY);
+          den += dx * dx;
+        });
+        if (den < 1e-6) return 0;
+        return Math.round(((num / den) * 30) * 10) / 10;
+      }
+
+      function analyzeExerciseProgression(exerciseId, planExoOverride) {
+        const ex = planExoOverride || findPlanExercise(exerciseId) || {
+          id: exerciseId, sets: 3, repMin: 10, repMax: 12, isAssisted: false, isTimed: false, chain: 'poussee'
+        };
+        const hist = getExerciseSessionHistory(exerciseId);
+        if (!hist.length) {
+          return {
+            status: 'Nouveau',
+            badgeType: 'accent',
+            showBanner: false,
+            title: '',
+            reason: 'Première séance sur cet exercice : trouvez une charge propre.',
+            actionLabel: '',
+            suggestedWeight: null,
+            suggestedReps: ex.repMin || 10,
+            stepKg: detectExerciseStep([], ex),
+            trendPerMonth: null,
+            daysSinceLast: null
+          };
+        }
+
+        const latest = hist[hist.length - 1];
+        const lastSets = [...latest.sets].sort((a, b) => a.set_number - b.set_number);
+        const daysSinceLast = Math.floor((Date.now() - new Date(latest.session.started_at).getTime()) / 86400000);
+        const step = detectExerciseStep(hist, ex);
+
+        // Compute session-level performance scores for trend regression (last 6 sessions)
+        const recent = hist.slice(-6);
+        const t0 = new Date(recent[0].session.started_at).getTime();
+        const trendSamples = recent.map((entry) => {
+          const tDays = (new Date(entry.session.started_at).getTime() - t0) / 86400000;
+          if (ex.isTimed) {
+            const bestSec = Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
+            return { tDays, value: bestSec };
+          }
+          if (ex.isAssisted) {
+            const minW = Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0));
+            const maxR = Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
+            // Lower counterweight = higher score
+            return { tDays, value: -minW + maxR * 0.25 };
+          }
+          const best1RM = Math.max(...entry.sets.map((s) => estimate1RM(s.weight_kg, s.reps)));
+          return { tDays, value: best1RM };
+        });
+        const trendPerMonth = computeLinearSlopePerMonth(trendSamples);
+
+        // Timed exercise heuristic (Planche latérale / Dead hang)
+        if (ex.isTimed) {
+          const targetSets = ex.sets || 2;
+          const repMax = ex.repMax || 30;
+          const allHitMax = lastSets.length >= targetSets && lastSets.every((s) => Number(s.reps) >= repMax);
+          if (allHitMax) {
+            const nextSec = Math.max(...lastSets.map((s) => Number(s.reps) || repMax)) + 5;
+            return {
+              status: 'Prêt à allonger',
+              badgeType: 'ok',
+              showBanner: true,
+              title: `+5 s conseillé (${nextSec}s)`,
+              reason: `Toutes les séries tenues ≥ ${repMax}s la dernière fois.`,
+              actionLabel: `Viser ${nextSec}s`,
+              suggestedWeight: 0,
+              suggestedReps: nextSec,
+              stepKg: 0,
+              trendPerMonth,
+              daysSinceLast
+            };
+          }
+          return {
+            status: trendPerMonth > 0 ? 'En progression' : 'Consolidation',
+            badgeType: 'accent',
+            showBanner: false,
+            title: '',
+            reason: `Dernière séance : ${lastSets.map((s) => s.reps + 's').join(' / ')}`,
+            actionLabel: '',
+            suggestedWeight: 0,
+            suggestedReps: ex.repMin || 25,
+            stepKg: 0,
+            trendPerMonth,
+            daysSinceLast
+          };
+        }
+
+        // Weighted / Assisted exercises
+        const targetSets = ex.sets || 3;
+        const repMin = ex.repMin || 10;
+        const repMax = ex.repMax || 12;
+        const lastWeights = lastSets.map((s) => Number(s.weight_kg) || 0);
+        const refWeight = ex.isAssisted ? Math.min(...lastWeights) : Math.max(...lastWeights);
+        const repsList = lastSets.map((s) => Number(s.reps) || 0);
+        const repsSummary = repsList.join('/');
+
+        // SIGNAL 1: Reprise après pause (>= 14 jours)
+        if (daysSinceLast >= 14 && refWeight > 0) {
+          const rawTarget = ex.isAssisted ? refWeight * 1.1 : refWeight * 0.9;
+          let repriseWeight = roundToStep(rawTarget, step);
+          if (repriseWeight === refWeight) {
+            repriseWeight = ex.isAssisted ? refWeight + step : Math.max(0, refWeight - step);
+          }
+          return {
+            status: 'Reprise douce',
+            badgeType: 'warn',
+            showBanner: true,
+            title: `Reprise après ${daysSinceLast} j`,
+            reason: `Charge allégée de ~10 % conseillée pour protéger les tendons.`,
+            actionLabel: `Appliquer ${repriseWeight} kg`,
+            suggestedWeight: repriseWeight,
+            suggestedReps: repMin,
+            stepKg: step,
+            trendPerMonth,
+            daysSinceLast
+          };
+        }
+
+        // Helper: compute Epley-matched target reps for newWeight
+        const computeTargetReps = (newW) => {
+          if (ex.isAssisted || newW <= 0 || refWeight <= 0) return repMin;
+          const prev1RM = estimate1RM(refWeight, repMax);
+          const rawReps = Math.round(((prev1RM / newW) - 1) * 30);
+          return Math.max(repMin, Math.min(repMax, rawReps || repMin));
+        };
+
+        // SIGNAL 2: Double progression validée (toutes séries >= repMax)
+        const allHitMax = lastSets.length >= targetSets && repsList.every((r) => r >= repMax);
+        if (allHitMax && (refWeight > 0 || !ex.isAssisted)) {
+          const newW = ex.isAssisted ? Math.max(0, roundToStep(refWeight - step, step)) : roundToStep(refWeight + step, step);
+          const targetR = computeTargetReps(newW);
+          const sign = ex.isAssisted ? '-' : '+';
+          return {
+            status: 'Prêt à monter',
+            badgeType: 'ok',
+            showBanner: true,
+            title: `${ex.isAssisted ? '↓' : '↑'} ${sign}${step} kg conseillé`,
+            reason: `Plafond validé (${repsSummary} @ ${refWeight} kg) • cible ${targetR} reps.`,
+            actionLabel: `Appliquer ${newW} kg × ${targetR}`,
+            suggestedWeight: newW,
+            suggestedReps: targetR,
+            stepKg: step,
+            trendPerMonth,
+            daysSinceLast
+          };
+        }
+
+        // SIGNAL 3: Quasi-plafond sur 2 séances consécutives (ex: 12/12/11 deux fois)
+        if (hist.length >= 2) {
+          const prevEntry = hist[hist.length - 2];
+          const prevSets = [...prevEntry.sets].sort((a, b) => a.set_number - b.set_number);
+          const prevW = ex.isAssisted
+            ? Math.min(...prevSets.map((s) => Number(s.weight_kg) || 0))
+            : Math.max(...prevSets.map((s) => Number(s.weight_kg) || 0));
+          const sameWeight = Math.abs(prevW - refWeight) < 0.01;
+          const nearCap = (setsArr) => {
+            if (setsArr.length < targetSets) return false;
+            const totalReps = setsArr.slice(0, targetSets).reduce((a, s) => a + (Number(s.reps) || 0), 0);
+            const capTotal = targetSets * repMax;
+            return totalReps >= capTotal - 1 && setsArr[0].reps >= repMax;
+          };
+          if (sameWeight && nearCap(lastSets) && nearCap(prevSets)) {
+            const newW = ex.isAssisted ? Math.max(0, roundToStep(refWeight - step, step)) : roundToStep(refWeight + step, step);
+            return {
+              status: 'Prêt à tenter',
+              badgeType: 'accent',
+              showBanner: true,
+              title: `Quasi-plafond depuis 2 séances`,
+              reason: `À 1 rep du max (${repsSummary}) → tentez ${newW} kg × ${repMin} aujourd’hui.`,
+              actionLabel: `Tenter ${newW} kg × ${repMin}`,
+              suggestedWeight: newW,
+              suggestedReps: repMin,
+              stepKg: step,
+              trendPerMonth,
+              daysSinceLast
+            };
+          }
+        }
+
+        // SIGNAL 4: Plateau ou fatigue (3+ séances, pente 1RM <= 0)
+        if (hist.length >= 3 && trendPerMonth !== null && trendPerMonth <= 0) {
+          const last3 = trendSamples.slice(-3);
+          const dropPct = last3[0].value > 0
+            ? ((last3[last3.length - 1].value - last3[0].value) / last3[0].value) * 100
+            : 0;
+          if (!ex.isAssisted && dropPct <= -5 && refWeight > step) {
+            const deloadW = roundToStep(refWeight * 0.9, step);
+            return {
+              status: 'Fatigue / Deload',
+              badgeType: 'warn',
+              showBanner: true,
+              title: `Baisse récente détectée`,
+              reason: `1RM en recul sur 3 séances → séance de décharge légère conseillée.`,
+              actionLabel: `Deload ${deloadW} kg`,
+              suggestedWeight: deloadW,
+              suggestedReps: repMin,
+              stepKg: step,
+              trendPerMonth,
+              daysSinceLast
+            };
+          }
+          const nextRepS1 = Math.min(repMax, (repsList[0] || repMin) + 1);
+          return {
+            status: 'Plateau',
+            badgeType: 'warn',
+            showBanner: true,
+            title: `Plateau sur 3+ séances`,
+            reason: `Charge stable (${refWeight} kg) → visez +1 rep sur la série 1 (${nextRepS1} reps).`,
+            actionLabel: `Viser ${nextRepS1} reps en S1`,
+            suggestedWeight: refWeight,
+            suggestedReps: nextRepS1,
+            onlyFirstSetRep: true,
+            stepKg: step,
+            trendPerMonth,
+            daysSinceLast
+          };
+        }
+
+        return {
+          status: trendPerMonth > 0 ? 'En progression' : 'Consolidation',
+          badgeType: trendPerMonth > 0 ? 'ok' : 'accent',
+          showBanner: false,
+          title: '',
+          reason: `Dernière séance : ${repsSummary} @ ${refWeight} kg • pas détecté ${step} kg.`,
+          actionLabel: '',
+          suggestedWeight: null,
+          suggestedReps: repMin,
+          stepKg: step,
+          trendPerMonth,
+          daysSinceLast
+        };
+      }
+
       function getPreviousExerciseData(exerciseId) {
         const hist = getExerciseSessionHistory(exerciseId);
-        if (hist.length === 0) return { lastSets: [], readyToProgress: false };
+        if (hist.length === 0) return { lastSets: [], advice: analyzeExerciseProgression(exerciseId) };
         const latest = hist[hist.length - 1];
         const sortedSets = [...latest.sets].sort((a, b) => a.set_number - b.set_number);
-
-        const planExo = findPlanExercise(exerciseId);
-        let readyToProgress = false;
-        if (planExo && !planExo.isTimed && sortedSets.length >= planExo.sets) {
-          readyToProgress = sortedSets.every((s) => Number(s.reps) >= Number(planExo.repMax));
-        }
-        return { lastSets: sortedSets, readyToProgress, lastDate: latest.session.started_at };
+        return { lastSets: sortedSets, advice: analyzeExerciseProgression(exerciseId), lastDate: latest.session.started_at };
       }
 
       function estimate1RM(weight, reps) {
@@ -2310,7 +2630,7 @@
             perSide: Boolean(ex.perSide),
             cue: ex.cue || '',
             note: ex.note || '',
-            readyToProgress: prev.readyToProgress,
+            advice: prev.advice,
             progressionApplied: false,
             cueOpen: false,
             skipped: false,
@@ -2418,15 +2738,21 @@
         const stepDelta = ex.isTimed ? 5 : 1;
 
         let progressNudgeHtml = '';
-        if (ex.readyToProgress && !ex.progressionApplied && !ex.isTimed) {
-          const step = getProgressionStep(ex);
-          const sign = step > 0 ? '+' : '';
+        const adv = ex.advice;
+        if (adv && adv.showBanner && !ex.progressionApplied) {
+          const tone = adv.badgeType === 'warn' ? 'warn' : (adv.badgeType === 'accent' ? 'accent' : '');
+          const btnClass = adv.badgeType === 'ok' ? 'og-btn-ok' : (adv.badgeType === 'accent' ? 'og-btn-primary' : '');
           progressNudgeHtml = `
-            <div class="progress-nudge">
-              <span>${ex.isAssisted ? '↓ Prêt à réduire le contrepoids' : '↑ Prêt à monter la charge'}</span>
-              <button type="button" class="og-btn og-btn-xs og-btn-ok" data-apply-progress="${exIdx}">
-                Appliquer ${sign}${step} kg
-              </button>
+            <div class="progress-nudge ${tone}">
+              <div style="min-width:0;">
+                <div>💡 ${escapeHtml(adv.title)}</div>
+                <div class="progress-nudge-sub">${escapeHtml(adv.reason)}</div>
+              </div>
+              ${adv.actionLabel ? `
+                <button type="button" class="og-btn og-btn-xs ${btnClass}" data-apply-progress="${exIdx}" style="flex-shrink:0;">
+                  ${escapeHtml(adv.actionLabel)}
+                </button>
+              ` : ''}
             </div>
           `;
         }
@@ -2857,11 +3183,8 @@
           <div class="kpi-tile"><div class="og-label-sm">Volume</div><div class="kpi-val">${Math.round(tonnage)} kg</div></div>
         `;
 
-        finishModalState = { sauna: false, l5s1: 0 };
+        finishModalState = { sauna: false };
         $('switchFinishSauna').classList.remove('on');
-        document.querySelectorAll('#finishL5s1Bar .seg-btn').forEach((b) => {
-          b.classList.toggle('active', b.dataset.l5s1 === '0');
-        });
         $('finishNotesInput').value = '';
         $('modalFinish').classList.remove('hidden');
       }
@@ -2901,7 +3224,6 @@
         const metaPayload = {
           plan: activeWorkout.planKey,
           sauna: finishModalState.sauna,
-          l5s1: finishModalState.l5s1,
           options: didAnyOption,
           text: $('finishNotesInput').value.trim()
         };
@@ -3140,6 +3462,27 @@
       function renderExerciseProgression(exerciseId) {
         const ex = findPlanExercise(exerciseId) || { id: exerciseId, name: exerciseId, isAssisted: false, isTimed: false };
         const hist = getExerciseSessionHistory(exerciseId);
+        const advice = analyzeExerciseProgression(exerciseId, ex);
+
+        const adviceBox = $('statsExoAdvice');
+        if (adviceBox) {
+          const badgeCls = advice.badgeType === 'ok' ? 'og-badge-ok' : (advice.badgeType === 'warn' ? 'og-badge-warn' : 'og-badge-accent');
+          const trendUnit = ex.isTimed ? 's/mois' : 'kg/mois';
+          const trendText = advice.trendPerMonth !== null
+            ? `Tendance : ${advice.trendPerMonth >= 0 ? '+' : ''}${String(advice.trendPerMonth).replace('.', ',')} ${trendUnit}`
+            : 'Tendance : 2+ séances requises';
+          adviceBox.innerHTML = `
+            <div class="pulse-item">
+              <div class="flex-between flex-wrap" style="gap:6px;">
+                <span class="og-badge ${badgeCls}">${escapeHtml(advice.status)}</span>
+                <span class="og-label-sm tabular">${escapeHtml(trendText)}</span>
+              </div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:5px;">
+                ${escapeHtml(advice.title ? advice.title + ' — ' + advice.reason : advice.reason)}
+              </div>
+            </div>
+          `;
+        }
 
         if (hist.length === 0) {
           $('statsExoKpis').innerHTML = `
@@ -3276,8 +3619,218 @@
       }
 
       /* ═══════════════════════════════════════════════
-         10. RENDER : HISTORY & APPEARANCE
+         10. HISTORY HEURISTIC ENGINE & APPEARANCE
          ═══════════════════════════════════════════════ */
+      function getIsoWeekKey(dateObj) {
+        const d = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()));
+        const dayNum = d.getUTCDay() || 7;
+        d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+        const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+        const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+        return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+      }
+
+      function computeSessionPerfScore(sessSets) {
+        let score = 0;
+        sessSets.forEach((st) => {
+          const ex = findPlanExercise(st.exercise_id);
+          if (ex?.isTimed) {
+            score += (Number(st.reps) || 0) * (ex.perSide ? 2 : 1) * 2;
+          } else if (ex?.isAssisted) {
+            // Lower counterweight = higher effective load (proxy relative to 100 kg reference)
+            const eff = Math.max(5, 100 - (Number(st.weight_kg) || 0));
+            score += eff * (Number(st.reps) || 0);
+          } else {
+            score += getSetTonnage(st, ex);
+          }
+        });
+        return score;
+      }
+
+      function computeChronologicalSessionInsights() {
+        const asc = [...sessions].sort((a, b) => new Date(a.started_at) - new Date(b.started_at));
+        const insights = new Map();
+        const bestByCanon = new Map(); // canonKey -> { bestWeight, best1RM, minAssist, bestSec, seenCount }
+        const prevScoreByPlan = { A: [], B: [] };
+        let prevAnyTime = null;
+
+        asc.forEach((sess) => {
+          const meta = parseSessionMeta(sess);
+          const sessSets = allSets.filter((st) => st.session_id === sess.id && !st.is_warmup);
+          const score = computeSessionPerfScore(sessSets);
+
+          let tonnage = 0;
+          const byExo = new Map();
+          sessSets.forEach((st) => {
+            const ex = findPlanExercise(st.exercise_id);
+            tonnage += getSetTonnage(st, ex);
+            if (!byExo.has(st.exercise_id)) byExo.set(st.exercise_id, []);
+            byExo.get(st.exercise_id).push(st);
+          });
+
+          // Detect PRs beaten on this exact session (excluding very first execution of an exercise)
+          const prExerciseIds = new Set();
+          byExo.forEach((sets, exId) => {
+            const ex = findPlanExercise(exId);
+            const canon = getCanonicalExerciseKey(exId);
+            const rec = bestByCanon.get(canon) || {
+              bestWeight: 0, best1RM: 0, minAssist: Infinity, bestSec: 0, seenCount: 0
+            };
+
+            let beatPr = false;
+            if (ex?.isTimed) {
+              const sMax = Math.max(...sets.map((s) => Number(s.reps) || 0));
+              if (rec.seenCount > 0 && sMax > rec.bestSec) beatPr = true;
+              if (sMax > rec.bestSec) rec.bestSec = sMax;
+            } else if (ex?.isAssisted) {
+              const sMin = Math.min(...sets.map((s) => Number(s.weight_kg) || 0));
+              if (rec.seenCount > 0 && sMin < rec.minAssist) beatPr = true;
+              if (sMin < rec.minAssist) rec.minAssist = sMin;
+            } else {
+              const sMaxW = Math.max(...sets.map((s) => Number(s.weight_kg) || 0));
+              const sMax1RM = Math.max(...sets.map((s) => estimate1RM(s.weight_kg, s.reps)));
+              if (rec.seenCount > 0 && (sMaxW > rec.bestWeight || sMax1RM > rec.best1RM + 0.4)) {
+                beatPr = true;
+              }
+              if (sMaxW > rec.bestWeight) rec.bestWeight = sMaxW;
+              if (sMax1RM > rec.best1RM) rec.best1RM = sMax1RM;
+            }
+            rec.seenCount++;
+            bestByCanon.set(canon, rec);
+            if (beatPr) prExerciseIds.add(exId);
+          });
+
+          // Delta vs immediately previous session of same plan (A vs A, B vs B)
+          let deltaPct = null;
+          if (meta.plan === 'A' || meta.plan === 'B') {
+            const histScores = prevScoreByPlan[meta.plan];
+            if (histScores.length > 0 && histScores[histScores.length - 1] > 0 && score > 0) {
+              const prevScore = histScores[histScores.length - 1];
+              deltaPct = Math.round(((score - prevScore) / prevScore) * 100);
+            }
+            if (score > 0) histScores.push(score);
+          }
+
+          // Spacing context (reprise >= 14j or quick turnaround < 48h)
+          const curTime = new Date(sess.started_at).getTime();
+          let gapHours = null;
+          if (prevAnyTime !== null && !Number.isNaN(curTime)) {
+            gapHours = (curTime - prevAnyTime) / 3600000;
+          }
+          if (!Number.isNaN(curTime)) prevAnyTime = curTime;
+
+          // Options / Density
+          const didOptions = meta.options || Array.from(byExo.keys()).some((id) => findPlanExercise(id)?.priority === 'Option');
+          const durationMin = Math.max(1, Math.round((sess.duration_seconds || 0) / 60));
+          const kgPerMin = Math.round(tonnage / durationMin);
+
+          insights.set(sess.id, {
+            tonnage,
+            score,
+            prExerciseIds,
+            deltaPct,
+            gapHours,
+            didOptions,
+            kgPerMin,
+            byExo,
+            setsCount: sessSets.length
+          });
+        });
+
+        return { insights, prevScoreByPlan };
+      }
+
+      function computeHistoryPulse(insightsMap, scoresByPlan) {
+        const sortedDesc = [...sessions].sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+        if (!sortedDesc.length) return null;
+
+        // 1. Cadence over last 30 days (or last 6 sessions)
+        const now = Date.now();
+        const last30 = sortedDesc.filter((s) => (now - new Date(s.started_at).getTime()) <= 30 * 86400000);
+        const cadenceSrc = last30.length >= 2 ? last30 : sortedDesc.slice(0, 6);
+        let avgGapDays = null;
+        if (cadenceSrc.length >= 2) {
+          let totalGap = 0;
+          for (let i = 0; i < cadenceSrc.length - 1; i++) {
+            totalGap += (new Date(cadenceSrc[i].started_at) - new Date(cadenceSrc[i + 1].started_at)) / 86400000;
+          }
+          avgGapDays = Math.round((totalGap / (cadenceSrc.length - 1)) * 10) / 10;
+        }
+
+        let rhythmLabel = 'Démarrage';
+        let rhythmTone = 'accent';
+        if (avgGapDays !== null) {
+          if (avgGapDays <= 4.5) { rhythmLabel = '🔥 Rythme 2×/sem'; rhythmTone = 'ok'; }
+          else if (avgGapDays <= 8.5) { rhythmLabel = '✅ Rythme 1×/sem'; rhythmTone = 'ok'; }
+          else { rhythmLabel = `⏱️ 1 séance / ${avgGapDays} j`; rhythmTone = 'warn'; }
+        }
+
+        // Weekly streak (consecutive ISO weeks with >= 1 session)
+        const weekSet = new Set(sortedDesc.map((s) => getIsoWeekKey(new Date(s.started_at))));
+        let streakWeeks = 0;
+        const probe = new Date();
+        if (!weekSet.has(getIsoWeekKey(probe))) {
+          probe.setDate(probe.getDate() - 7); // Allow current week not done yet
+        }
+        while (weekSet.has(getIsoWeekKey(probe))) {
+          streakWeeks++;
+          probe.setDate(probe.getDate() - 7);
+        }
+
+        const latestGapH = insightsMap.get(sortedDesc[0].id)?.gapHours;
+        const shortRecoveryWarning = latestGapH !== null && latestGapH < 48;
+
+        // 2. Form trend A vs mean(prev 3 A) and B vs mean(prev 3 B)
+        const calcPlanTrend = (arr) => {
+          if (!arr || arr.length < 2) return null;
+          const last = arr[arr.length - 1];
+          const base = arr.slice(-4, -1);
+          const avg = base.reduce((a, b) => a + b, 0) / base.length;
+          if (!avg) return null;
+          return Math.round(((last - avg) / avg) * 100);
+        };
+        const trendA = calcPlanTrend(scoresByPlan.A);
+        const trendB = calcPlanTrend(scoresByPlan.B);
+
+        // 3. Sauna effect on next-session performance (when >= 3 of each)
+        const asc = [...sortedDesc].reverse();
+        const afterSaunaDeltas = [];
+        const afterNoSaunaDeltas = [];
+        let saunaTotal = 0;
+        asc.forEach((s, i) => {
+          const m = parseSessionMeta(s);
+          if (m.sauna) saunaTotal++;
+          if (i < asc.length - 1) {
+            const nextDelta = insightsMap.get(asc[i + 1].id)?.deltaPct;
+            if (nextDelta !== null && nextDelta !== undefined) {
+              if (m.sauna) afterSaunaDeltas.push(nextDelta);
+              else afterNoSaunaDeltas.push(nextDelta);
+            }
+          }
+        });
+
+        let saunaSummary = `${saunaTotal} / ${sortedDesc.length} séances avec Sauna`;
+        if (afterSaunaDeltas.length >= 3 && afterNoSaunaDeltas.length >= 3) {
+          const avgS = Math.round(afterSaunaDeltas.reduce((a, b) => a + b, 0) / afterSaunaDeltas.length);
+          const avgN = Math.round(afterNoSaunaDeltas.reduce((a, b) => a + b, 0) / afterNoSaunaDeltas.length);
+          saunaSummary = `Perf séance suivante : ${avgS >= 0 ? '+' : ''}${avgS} % après Sauna vs ${avgN >= 0 ? '+' : ''}${avgN} % sans`;
+        }
+
+        const daysSinceLast = Math.floor((now - new Date(sortedDesc[0].started_at).getTime()) / 86400000);
+
+        return {
+          rhythmLabel,
+          rhythmTone,
+          avgGapDays,
+          streakWeeks,
+          shortRecoveryWarning,
+          trendA,
+          trendB,
+          saunaSummary,
+          daysSinceLast
+        };
+      }
+
       function renderAccentSwatches() {
         const wrap = $('accentSwatches');
         if (!wrap) return;
@@ -3288,32 +3841,98 @@
       }
 
       function renderHistoryView() {
+        const pulseCard = $('historyPulseCard');
         const list = $('historyList');
         const sorted = [...sessions].sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
 
+        document.querySelectorAll('#historyFilterBar .filter-pill').forEach((b) => {
+          b.classList.toggle('active', b.dataset.hfilter === historyFilter);
+        });
+
         if (!sorted.length) {
+          pulseCard.innerHTML = `
+            <div style="font-size:14px;font-weight:700;">Pouls d’entraînement</div>
+            <p class="og-muted" style="margin:4px 0 0;">Enregistrez votre première séance pour activer les repères de rythme, records (PR) et tendances.</p>
+          `;
           list.innerHTML = `<div class="og-card"><p class="og-muted" style="margin:0;">Aucune séance enregistrée pour l’instant.</p></div>`;
           return;
         }
 
-        list.innerHTML = sorted.map((sess) => {
-          const meta = parseSessionMeta(sess);
-          const sessSets = allSets.filter((st) => st.session_id === sess.id && !st.is_warmup);
-          let ton = 0;
-          const byExo = new Map();
-          sessSets.forEach((st) => {
-            const ex = findPlanExercise(st.exercise_id);
-            ton += getSetTonnage(st, ex);
-            if (!byExo.has(st.exercise_id)) byExo.set(st.exercise_id, []);
-            byExo.get(st.exercise_id).push(st);
-          });
+        const { insights, prevScoreByPlan } = computeChronologicalSessionInsights();
+        const pulse = computeHistoryPulse(insights, prevScoreByPlan);
 
-          const detailsHtml = Array.from(byExo.entries()).map(([exId, sets]) => {
+        const fmtTrend = (val) => {
+          if (val === null) return '<span style="color:var(--label);">—</span>';
+          if (val >= 2) return `<span style="color:var(--ok);">↗ +${val} %</span>`;
+          if (val <= -2) return `<span style="color:var(--warn);">↘ ${val} %</span>`;
+          return `<span style="color:var(--text-muted);">→ Stable</span>`;
+        };
+
+        pulseCard.innerHTML = `
+          <div class="og-card-header" style="margin-bottom:8px;">
+            <div>
+              <h2 class="og-h2">Pouls d’entraînement</h2>
+              <div class="og-label-sm">Dernière séance : ${pulse.daysSinceLast === 0 ? 'aujourd’hui' : `il y a ${pulse.daysSinceLast} j`}</div>
+            </div>
+            <span class="og-badge og-badge-${pulse.rhythmTone}">${escapeHtml(pulse.rhythmLabel)}</span>
+          </div>
+          <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+            <div class="pulse-item">
+              <div class="og-label-sm">Série hebdo</div>
+              <div style="font-size:16px;font-weight:800;margin-top:2px;" class="tabular">${pulse.streakWeeks} sem. de suite</div>
+              <div class="og-label-sm">${pulse.shortRecoveryWarning ? '⚡ Dernier écart < 48 h' : (pulse.avgGapDays ? `Écart moy. : ${pulse.avgGapDays} j` : 'Bon départ')}</div>
+            </div>
+            <div class="pulse-item">
+              <div class="og-label-sm">Forme A &amp; B (vs 3 préc.)</div>
+              <div style="font-size:13px;font-weight:800;margin-top:4px;" class="tabular">
+                A : ${fmtTrend(pulse.trendA)} &nbsp;•&nbsp; B : ${fmtTrend(pulse.trendB)}
+              </div>
+              <div class="og-label-sm">Comparaison A/A et B/B</div>
+            </div>
+          </div>
+          <div class="og-label-sm" style="padding:2px 2px 0;">Sauna : ${escapeHtml(pulse.saunaSummary)}</div>
+        `;
+
+        const filtered = sorted.filter((sess) => {
+          const meta = parseSessionMeta(sess);
+          const info = insights.get(sess.id);
+          if (historyFilter === 'A') return meta.plan === 'A';
+          if (historyFilter === 'B') return meta.plan === 'B';
+          if (historyFilter === 'pr') return (info?.prExerciseIds.size || 0) > 0;
+          if (historyFilter === 'sauna') return Boolean(meta.sauna);
+          return true;
+        });
+
+        if (!filtered.length) {
+          list.innerHTML = `<div class="og-card"><p class="og-muted" style="margin:0;">Aucune séance ne correspond à ce filtre.</p></div>`;
+          return;
+        }
+
+        list.innerHTML = filtered.map((sess) => {
+          const meta = parseSessionMeta(sess);
+          const info = insights.get(sess.id);
+          const prCount = info?.prExerciseIds.size || 0;
+
+          let deltaBadge = '';
+          if (info?.deltaPct !== null && info?.deltaPct !== undefined) {
+            if (info.deltaPct >= 2) deltaBadge = `<span class="og-badge og-badge-ok">↗ +${info.deltaPct} %</span>`;
+            else if (info.deltaPct <= -5) deltaBadge = `<span class="og-badge og-badge-warn">↘ ${info.deltaPct} %</span>`;
+            else deltaBadge = `<span class="og-badge">→ Stable</span>`;
+          }
+
+          let gapBadge = '';
+          if (info?.gapHours !== null && info?.gapHours !== undefined) {
+            if (info.gapHours >= 14 * 24) gapBadge = `<span class="og-badge og-badge-warn">Reprise (+${Math.round(info.gapHours / 24)} j)</span>`;
+            else if (info.gapHours < 48) gapBadge = `<span class="og-badge og-badge-warn">&lt; 48 h</span>`;
+          }
+
+          const detailsHtml = Array.from(info.byExo.entries()).map(([exId, sets]) => {
             const ex = findPlanExercise(exId);
             const label = ex ? ex.name : exId;
-            const summary = sets.map((s) => `${s.weight_kg}×${s.reps}${ex?.isTimed ? 's' : ''}`).join(' • ');
+            const isPr = info.prExerciseIds.has(exId);
+            const summary = sets.map((s) => ex?.isTimed ? `${s.reps}s` : `${s.weight_kg}×${s.reps}`).join(' • ');
             return `<div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:8px;">
-              <span style="font-weight:600;">${escapeHtml(label)}</span>
+              <span style="font-weight:600;">${isPr ? '<span style="color:var(--warn);">★</span> ' : ''}${escapeHtml(label)}</span>
               <span class="mono tabular" style="color:var(--text-muted);">${escapeHtml(summary)}</span>
             </div>`;
           }).join('');
@@ -3322,15 +3941,17 @@
             <article class="og-card">
               <div class="flex-between" style="align-items:flex-start;">
                 <div>
-                  <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:4px;">
+                  <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:5px;">
                     ${meta.plan ? `<span class="og-badge og-badge-accent">Séance ${meta.plan}</span>` : ''}
                     <span class="og-badge">${formatDateFr(sess.started_at)}</span>
-                    ${meta.sauna ? '<span class="og-badge og-badge-warn">Sauna</span>' : ''}
-                    ${meta.l5s1 > 0 ? `<span class="og-badge ${meta.l5s1 > 3 ? 'og-badge-danger' : 'og-badge-warn'}">L5-S1 ${meta.l5s1}/10</span>` : ''}
+                    ${prCount > 0 ? `<span class="og-badge og-badge-warn">🏆 ${prCount} PR</span>` : ''}
+                    ${deltaBadge}
+                    ${gapBadge}
+                    ${meta.sauna ? '<span class="og-badge">Sauna</span>' : ''}
                   </div>
                   <div style="font-size:15px;font-weight:700;">${escapeHtml(sess.name)}</div>
                   <div class="og-label-sm" style="margin-top:2px;">
-                    ${formatMinutes(sess.duration_seconds)} • ${sessSets.length} séries • ${Math.round(ton).toLocaleString('fr-FR')} kg
+                    ${formatMinutes(sess.duration_seconds)} • ${info.setsCount} séries • ${Math.round(info.tonnage).toLocaleString('fr-FR')} kg (${info.kgPerMin} kg/min) • ${info.didOptions ? 'Complète (+Options)' : 'Socle'}
                   </div>
                 </div>
                 <button type="button" class="og-btn og-btn-xs og-btn-danger" data-del-session="${escapeHtml(sess.id)}">Suppr.</button>
@@ -3488,24 +4109,32 @@
             return;
           }
 
-          // 1-Tap Double Progression Apply
+          // 1-Tap Adaptive Progression Apply
           const progBtn = e.target.closest('[data-apply-progress]');
           if (progBtn) {
             const exIdx = Number(progBtn.dataset.applyProgress);
             const ex = activeWorkout.exercises[exIdx];
-            if (!ex) return;
-            const step = getProgressionStep(ex);
-            ex.sets.forEach((s) => {
-              if (s.done) return;
-              const cur = parseFloat(s.weight_kg) || 0;
-              const next = Math.max(0, Math.round((cur + step) * 2) / 2);
-              s.weight_kg = String(next);
-              s.reps = String(ex.repMin || 10);
-            });
+            const adv = ex?.advice;
+            if (!ex || !adv) return;
+
+            if (adv.onlyFirstSetRep) {
+              const firstUnchecked = ex.sets.find((s) => !s.done);
+              if (firstUnchecked) firstUnchecked.reps = String(adv.suggestedReps);
+            } else {
+              ex.sets.forEach((s) => {
+                if (s.done) return;
+                if (!ex.isTimed && adv.suggestedWeight !== null && adv.suggestedWeight !== undefined) {
+                  s.weight_kg = String(adv.suggestedWeight);
+                }
+                if (adv.suggestedReps) {
+                  s.reps = String(adv.suggestedReps);
+                }
+              });
+            }
             ex.progressionApplied = true;
             saveActiveWorkout();
             renderActiveWorkout();
-            showToast(`Surcharge appliquée (${step > 0 ? '+' : ''}${step} kg → ${ex.repMin} reps)`);
+            showToast(`Suggestion appliquée : ${adv.actionLabel}`);
             return;
           }
 
@@ -3653,15 +4282,15 @@
           finishModalState.sauna = !finishModalState.sauna;
           $('switchFinishSauna').classList.toggle('on', finishModalState.sauna);
         });
-        document.querySelectorAll('#finishL5s1Bar .seg-btn').forEach((btn) => {
+        $('btnConfirmFinish').addEventListener('click', confirmFinishWorkout);
+
+        // History Filter Pills
+        document.querySelectorAll('#historyFilterBar .filter-pill').forEach((btn) => {
           btn.addEventListener('click', () => {
-            finishModalState.l5s1 = Number(btn.dataset.l5s1);
-            document.querySelectorAll('#finishL5s1Bar .seg-btn').forEach((b) => {
-              b.classList.toggle('active', b === btn);
-            });
+            historyFilter = btn.dataset.hfilter;
+            renderHistoryView();
           });
         });
-        $('btnConfirmFinish').addEventListener('click', confirmFinishWorkout);
 
         // Plan Tab
         document.querySelectorAll('[data-plan-tab]').forEach((btn) => {
