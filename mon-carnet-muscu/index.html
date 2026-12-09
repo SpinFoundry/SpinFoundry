@@ -2537,12 +2537,17 @@
       /* ═══════════════════════════════════════════════
          7. RENDER : WORKOUT VIEW (IDLE + ACTIVE)
          ═══════════════════════════════════════════════ */
+      function syncChromeVisibility() {
+        const isActive = Boolean(activeWorkout);
+        $('bottomNav').classList.toggle('hidden', isActive);
+        $('dockedWorkoutBar').classList.toggle('hidden', !isActive);
+      }
+
       function renderWorkoutView() {
         const isActive = Boolean(activeWorkout);
         $('workoutIdle').classList.toggle('hidden', isActive);
         $('workoutActive').classList.toggle('hidden', !isActive);
-        $('bottomNav').classList.toggle('hidden', isActive);
-        $('dockedWorkoutBar').classList.toggle('hidden', !isActive);
+        syncChromeVisibility();
 
         if (!isActive) {
           renderWorkoutIdle();
@@ -3979,6 +3984,7 @@
       }
 
       function renderAll() {
+        syncChromeVisibility();
         if (currentTab === 'workout') renderWorkoutView();
         else if (currentTab === 'plan') renderPlanView();
         else if (currentTab === 'stats') renderStatsView();
