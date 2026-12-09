@@ -2020,7 +2020,8 @@
         const unit = ex.isTimed ? 's' : '';
         const side = ex.perSide ? ' / côté' : '';
         const range = ex.repMin === ex.repMax ? `${ex.repMin}${unit}` : `${ex.repMin}–${ex.repMax}${unit}`;
-        return `${ex.sets} × ${range}${side}`;
+        const setsCount = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 3);
+        return `${setsCount} × ${range}${side}`;
       }
 
       function formatRest(sec) {
@@ -2311,7 +2312,7 @@
 
         // Timed exercise heuristic (Planche latérale / Dead hang)
         if (ex.isTimed) {
-          const targetSets = ex.sets || 2;
+          const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 2);
           const repMax = ex.repMax || 30;
           const allHitMax = lastSets.length >= targetSets && lastSets.every((s) => Number(s.reps) >= repMax);
           if (allHitMax) {
@@ -2346,7 +2347,7 @@
         }
 
         // Weighted / Assisted exercises
-        const targetSets = ex.sets || 3;
+        const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 3);
         const repMin = ex.repMin || 10;
         const repMax = ex.repMax || 12;
         const lastWeights = lastSets.map((s) => Number(s.weight_kg) || 0);
