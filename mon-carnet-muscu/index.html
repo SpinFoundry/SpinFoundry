@@ -409,9 +409,12 @@
     /* Set Logging Table */
     .set-grid-head, .set-grid-row {
       display: grid;
-      grid-template-columns: 32px 1fr 1fr 1fr 44px;
-      gap: 6px;
+      grid-template-columns: 24px 50px minmax(64px, 1fr) 92px 40px;
+      gap: 5px;
       align-items: center;
+    }
+    .set-grid-head.timed-mode, .set-grid-row.timed-mode {
+      grid-template-columns: 24px 48px minmax(68px, 1fr) 92px 40px;
     }
     .set-grid-head {
       font-size: 10px;
@@ -419,11 +422,11 @@
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--label);
-      padding: 4px 4px 6px;
+      padding: 4px 2px 6px;
       text-align: center;
     }
     .set-grid-row {
-      padding: 5px 4px;
+      padding: 5px 2px;
       border-radius: 10px;
       border: 1px solid transparent;
       margin-bottom: 5px;
@@ -449,7 +452,7 @@
       text-overflow: ellipsis;
     }
     .set-check-btn {
-      width: 40px;
+      width: 38px;
       height: 36px;
       border-radius: 9px;
       border: 1px solid var(--border-strong);
@@ -462,11 +465,191 @@
       align-items: center;
       justify-content: center;
       margin: 0 auto;
+      touch-action: manipulation;
     }
     .set-grid-row.done .set-check-btn {
       background: var(--ok);
       border-color: var(--ok);
       color: #ffffff;
+    }
+
+    /* Quick Weight Pills (-5 -2 -1 / +1 +2 +5 +10) */
+    .quick-weight-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin: 6px 0 8px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .quick-weight-bar::-webkit-scrollbar { display: none; }
+    .qw-btn {
+      flex: 1 0 auto;
+      min-width: 38px;
+      padding: 6px 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+      cursor: pointer;
+      touch-action: manipulation;
+      user-select: none;
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+    .qw-btn:active { transform: scale(0.94); background: var(--accent-soft); border-color: var(--accent); }
+    .qw-btn.neg { color: var(--text-muted); }
+    .qw-btn.pos { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
+
+    /* Reps / Duration Stepper (0 keyboard) */
+    .rep-stepper {
+      display: grid;
+      grid-template-columns: 26px 1fr 26px;
+      align-items: center;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow: hidden;
+      height: 36px;
+    }
+    .rep-step-btn {
+      height: 100%;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      touch-action: manipulation;
+      user-select: none;
+    }
+    .rep-step-btn:active { background: var(--press-fill); color: var(--text); }
+    .rep-step-input {
+      width: 100%;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      padding: 0;
+      outline: none;
+    }
+
+    /* Superset / Triset Block Grouping & Option Styling */
+    .block-group {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: var(--radius);
+      margin-bottom: 12px;
+      overflow: hidden;
+    }
+    .block-group.is-option, .og-card.is-option {
+      border-style: dashed;
+      border-color: rgba(245, 158, 11, 0.42);
+    }
+    .block-group-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+    }
+    .block-exo-item {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .block-exo-item:last-child { border-bottom: none; }
+
+    /* Auto-Collapsed Completed / Skipped Row */
+    .exo-collapsed-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      background: var(--ok-soft);
+      margin-bottom: 10px;
+    }
+    .exo-collapsed-row.in-group {
+      border-radius: 0;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 0;
+    }
+    .exo-collapsed-row.in-group:last-child { border-bottom: none; }
+    .exo-collapsed-row.skipped {
+      background: var(--surface);
+      border-style: dashed;
+      border-color: var(--border-strong);
+      opacity: 0.72;
+    }
+
+    /* Timed Exercise Live Countdown Banner */
+    .timed-banner {
+      position: fixed;
+      bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 20px);
+      max-width: 652px;
+      z-index: 46;
+      background: var(--surface);
+      border: 1.5px solid var(--accent);
+      border-radius: 16px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
+    }
+    .timed-clock-big {
+      font-size: 32px;
+      font-weight: 900;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+    }
+    .timed-start-btn {
+      width: 100%;
+      height: 36px;
+      border-radius: 9px;
+      border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .timed-start-btn:active { transform: scale(0.96); }
+
+    /* Double Progression One-Tap Bar */
+    .progress-nudge {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: var(--ok-soft);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      margin-bottom: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ok);
     }
 
     /* Cue & Machine Note */
@@ -795,13 +978,9 @@
             </div>
           </div>
 
-          <label class="og-switch-row" id="toggleOptionsRow" style="margin: 12px 0;">
-            <div>
-              <div style="font-size:13px;font-weight:700;">Inclure les blocs Option (~60 min)</div>
-              <div class="og-label-sm">Désactivé = socle prioritaire 45–50 min + Finition</div>
-            </div>
-            <div class="og-switch" id="switchOptions"></div>
-          </label>
+          <div style="margin: 10px 0 12px; font-size: 12px; color: var(--text-muted); background: var(--surface-2); padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);">
+            Tous les exercices (y compris les blocs <strong style="color:var(--warn);">Option</strong>) sont chargés par défaut : faites-les ou zappez-les en 1 tap selon votre temps.
+          </div>
 
           <div class="grid-2" style="margin-top:10px;">
             <button type="button" class="og-btn og-btn-primary" id="btnStartA" style="padding:12px;">
@@ -850,6 +1029,7 @@
               <div class="flex-row">
                 <span class="og-badge og-badge-accent" id="activePlanBadge">SÉANCE A</span>
                 <span class="og-badge mono tabular" id="activeClock">00:00</span>
+                <button type="button" class="og-btn og-btn-xs" id="btnWakeLock" title="Garder l'écran allumé">☀️ Écran</button>
               </div>
               <h2 class="og-h2" style="margin-top:6px;" id="activePlanTitle">Séance A</h2>
             </div>
@@ -1039,6 +1219,29 @@
       </button>
     </div>
   </nav>
+
+  <!-- Timed Exercise Live Countdown Banner (Planche latérale / Dead hang) -->
+  <div class="timed-banner hidden" id="timedBanner">
+    <div class="flex-between">
+      <div>
+        <div class="flex-row" style="gap:6px;">
+          <span class="og-badge og-badge-accent" id="timedPhaseBadge">PRÊT</span>
+          <span style="font-size:13px;font-weight:700;" id="timedExoName">Planche latérale</span>
+        </div>
+        <div class="og-label-sm" id="timedSubLabel" style="margin-top:2px;">Mise en place...</div>
+      </div>
+      <div class="flex-row" style="gap:8px;">
+        <div class="timed-clock-big" id="timedClockDisplay">03</div>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <button type="button" class="og-btn og-btn-xs og-btn-primary" id="btnTimedSkipPhase">Suivant</button>
+          <button type="button" class="og-btn og-btn-xs og-btn-danger" id="btnTimedStop">Stop</button>
+        </div>
+      </div>
+    </div>
+    <div class="progress-track" style="margin-top:8px;">
+      <div class="progress-fill" id="timedProgressFill" style="width:0%;"></div>
+    </div>
+  </div>
 
   <!-- Docked Active Workout Bar (Rest Timer + Finish) -->
   <div class="docked-workout-bar hidden" id="dockedWorkoutBar">
@@ -1234,7 +1437,6 @@
       const KEY_ACTIVE_WORKOUT = 'spinfoundry_mcm_active_workout_v2';
       const KEY_THEME = 'spinfoundry_mcm_theme';
       const KEY_ACCENT = 'spinfoundry_mcm_accent';
-      const KEY_INCLUDE_OPTS = 'spinfoundry_mcm_include_options';
 
       const ACCENTS = [
         { id: 'blue', label: 'Bleu', hex: '#3b82f6' },
@@ -1530,6 +1732,17 @@
         return JSON.parse(JSON.stringify(DEFAULT_PLANS));
       }
 
+      const EXERCISE_ALIASES = {
+        a_leg_curl_opt: 'leg_curl_shared',
+        b_leg_curl: 'leg_curl_shared',
+        a_dead_hang: 'dead_hang_shared',
+        b_dead_hang: 'dead_hang_shared'
+      };
+
+      function getCanonicalExerciseKey(exerciseId) {
+        return EXERCISE_ALIASES[exerciseId] || exerciseId;
+      }
+
       /* ═══════════════════════════════════════════════
          2. APPLICATION STATE
          ═══════════════════════════════════════════════ */
@@ -1537,7 +1750,6 @@
       let currentPlanTab = 'A';
       let statsPeriod = 'month';
       let selectedStatsExoId = 'a_incline_press';
-      let includeOptions = localStorage.getItem(KEY_INCLUDE_OPTS) === '1';
 
       let currentUsername = localStorage.getItem(KEY_ACTIVE_USER) || '';
       let theme = localStorage.getItem(KEY_THEME) || 'dark';
@@ -1551,7 +1763,12 @@
 
       let workoutClockInterval = null;
       let restTimerInterval = null;
+      let restEndTime = 0;
       let restSecondsLeft = 0;
+      let timedInterval = null;
+      let activeTimedSet = null; // { exIdx, sIdx, phase, phaseStartTime, phaseEndTime, durationSec, perSide }
+      let wakeLockSentinel = null;
+      let wakeLockWanted = true;
       let syncState = 'local'; // 'online' | 'syncing' | 'offline' | 'local'
       let deferredInstallPrompt = null;
 
@@ -1762,8 +1979,69 @@
       }
 
       /* ═══════════════════════════════════════════════
-         4. AUDIO BEEP & HAPTIC
+         4. AUDIO BEEP, HAPTIC & WAKE LOCK
          ═══════════════════════════════════════════════ */
+      function playShortCueBeep(freq = 660) {
+        try {
+          if (navigator.vibrate) navigator.vibrate(45);
+        } catch (_) {}
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          const ctx = new Ctx();
+          const now = ctx.currentTime;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.11);
+        } catch (_) {}
+      }
+
+      async function requestWakeLock() {
+        const btn = $('btnWakeLock');
+        if (!wakeLockWanted || !activeWorkout || !('wakeLock' in navigator)) {
+          if (btn) btn.classList.remove('og-btn-primary');
+          return;
+        }
+        try {
+          if (wakeLockSentinel) {
+            try { await wakeLockSentinel.release(); } catch (_) {}
+          }
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          if (btn) {
+            btn.classList.add('og-btn-primary');
+            btn.textContent = '☀️ Écran ON';
+          }
+          wakeLockSentinel.addEventListener('release', () => {
+            wakeLockSentinel = null;
+            if (btn && !wakeLockWanted) {
+              btn.classList.remove('og-btn-primary');
+              btn.textContent = '☀️ Écran';
+            }
+          });
+        } catch (_) {
+          if (btn) btn.classList.remove('og-btn-primary');
+        }
+      }
+
+      async function releaseWakeLock() {
+        if (wakeLockSentinel) {
+          try { await wakeLockSentinel.release(); } catch (_) {}
+          wakeLockSentinel = null;
+        }
+        const btn = $('btnWakeLock');
+        if (btn) {
+          btn.classList.remove('og-btn-primary');
+          btn.textContent = '☀️ Écran';
+        }
+      }
+
       function playTimerDoneFeedback() {
         try {
           if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
@@ -1869,10 +2147,11 @@
       function getExerciseSessionHistory(exerciseId) {
         const sessionMap = new Map();
         sessions.forEach((s) => sessionMap.set(s.id, s));
+        const targetKey = getCanonicalExerciseKey(exerciseId);
 
         const grouped = new Map();
         allSets.forEach((set) => {
-          if (set.exercise_id !== exerciseId || set.is_warmup) return;
+          if (getCanonicalExerciseKey(set.exercise_id) !== targetKey || set.is_warmup) return;
           const sess = sessionMap.get(set.session_id);
           if (!sess) return;
           if (!grouped.has(sess.id)) {
@@ -1968,7 +2247,6 @@
 
         $('btnStartA').classList.toggle('og-btn-primary', nextKey === 'A');
         $('btnStartB').classList.toggle('og-btn-primary', nextKey === 'B');
-        $('switchOptions').classList.toggle('on', includeOptions);
 
         const lastCard = $('lastSessionCard');
         if (!lastSess) {
@@ -2000,20 +2278,21 @@
       function startWorkout(planKey) {
         const plan = plans[planKey];
         if (!plan) return;
-        const filteredExos = plan.exercises.filter(
-          (ex) => includeOptions || ex.priority !== 'Option'
-        );
 
-        const workoutExercises = filteredExos.map((ex) => {
+        // Always load ALL exercises including Option blocks (user can skip any Option in 1 tap)
+        const workoutExercises = plan.exercises.map((ex) => {
           const prev = getPreviousExerciseData(ex.id);
           const sets = [];
           for (let i = 0; i < (ex.sets || 3); i++) {
             const prevSet = prev.lastSets[i] || prev.lastSets[prev.lastSets.length - 1] || null;
             sets.push({
-              weight_kg: prevSet ? String(prevSet.weight_kg) : '',
+              weight_kg: prevSet ? String(prevSet.weight_kg) : (ex.isTimed ? '0' : ''),
               reps: prevSet ? String(prevSet.reps) : String(ex.repMin || 10),
-              prevText: prevSet ? `${prevSet.weight_kg}×${prevSet.reps}${ex.isTimed ? 's' : ''}` : '—',
-              done: false
+              prevText: prevSet
+                ? (ex.isTimed ? `${prevSet.reps}s` : `${prevSet.weight_kg}×${prevSet.reps}`)
+                : '—',
+              done: false,
+              customWeight: false
             });
           }
           return {
@@ -2032,6 +2311,10 @@
             cue: ex.cue || '',
             note: ex.note || '',
             readyToProgress: prev.readyToProgress,
+            progressionApplied: false,
+            cueOpen: false,
+            skipped: false,
+            forceExpanded: false,
             sets
           };
         });
@@ -2042,14 +2325,218 @@
           name: plan.title,
           warmup: plan.warmup,
           warmupDone: false,
-          includeOptions,
+          restEndTime: 0,
           started_at: new Date().toISOString(),
           exercises: workoutExercises
         };
         saveActiveWorkout();
         startWorkoutClock();
+        requestWakeLock();
         renderWorkoutView();
         window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      function getActiveExerciseGroups() {
+        if (!activeWorkout) return [];
+        const groups = [];
+        activeWorkout.exercises.forEach((ex, idx) => {
+          const prevGroup = groups[groups.length - 1];
+          const sameBlock = prevGroup && ex.block && prevGroup.block === ex.block;
+          if (sameBlock) {
+            prevGroup.indices.push(idx);
+          } else {
+            groups.push({
+              block: ex.block || 'BLOC',
+              stage: ex.stage || '',
+              priority: ex.priority || 'Socle',
+              restSec: ex.restSec || 90,
+              indices: [idx]
+            });
+          }
+        });
+        return groups;
+      }
+
+      function isExerciseCompleted(ex) {
+        return !ex.skipped && ex.sets.length > 0 && ex.sets.every((s) => s.done);
+      }
+
+      function getProgressionStep(ex) {
+        const firstW = parseFloat(ex.sets[0]?.weight_kg) || 0;
+        if (ex.isAssisted) return firstW <= 15 ? -2.5 : -5;
+        if (ex.chain === 'jambes') return 2.5;
+        return 2;
+      }
+
+      function formatCompletedSummary(ex) {
+        const doneSets = ex.sets.filter((s) => s.done);
+        if (!doneSets.length) return '0 série';
+        if (ex.isTimed) {
+          const maxS = Math.max(...doneSets.map((s) => parseInt(s.reps, 10) || 0));
+          return `${doneSets.length} × ${maxS}s${ex.perSide ? ' / côté' : ''}`;
+        }
+        const weights = doneSets.map((s) => parseFloat(s.weight_kg) || 0);
+        const reps = doneSets.map((s) => parseInt(s.reps, 10) || 0);
+        const bestW = ex.isAssisted ? Math.min(...weights) : Math.max(...weights);
+        const minR = Math.min(...reps);
+        const maxR = Math.max(...reps);
+        const rStr = minR === maxR ? `${minR}` : `${minR}–${maxR}`;
+        return `${doneSets.length}×${rStr} @ ${bestW} kg${ex.isAssisted ? ' (contrepoids)' : ''}`;
+      }
+
+      function renderSingleExerciseMarkup(ex, exIdx, inGroup) {
+        const completed = isExerciseCompleted(ex);
+
+        if (ex.skipped) {
+          return `
+            <div class="exo-collapsed-row skipped ${inGroup ? 'in-group' : ''}">
+              <div style="min-width:0;">
+                <div style="font-size:13px;font-weight:700;color:var(--text-muted);">↷ ${escapeHtml(ex.name)}</div>
+                <div class="og-label-sm">Option passée</div>
+              </div>
+              <button type="button" class="og-btn og-btn-xs" data-toggle-skip="${exIdx}">Rétablir</button>
+            </div>
+          `;
+        }
+
+        if (completed && !ex.forceExpanded) {
+          return `
+            <div class="exo-collapsed-row ${inGroup ? 'in-group' : ''}">
+              <div style="min-width:0;">
+                <div style="font-size:13px;font-weight:800;color:var(--ok);">✓ ${escapeHtml(ex.name)}</div>
+                <div class="og-label-sm tabular">${escapeHtml(formatCompletedSummary(ex))}</div>
+              </div>
+              <button type="button" class="og-btn og-btn-xs" data-toggle-expand="${exIdx}">Ouvrir</button>
+            </div>
+          `;
+        }
+
+        const targetStr = formatTargetRange(ex);
+        const restStr = formatRest(ex.restSec);
+        const colWeightLabel = ex.isTimed ? 'Minuteur' : (ex.isAssisted ? 'Contrepoids' : 'Charge (kg)');
+        const colRepLabel = ex.isTimed ? 'Durée (s)' : 'Reps';
+        const stepDelta = ex.isTimed ? 5 : 1;
+
+        let progressNudgeHtml = '';
+        if (ex.readyToProgress && !ex.progressionApplied && !ex.isTimed) {
+          const step = getProgressionStep(ex);
+          const sign = step > 0 ? '+' : '';
+          progressNudgeHtml = `
+            <div class="progress-nudge">
+              <span>${ex.isAssisted ? '↓ Prêt à réduire le contrepoids' : '↑ Prêt à monter la charge'}</span>
+              <button type="button" class="og-btn og-btn-xs og-btn-ok" data-apply-progress="${exIdx}">
+                Appliquer ${sign}${step} kg
+              </button>
+            </div>
+          `;
+        }
+
+        const quickWeightHtml = !ex.isTimed ? `
+          <div class="quick-weight-bar" aria-label="Ajustement rapide de la charge">
+            <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-5">-5</button>
+            <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-2">-2</button>
+            <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-1">-1</button>
+            <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:1">+1</button>
+            <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:2">+2</button>
+            <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:5">+5</button>
+            <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:10">+10</button>
+          </div>
+        ` : '';
+
+        const setsHtml = ex.sets.map((s, sIdx) => {
+          const thirdColHtml = ex.isTimed
+            ? `<button type="button" class="timed-start-btn" data-start-timed="${exIdx}:${sIdx}">▶ ${escapeHtml(s.reps || ex.repMin || 30)}s</button>`
+            : `<input type="number" step="0.5" min="0" inputmode="decimal"
+                class="og-input og-input-num"
+                placeholder="kg"
+                value="${escapeHtml(s.weight_kg)}"
+                data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">`;
+
+          return `
+            <div class="set-grid-row ${ex.isTimed ? 'timed-mode' : ''} ${s.done ? 'done' : ''}">
+              <div class="set-num">${sIdx + 1}</div>
+              <div class="set-prev">${escapeHtml(s.prevText)}</div>
+              ${thirdColHtml}
+              <div class="rep-stepper">
+                <button type="button" class="rep-step-btn" data-step-rep="${exIdx}:${sIdx}:-${stepDelta}" aria-label="Diminuer">−</button>
+                <input type="number" step="${stepDelta}" min="0" inputmode="numeric"
+                  class="rep-step-input"
+                  value="${escapeHtml(s.reps)}"
+                  data-ex="${exIdx}" data-set="${sIdx}" data-field="reps">
+                <button type="button" class="rep-step-btn" data-step-rep="${exIdx}:${sIdx}:${stepDelta}" aria-label="Augmenter">+</button>
+              </div>
+              <button type="button" class="set-check-btn" data-toggle-set="${exIdx}:${sIdx}" title="Valider la série">
+                ${s.done ? '✓' : '○'}
+              </button>
+            </div>
+          `;
+        }).join('');
+
+        const headerBadges = `
+          <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:5px;">
+            ${!inGroup ? `<span class="og-badge og-badge-accent">${escapeHtml(ex.block || 'BLOC')}</span>` : ''}
+            <span class="og-badge chain-${escapeHtml(ex.chain)}">${escapeHtml(CHAIN_LABELS[ex.chain] || ex.chain)}</span>
+            ${ex.priority === 'Option' ? '<span class="og-badge og-badge-warn">OPTION · Zappable</span>' : ''}
+            ${ex.priority === 'Finition' ? '<span class="og-badge og-badge-ok">Finition</span>' : ''}
+            ${ex.cue ? `<button type="button" class="og-btn og-btn-xs og-btn-ghost" data-toggle-cue="${exIdx}" style="padding:2px 6px;font-size:11px;">ⓘ Repère</button>` : ''}
+            ${completed ? `<button type="button" class="og-btn og-btn-xs og-btn-ghost" data-toggle-expand="${exIdx}" style="padding:2px 6px;font-size:11px;">Replier</button>` : ''}
+          </div>
+        `;
+
+        const singleTopActions = !inGroup ? `
+          <div class="flex-row" style="gap:4px;flex-shrink:0;">
+            ${ex.priority === 'Option' ? `<button type="button" class="og-btn og-btn-xs" data-toggle-skip="${exIdx}" title="Zapper cette option">Passer</button>` : ''}
+            <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-defer-group="${exIdx}:1" title="Machine prise : déplacer plus bas">↓ Plus tard</button>
+          </div>
+        ` : '';
+
+        const innerHtml = `
+          <div class="og-card-header" style="margin-bottom:6px;">
+            <div style="min-width:0;">
+              ${headerBadges}
+              <h3 class="og-h2">${escapeHtml(ex.name)}</h3>
+              <div class="og-label-sm" style="margin-top:2px;">
+                Cible : <strong style="color:var(--text);">${escapeHtml(targetStr)}</strong>${!inGroup ? ` • Repos : <strong style="color:var(--text);">${escapeHtml(restStr)}</strong>` : ''}
+              </div>
+            </div>
+            ${singleTopActions}
+          </div>
+
+          ${progressNudgeHtml}
+          ${ex.cue && ex.cueOpen ? `<div class="cue-box">${escapeHtml(ex.cue)}</div>` : ''}
+
+          <div class="note-inline-wrap">
+            <span class="og-label-sm">Réglage :</span>
+            <input type="text" class="note-inline-input" data-ex-note="${exIdx}"
+              value="${escapeHtml(ex.note)}" placeholder="Siège, dossier, repère...">
+          </div>
+
+          ${quickWeightHtml}
+
+          <div class="set-grid-head ${ex.isTimed ? 'timed-mode' : ''}">
+            <div>#</div>
+            <div>Préc.</div>
+            <div>${colWeightLabel}</div>
+            <div>${colRepLabel}</div>
+            <div>OK</div>
+          </div>
+          <div>${setsHtml}</div>
+
+          <div class="flex-between" style="margin-top:6px;">
+            <div class="flex-row">
+              <button type="button" class="og-btn og-btn-xs" data-add-set="${exIdx}">+ Série</button>
+              <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-del-set="${exIdx}">- Série</button>
+            </div>
+            <button type="button" class="og-btn og-btn-xs" data-start-rest="${ex.restSec || 90}">
+              Chrono ${escapeHtml(restStr)}
+            </button>
+          </div>
+        `;
+
+        if (inGroup) {
+          return `<div class="block-exo-item">${innerHtml}</div>`;
+        }
+        return `<article class="og-card ${ex.priority === 'Option' ? 'is-option' : ''}">${innerHtml}</article>`;
       }
 
       function renderActiveWorkout() {
@@ -2062,94 +2549,46 @@
         updateActiveProgressBar();
 
         const container = $('activeExercisesContainer');
+        const groups = getActiveExerciseGroups();
         let html = '';
         let lastStage = '';
 
-        activeWorkout.exercises.forEach((ex, exIdx) => {
-          if (ex.stage && ex.stage !== lastStage) {
-            lastStage = ex.stage;
-            html += `<div class="og-section-label">${escapeHtml(ex.stage)}</div>`;
+        groups.forEach((group) => {
+          if (group.stage && group.stage !== lastStage) {
+            lastStage = group.stage;
+            html += `<div class="og-section-label">${escapeHtml(group.stage)}</div>`;
           }
 
-          const targetStr = formatTargetRange(ex);
-          const restStr = formatRest(ex.restSec);
-          const colWeightLabel = ex.isAssisted ? 'Contrepoids (kg)' : 'Charge (kg)';
-          const colRepLabel = ex.isTimed ? 'Durée (s)' : 'Reps';
+          if (group.indices.length === 1) {
+            const idx = group.indices[0];
+            html += renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, false);
+          } else {
+            // Grouped Superset / Triset card
+            const groupExos = group.indices.map((i) => activeWorkout.exercises[i]);
+            const maxRounds = Math.max(...groupExos.map((e) => e.sets.length));
+            let completedRounds = 0;
+            for (let r = 0; r < maxRounds; r++) {
+              const roundDone = groupExos.every((e) => e.skipped || (e.sets[r] ? e.sets[r].done : true));
+              if (roundDone) completedRounds++;
+            }
+            const restStr = formatRest(group.restSec);
+            const firstIdx = group.indices[0];
+            const isOpt = group.priority === 'Option';
 
-          const progressTip = ex.readyToProgress
-            ? `<div style="margin-bottom:8px;"><span class="og-badge og-badge-ok">${
-                ex.isAssisted
-                  ? '↓ Prêt à baisser le contrepoids (-2,5 à -5 kg)'
-                  : '↑ Prêt à monter la charge (+1–2 kg haut / +2,5–5 kg bas)'
-              }</span></div>`
-            : '';
-
-          const setsHtml = ex.sets.map((s, sIdx) => `
-            <div class="set-grid-row ${s.done ? 'done' : ''}">
-              <div class="set-num">${sIdx + 1}</div>
-              <div class="set-prev">${escapeHtml(s.prevText)}</div>
-              <input type="number" step="0.5" min="0" inputmode="decimal"
-                class="og-input og-input-num"
-                placeholder="${ex.isTimed ? '0' : 'kg'}"
-                value="${escapeHtml(s.weight_kg)}"
-                data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">
-              <input type="number" step="1" min="0" inputmode="numeric"
-                class="og-input og-input-num"
-                placeholder="${ex.isTimed ? 'sec' : 'reps'}"
-                value="${escapeHtml(s.reps)}"
-                data-ex="${exIdx}" data-set="${sIdx}" data-field="reps">
-              <button type="button" class="set-check-btn" data-toggle-set="${exIdx}:${sIdx}" title="Valider la série">
-                ${s.done ? '✓' : '○'}
-              </button>
-            </div>
-          `).join('');
-
-          html += `
-            <article class="og-card">
-              <div class="og-card-header">
-                <div style="min-width:0;">
-                  <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:5px;">
-                    <span class="og-badge og-badge-accent">${escapeHtml(ex.block || 'BLOC')}</span>
-                    <span class="og-badge chain-${escapeHtml(ex.chain)}">${escapeHtml(CHAIN_LABELS[ex.chain] || ex.chain)}</span>
-                    ${ex.priority === 'Option' ? '<span class="og-badge og-badge-warn">Option</span>' : ''}
-                    ${ex.priority === 'Finition' ? '<span class="og-badge og-badge-ok">Finition</span>' : ''}
+            html += `
+              <section class="block-group ${isOpt ? 'is-option' : ''}">
+                <div class="block-group-head">
+                  <div class="flex-row flex-wrap" style="gap:6px;">
+                    <span class="og-badge og-badge-accent">${escapeHtml(group.block)}</span>
+                    <span class="og-badge tabular">Tour ${Math.min(completedRounds + 1, maxRounds)} / ${maxRounds}</span>
+                    <span class="og-label-sm">Repos ${escapeHtml(restStr)} fin de tour</span>
                   </div>
-                  <h3 class="og-h2">${escapeHtml(ex.name)}</h3>
-                  <div class="og-label-sm" style="margin-top:3px;">
-                    Cible : <strong style="color:var(--text);">${escapeHtml(targetStr)}</strong> • Repos : <strong style="color:var(--text);">${escapeHtml(restStr)}</strong>
-                  </div>
+                  <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-defer-group="${firstIdx}:${group.indices.length}" title="Machine prise : déplacer le bloc plus bas">↓ Plus tard</button>
                 </div>
-              </div>
-
-              ${progressTip}
-              ${ex.cue ? `<div class="cue-box">${escapeHtml(ex.cue)}</div>` : ''}
-
-              <div class="note-inline-wrap">
-                <span class="og-label-sm">Réglage :</span>
-                <input type="text" class="note-inline-input" data-ex-note="${exIdx}"
-                  value="${escapeHtml(ex.note)}" placeholder="Siège, dossier, repère...">
-              </div>
-
-              <div class="set-grid-head">
-                <div>#</div>
-                <div>Préc.</div>
-                <div>${colWeightLabel}</div>
-                <div>${colRepLabel}</div>
-                <div>OK</div>
-              </div>
-              <div>${setsHtml}</div>
-
-              <div class="flex-between" style="margin-top:8px;">
-                <div class="flex-row">
-                  <button type="button" class="og-btn og-btn-xs" data-add-set="${exIdx}">+ Série</button>
-                  <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-del-set="${exIdx}">- Série</button>
-                </div>
-                <button type="button" class="og-btn og-btn-xs" data-start-rest="${ex.restSec || 90}">
-                  Chrono ${escapeHtml(restStr)}
-                </button>
-              </div>
-            </article>
-          `;
+                ${group.indices.map((idx) => renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, true)).join('')}
+              </section>
+            `;
+          }
         });
 
         container.innerHTML = html;
@@ -2161,15 +2600,17 @@
         let done = 0;
         let tonnage = 0;
         activeWorkout.exercises.forEach((ex) => {
+          if (ex.skipped) return;
+          const isOptional = ex.priority === 'Option';
           ex.sets.forEach((s) => {
-            total++;
+            if (!isOptional || s.done) total++;
             if (s.done) {
               done++;
               tonnage += getSetTonnage({ weight_kg: s.weight_kg, reps: s.reps, is_warmup: 0 }, ex);
             }
           });
         });
-        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
         $('activeProgressLabel').textContent = `${done} / ${total} séries validées`;
         $('activeTonnageLabel').textContent = `${Math.round(tonnage).toLocaleString('fr-FR')} kg`;
         $('activeProgressFill').style.width = pct + '%';
@@ -2186,22 +2627,60 @@
         workoutClockInterval = setInterval(tick, 1000);
       }
 
+      /* Timestamp-based Lock-Screen-Proof Rest Timer */
       function startRestTimer(seconds) {
         clearInterval(restTimerInterval);
-        restSecondsLeft = Math.max(0, Math.round(seconds || 90));
-        renderRestTimer();
-        if (restSecondsLeft <= 0) return;
+        const sec = Math.max(0, Math.round(seconds || 90));
+        if (sec <= 0) {
+          stopRestTimer();
+          return;
+        }
+        restEndTime = Date.now() + sec * 1000;
+        if (activeWorkout) {
+          activeWorkout.restEndTime = restEndTime;
+          saveActiveWorkout();
+        }
+        tickRestTimer();
+        restTimerInterval = setInterval(tickRestTimer, 250);
+      }
 
-        restTimerInterval = setInterval(() => {
-          restSecondsLeft--;
+      function stopRestTimer() {
+        clearInterval(restTimerInterval);
+        restTimerInterval = null;
+        restEndTime = 0;
+        restSecondsLeft = 0;
+        if (activeWorkout) {
+          activeWorkout.restEndTime = 0;
+          saveActiveWorkout();
+        }
+        renderRestTimer();
+      }
+
+      function tickRestTimer() {
+        if (!restEndTime) {
+          restSecondsLeft = 0;
           renderRestTimer();
-          if (restSecondsLeft <= 0) {
-            clearInterval(restTimerInterval);
-            restTimerInterval = null;
-            playTimerDoneFeedback();
-            showToast('Repos terminé ! Série suivante.');
+          return;
+        }
+        const remaining = Math.ceil((restEndTime - Date.now()) / 1000);
+        if (remaining <= 0) {
+          clearInterval(restTimerInterval);
+          restTimerInterval = null;
+          restEndTime = 0;
+          restSecondsLeft = 0;
+          if (activeWorkout) {
+            activeWorkout.restEndTime = 0;
+            saveActiveWorkout();
           }
-        }, 1000);
+          renderRestTimer();
+          playTimerDoneFeedback();
+          showToast('Repos terminé ! Série suivante.');
+        } else {
+          if (remaining !== restSecondsLeft) {
+            restSecondsLeft = remaining;
+            renderRestTimer();
+          }
+        }
       }
 
       function renderRestTimer() {
@@ -2216,6 +2695,146 @@
           clock.classList.add('idle');
           skipBtn.classList.add('hidden');
         }
+      }
+
+      /* Smart Superset / Triset Rest Trigger */
+      function handlePostSetChecked(exIdx, sIdx) {
+        if (!activeWorkout) return;
+        const ex = activeWorkout.exercises[exIdx];
+        if (!ex) return;
+
+        const groups = getActiveExerciseGroups();
+        const grp = groups.find((g) => g.indices.includes(exIdx));
+
+        if (grp && grp.indices.length > 1) {
+          const allDoneInRound = grp.indices.every((idx) => {
+            const gEx = activeWorkout.exercises[idx];
+            if (gEx.skipped) return true;
+            return gEx.sets[sIdx] ? gEx.sets[sIdx].done : true;
+          });
+
+          if (allDoneInRound) {
+            if (ex.restSec > 0) startRestTimer(ex.restSec);
+            showToast(`Tour ${sIdx + 1} terminé • Repos ${formatRest(ex.restSec)}`);
+          } else {
+            const nextIdx = grp.indices.find((idx) => {
+              const gEx = activeWorkout.exercises[idx];
+              return !gEx.skipped && gEx.sets[sIdx] && !gEx.sets[sIdx].done;
+            });
+            if (nextIdx !== undefined) {
+              showToast(`Enchaîne → ${activeWorkout.exercises[nextIdx].name}`);
+            }
+          }
+        } else if (ex.restSec > 0) {
+          startRestTimer(ex.restSec);
+        }
+      }
+
+      /* Built-in Timed Exercise Runner (Planche latérale / Dead hang) */
+      function startTimedSet(exIdx, sIdx) {
+        if (!activeWorkout) return;
+        const ex = activeWorkout.exercises[exIdx];
+        const s = ex?.sets[sIdx];
+        if (!ex || !s) return;
+
+        const durationSec = Math.max(5, parseInt(s.reps, 10) || ex.repMin || 30);
+        clearInterval(timedInterval);
+
+        const now = Date.now();
+        activeTimedSet = {
+          exIdx,
+          sIdx,
+          name: ex.name,
+          durationSec,
+          perSide: Boolean(ex.perSide),
+          phase: 'prep',
+          phaseStartTime: now,
+          phaseEndTime: now + 3000
+        };
+        playShortCueBeep(520);
+        $('timedBanner').classList.remove('hidden');
+        tickTimedSet();
+        timedInterval = setInterval(tickTimedSet, 150);
+      }
+
+      function advanceTimedPhase() {
+        if (!activeTimedSet) return;
+        const now = Date.now();
+        const t = activeTimedSet;
+
+        if (t.phase === 'prep') {
+          t.phase = t.perSide ? 'side1' : 'hold';
+          t.phaseStartTime = now;
+          t.phaseEndTime = now + t.durationSec * 1000;
+          playShortCueBeep(880);
+          tickTimedSet();
+          return;
+        }
+        if (t.phase === 'side1') {
+          t.phase = 'switch';
+          t.phaseStartTime = now;
+          t.phaseEndTime = now + 5000;
+          playShortCueBeep(660);
+          tickTimedSet();
+          return;
+        }
+        if (t.phase === 'switch') {
+          t.phase = 'side2';
+          t.phaseStartTime = now;
+          t.phaseEndTime = now + t.durationSec * 1000;
+          playShortCueBeep(880);
+          tickTimedSet();
+          return;
+        }
+
+        // Completed! Auto-check set and trigger smart rest
+        const { exIdx, sIdx } = t;
+        stopTimedSet();
+        playTimerDoneFeedback();
+        if (activeWorkout?.exercises[exIdx]?.sets[sIdx]) {
+          activeWorkout.exercises[exIdx].sets[sIdx].done = true;
+          saveActiveWorkout();
+          renderActiveWorkout();
+          handlePostSetChecked(exIdx, sIdx);
+        }
+      }
+
+      function tickTimedSet() {
+        if (!activeTimedSet) return;
+        const t = activeTimedSet;
+        const now = Date.now();
+        const remainingMs = t.phaseEndTime - now;
+
+        if (remainingMs <= 0) {
+          advanceTimedPhase();
+          return;
+        }
+
+        const totalMs = Math.max(1000, t.phaseEndTime - t.phaseStartTime);
+        const pct = Math.min(100, Math.max(0, Math.round(((totalMs - remainingMs) / totalMs) * 100)));
+        const secLeft = Math.ceil(remainingMs / 1000);
+
+        const phaseLabels = {
+          prep: ['PRÊT', 'Mettez-vous en position...'],
+          hold: ['MAINTIEN', 'Respiration fluide et contrôle'],
+          side1: ['CÔTÉ 1', 'Alignement strict épaules-bassin-chevilles'],
+          switch: ['CHANGER', 'Passez sur l’autre côté...'],
+          side2: ['CÔTÉ 2', 'Dernier côté, tenez bon !']
+        };
+        const [badge, sub] = phaseLabels[t.phase] || ['EN COURS', ''];
+
+        $('timedPhaseBadge').textContent = badge;
+        $('timedExoName').textContent = `${t.name} (S${t.sIdx + 1})`;
+        $('timedSubLabel').textContent = sub;
+        $('timedClockDisplay').textContent = String(secLeft).padStart(2, '0');
+        $('timedProgressFill').style.width = pct + '%';
+      }
+
+      function stopTimedSet() {
+        clearInterval(timedInterval);
+        timedInterval = null;
+        activeTimedSet = null;
+        $('timedBanner').classList.add('hidden');
       }
 
       function openFinishModal() {
@@ -2276,11 +2895,14 @@
           return;
         }
 
+        const didAnyOption = activeWorkout.exercises.some(
+          (ex) => ex.priority === 'Option' && ex.sets.some((s) => s.done)
+        );
         const metaPayload = {
           plan: activeWorkout.planKey,
           sauna: finishModalState.sauna,
           l5s1: finishModalState.l5s1,
-          options: activeWorkout.includeOptions,
+          options: didAnyOption,
           text: $('finishNotesInput').value.trim()
         };
 
@@ -2308,9 +2930,9 @@
         activeWorkout = null;
         saveActiveWorkout();
         clearInterval(workoutClockInterval);
-        clearInterval(restTimerInterval);
-        restSecondsLeft = 0;
-        renderRestTimer();
+        stopRestTimer();
+        stopTimedSet();
+        releaseWakeLock();
         saveLocalCache();
 
         $('modalFinish').classList.add('hidden');
@@ -2751,11 +3373,6 @@
         });
 
         // Workout Idle Controls
-        $('toggleOptionsRow').addEventListener('click', () => {
-          includeOptions = !includeOptions;
-          localStorage.setItem(KEY_INCLUDE_OPTS, includeOptions ? '1' : '0');
-          renderWorkoutIdle();
-        });
         $('btnStartA').addEventListener('click', () => startWorkout('A'));
         $('btnStartB').addEventListener('click', () => startWorkout('B'));
 
@@ -2763,6 +3380,18 @@
           const body = $('memoBody');
           const hidden = body.classList.toggle('hidden');
           $('memoChevron').textContent = hidden ? 'Afficher' : 'Masquer';
+        });
+
+        // Wake Lock Toggle
+        $('btnWakeLock').addEventListener('click', () => {
+          wakeLockWanted = !wakeLockWanted;
+          if (wakeLockWanted) {
+            requestWakeLock();
+            showToast('Écran maintenu allumé pendant la séance');
+          } else {
+            releaseWakeLock();
+            showToast('Mise en veille normale réactivée');
+          }
         });
 
         // Active Workout Actions (delegated)
@@ -2778,9 +3407,9 @@
           activeWorkout = null;
           saveActiveWorkout();
           clearInterval(workoutClockInterval);
-          clearInterval(restTimerInterval);
-          restSecondsLeft = 0;
-          renderRestTimer();
+          stopRestTimer();
+          stopTimedSet();
+          releaseWakeLock();
           renderWorkoutView();
         });
 
@@ -2789,10 +3418,27 @@
           if (!activeWorkout) return;
           const t = e.target;
           if (t.dataset.ex !== undefined && t.dataset.set !== undefined) {
-            const ex = activeWorkout.exercises[Number(t.dataset.ex)];
-            const s = ex?.sets[Number(t.dataset.set)];
+            const exIdx = Number(t.dataset.ex);
+            const sIdx = Number(t.dataset.set);
+            const field = t.dataset.field;
+            const ex = activeWorkout.exercises[exIdx];
+            const s = ex?.sets[sIdx];
             if (s) {
-              s[t.dataset.field] = t.value;
+              s[field] = t.value;
+              if (field === 'weight_kg') {
+                if (sIdx === 0) {
+                  // Propagate S1 weight to subsequent unchecked non-custom sets
+                  ex.sets.forEach((other, oIdx) => {
+                    if (oIdx > 0 && !other.done && !other.customWeight) {
+                      other.weight_kg = t.value;
+                      const otherInput = activeContainer.querySelector(`input[data-ex="${exIdx}"][data-set="${oIdx}"][data-field="weight_kg"]`);
+                      if (otherInput) otherInput.value = t.value;
+                    }
+                  });
+                } else {
+                  s.customWeight = true;
+                }
+              }
               saveActiveWorkout();
               updateActiveProgressBar();
             }
@@ -2807,6 +3453,125 @@
 
         activeContainer.addEventListener('click', (e) => {
           if (!activeWorkout) return;
+
+          // Quick Weight Adjustment (-5, -2, -1, +1, +2, +5, +10)
+          const qwBtn = e.target.closest('[data-quick-weight]');
+          if (qwBtn) {
+            const [exIdx, delta] = qwBtn.dataset.quickWeight.split(':').map(Number);
+            const ex = activeWorkout.exercises[exIdx];
+            if (!ex) return;
+            const targets = ex.sets.filter((s) => !s.done);
+            if (!targets.length) {
+              showToast('Toutes les séries de cet exercice sont déjà validées');
+              return;
+            }
+            targets.forEach((s) => {
+              const cur = parseFloat(s.weight_kg) || 0;
+              const next = Math.max(0, Math.round((cur + delta) * 2) / 2);
+              s.weight_kg = String(next);
+            });
+            saveActiveWorkout();
+            renderActiveWorkout();
+            return;
+          }
+
+          // Reps / Duration Stepper (-1/+1 or -5/+5)
+          const stepBtn = e.target.closest('[data-step-rep]');
+          if (stepBtn) {
+            const [exIdx, sIdx, delta] = stepBtn.dataset.stepRep.split(':').map(Number);
+            const s = activeWorkout.exercises[exIdx]?.sets[sIdx];
+            if (!s) return;
+            const cur = parseInt(s.reps, 10) || 0;
+            s.reps = String(Math.max(1, cur + delta));
+            saveActiveWorkout();
+            renderActiveWorkout();
+            return;
+          }
+
+          // 1-Tap Double Progression Apply
+          const progBtn = e.target.closest('[data-apply-progress]');
+          if (progBtn) {
+            const exIdx = Number(progBtn.dataset.applyProgress);
+            const ex = activeWorkout.exercises[exIdx];
+            if (!ex) return;
+            const step = getProgressionStep(ex);
+            ex.sets.forEach((s) => {
+              if (s.done) return;
+              const cur = parseFloat(s.weight_kg) || 0;
+              const next = Math.max(0, Math.round((cur + step) * 2) / 2);
+              s.weight_kg = String(next);
+              s.reps = String(ex.repMin || 10);
+            });
+            ex.progressionApplied = true;
+            saveActiveWorkout();
+            renderActiveWorkout();
+            showToast(`Surcharge appliquée (${step > 0 ? '+' : ''}${step} kg → ${ex.repMin} reps)`);
+            return;
+          }
+
+          // Start Timed Exercise Countdown (Planche / Dead hang)
+          const timedBtn = e.target.closest('[data-start-timed]');
+          if (timedBtn) {
+            const [exIdx, sIdx] = timedBtn.dataset.startTimed.split(':').map(Number);
+            startTimedSet(exIdx, sIdx);
+            return;
+          }
+
+          // Toggle Cue L5-S1
+          const cueBtn = e.target.closest('[data-toggle-cue]');
+          if (cueBtn) {
+            const ex = activeWorkout.exercises[Number(cueBtn.dataset.toggleCue)];
+            if (!ex) return;
+            ex.cueOpen = !ex.cueOpen;
+            saveActiveWorkout();
+            renderActiveWorkout();
+            return;
+          }
+
+          // Toggle Skip Option
+          const skipBtn = e.target.closest('[data-toggle-skip]');
+          if (skipBtn) {
+            const ex = activeWorkout.exercises[Number(skipBtn.dataset.toggleSkip)];
+            if (!ex) return;
+            ex.skipped = !ex.skipped;
+            saveActiveWorkout();
+            renderActiveWorkout();
+            return;
+          }
+
+          // Toggle Expand Completed Exercise
+          const expBtn = e.target.closest('[data-toggle-expand]');
+          if (expBtn) {
+            const ex = activeWorkout.exercises[Number(expBtn.dataset.toggleExpand)];
+            if (!ex) return;
+            ex.forceExpanded = !ex.forceExpanded;
+            saveActiveWorkout();
+            renderActiveWorkout();
+            return;
+          }
+
+          // Machine prise: Defer whole block further down
+          const deferBtn = e.target.closest('[data-defer-group]');
+          if (deferBtn) {
+            const [startIdx, count] = deferBtn.dataset.deferGroup.split(':').map(Number);
+            if (startIdx + count >= activeWorkout.exercises.length) {
+              showToast('Déjà en fin de séance');
+              return;
+            }
+            const moved = activeWorkout.exercises.splice(startIdx, count);
+            const finIdx = activeWorkout.exercises.findIndex((e) => e.priority === 'Finition');
+            if (finIdx !== -1 && finIdx >= startIdx) {
+              activeWorkout.exercises.splice(finIdx, 0, ...moved);
+            } else {
+              activeWorkout.exercises.push(...moved);
+            }
+            saveActiveWorkout();
+            renderActiveWorkout();
+            showToast('Bloc déplacé plus bas dans la séance');
+            return;
+          }
+
+          // Check / Uncheck Set (with Smart Superset/Triset Rest Logic)
           const toggleBtn = e.target.closest('[data-toggle-set]');
           if (toggleBtn) {
             const [exIdx, sIdx] = toggleBtn.dataset.toggleSet.split(':').map(Number);
@@ -2814,9 +3579,11 @@
             const s = ex?.sets[sIdx];
             if (!s) return;
             s.done = !s.done;
+            if (!s.done) ex.forceExpanded = true;
+            else if (isExerciseCompleted(ex)) ex.forceExpanded = false;
             saveActiveWorkout();
             renderActiveWorkout();
-            if (s.done && ex.restSec > 0) startRestTimer(ex.restSec);
+            if (s.done) handlePostSetChecked(exIdx, sIdx);
             return;
           }
 
@@ -2825,7 +3592,7 @@
             const ex = activeWorkout.exercises[Number(addBtn.dataset.addSet)];
             if (!ex) return;
             const last = ex.sets[ex.sets.length - 1] || { weight_kg: '', reps: String(ex.repMin || 10), prevText: '—' };
-            ex.sets.push({ weight_kg: last.weight_kg, reps: last.reps, prevText: last.prevText, done: false });
+            ex.sets.push({ weight_kg: last.weight_kg, reps: last.reps, prevText: last.prevText, done: false, customWeight: false });
             saveActiveWorkout();
             renderActiveWorkout();
             return;
@@ -2847,23 +3614,39 @@
           }
         });
 
-        // Docked Rest Bar
+        // Timed Exercise Banner Controls
+        $('btnTimedSkipPhase').addEventListener('click', advanceTimedPhase);
+        $('btnTimedStop').addEventListener('click', stopTimedSet);
+
+        // Docked Rest Bar (Timestamp-based)
         $('btnRestMinus').addEventListener('click', () => {
-          restSecondsLeft = Math.max(0, restSecondsLeft - 15);
-          if (restSecondsLeft === 0) { clearInterval(restTimerInterval); restTimerInterval = null; }
-          renderRestTimer();
+          if (!restEndTime) return;
+          restEndTime = Math.max(Date.now(), restEndTime - 15000);
+          if (activeWorkout) { activeWorkout.restEndTime = restEndTime; saveActiveWorkout(); }
+          tickRestTimer();
         });
         $('btnRestPlus').addEventListener('click', () => {
-          if (restSecondsLeft === 0) startRestTimer(30);
-          else { restSecondsLeft += 15; renderRestTimer(); }
+          if (!restEndTime || restSecondsLeft <= 0) {
+            startRestTimer(30);
+          } else {
+            restEndTime += 15000;
+            if (activeWorkout) { activeWorkout.restEndTime = restEndTime; saveActiveWorkout(); }
+            tickRestTimer();
+          }
         });
-        $('btnRestSkip').addEventListener('click', () => {
-          clearInterval(restTimerInterval);
-          restTimerInterval = null;
-          restSecondsLeft = 0;
-          renderRestTimer();
-        });
+        $('btnRestSkip').addEventListener('click', stopRestTimer);
         $('btnFinishWorkout').addEventListener('click', openFinishModal);
+
+        // Lock-screen / app-switch resync
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            if (activeWorkout) {
+              requestWakeLock();
+              if (restEndTime) tickRestTimer();
+              if (activeTimedSet) tickTimedSet();
+            }
+          }
+        });
 
         // Finish Modal
         $('finishSaunaRow').addEventListener('click', () => {
@@ -3111,6 +3894,12 @@
 
         if (activeWorkout) {
           startWorkoutClock();
+          requestWakeLock();
+          if (activeWorkout.restEndTime && activeWorkout.restEndTime > Date.now()) {
+            restEndTime = activeWorkout.restEndTime;
+            tickRestTimer();
+            restTimerInterval = setInterval(tickRestTimer, 250);
+          }
         }
         renderAll();
         syncFromCloud(true);
