@@ -30,7 +30,7 @@ export async function onRequestGet(context) {
   try {
     // 1. Fetch workout sessions
     const { results: sessions } = await db
-      .prepare("SELECT * FROM workout_sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT 100")
+      .prepare("SELECT * FROM workout_sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT 500")
       .bind(userId)
       .all();
 
@@ -46,17 +46,27 @@ export async function onRequestGet(context) {
       .bind(userId)
       .all();
 
-    // 4. Fetch settings
+    // 4. Fetch settings & optional serialized planConfig
     const userSettings = await db
       .prepare("SELECT * FROM workout_user_settings WHERE user_id = ?")
       .bind(userId)
       .first();
 
+    let planConfig = null;
+    if (userSettings?.custom_gemini_key && userSettings.custom_gemini_key.startsWith('{"v":2')) {
+      try {
+        planConfig = JSON.parse(userSettings.custom_gemini_key);
+      } catch (_) {
+        planConfig = null;
+      }
+    }
+
     return jsonResponse({
       sessions: sessions || [],
       sets: sets || [],
       customExercises: customExercises || [],
-      settings: userSettings || null
+      settings: userSettings || null,
+      planConfig
     });
   } catch (err) {
     return jsonResponse({ error: err.message }, 500);
@@ -162,6 +172,20 @@ export async function onRequestPost(context) {
           parseInt(st.default_rest_seconds, 10) || 90,
           st.custom_gemini_key || ''
         )
+      );
+    }
+
+    // Case 4: Save custom Plan A/B & UI preferences inside custom_gemini_key
+    if (body.planConfig && typeof body.planConfig === 'object') {
+      const serializedConfig = JSON.stringify({ v: 2, ...body.planConfig });
+      statements.push(
+        db.prepare(`
+          INSERT INTO workout_user_settings (user_id, default_rest_seconds, custom_gemini_key, updated_at)
+          VALUES (?, 90, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(user_id) DO UPDATE SET
+            custom_gemini_key = excluded.custom_gemini_key,
+            updated_at = CURRENT_TIMESTAMP
+        `).bind(userId, serializedConfig)
       );
     }
 

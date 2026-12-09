@@ -85,8 +85,8 @@
     },
     {
       "id": "mon-carnet-muscu",
-      "title": "MonCarnetMuscu: Séances & Coach IA",
-      "description": "Carnet de musculation ultra-fluide pour la salle : répétitions et charges précédentes en filigrane, chrono automatique, analyse d'équilibre et suggestions coach IA Gemini.",
+      "title": "MonCarnetMuscu : Séances A/B & Progression",
+      "description": "Tracker de musculation minimaliste inspiré d'openGym en PWA : plan A/B personnalisable, double progression, chrono de repos docké, stats semaine/mois/année et synchro Cloudflare D1.",
       "category": "conversions",
       "path": "/mon-carnet-muscu/",
       "dateAdded": "2026-10-05"

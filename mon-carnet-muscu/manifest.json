@@ -1,0 +1,20 @@
+{
+  "name": "MonCarnetMuscu",
+  "short_name": "CarnetMuscu",
+  "description": "Suivi de séances de musculation A/B, charges, double progression et statistiques sur Cloudflare D1.",
+  "start_url": "/mon-carnet-muscu/",
+  "scope": "/mon-carnet-muscu/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/mon-carnet-muscu/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
