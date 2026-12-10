@@ -54,15 +54,13 @@ export function getNumberedTiles(tiles) {
   }));
 }
 
-export function computeAssemblyBounds(tiles, outerMargin = 0) {
-  if (!tiles.length) {
-    return {
-      minX: 0, minY: 0, maxX: 0, maxY: 0,
-      tilesW: 0, tilesH: 0,
-      boardMinX: 0, boardMinY: 0,
-      boardW: 0, boardH: 0,
-    };
-  }
+export function computeAssemblyBounds(tiles, projectOrMargin = 0) {
+  const isObj = typeof projectOrMargin === 'object' && projectOrMargin !== null;
+  const m = Math.max(0, Number(isObj ? projectOrMargin.outerMargin : projectOrMargin) || 0);
+  const boardScope = isObj ? (projectOrMargin.boardScope || 'target') : 'tiles';
+  const targetW = isObj ? (Number(projectOrMargin.targetW) || 400) : 0;
+  const targetH = isObj ? (Number(projectOrMargin.targetH) || 600) : 0;
+
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const t of tiles) {
     if (t.x < minX) minX = t.x;
@@ -70,17 +68,242 @@ export function computeAssemblyBounds(tiles, outerMargin = 0) {
     if (t.x + t.w > maxX) maxX = t.x + t.w;
     if (t.y + t.h > maxY) maxY = t.y + t.h;
   }
-  const m = Math.max(0, Number(outerMargin) || 0);
-  const tilesW = Math.round((maxX - minX) * 10) / 10;
-  const tilesH = Math.round((maxY - minY) * 10) / 10;
+
+  const hasTiles = tiles.length > 0;
+  const tilesW = hasTiles ? Math.round((maxX - minX) * 10) / 10 : 0;
+  const tilesH = hasTiles ? Math.round((maxY - minY) * 10) / 10 : 0;
+
+  let paintMinX = hasTiles ? minX : 0;
+  let paintMinY = hasTiles ? minY : 0;
+  let paintMaxX = hasTiles ? maxX : targetW;
+  let paintMaxY = hasTiles ? maxY : targetH;
+
+  if (boardScope === 'target') {
+    paintMinX = hasTiles ? Math.min(0, minX) : 0;
+    paintMinY = hasTiles ? Math.min(0, minY) : 0;
+    paintMaxX = hasTiles ? Math.max(targetW, maxX) : targetW;
+    paintMaxY = hasTiles ? Math.max(targetH, maxY) : targetH;
+  } else if (!hasTiles) {
+    return {
+      minX: 0, minY: 0, maxX: 0, maxY: 0,
+      tilesW: 0, tilesH: 0,
+      paintMinX: 0, paintMinY: 0, paintMaxX: 0, paintMaxY: 0,
+      boardMinX: 0, boardMinY: 0,
+      boardW: 0, boardH: 0,
+    };
+  }
+
   return {
-    minX, minY, maxX, maxY,
-    tilesW, tilesH,
-    boardMinX: minX - m,
-    boardMinY: minY - m,
-    boardW: Math.round((tilesW + 2 * m) * 10) / 10,
-    boardH: Math.round((tilesH + 2 * m) * 10) / 10,
+    minX: hasTiles ? minX : 0,
+    minY: hasTiles ? minY : 0,
+    maxX: hasTiles ? maxX : 0,
+    maxY: hasTiles ? maxY : 0,
+    tilesW,
+    tilesH,
+    paintMinX,
+    paintMinY,
+    paintMaxX,
+    paintMaxY,
+    boardMinX: paintMinX - m,
+    boardMinY: paintMinY - m,
+    boardW: Math.round((paintMaxX - paintMinX + 2 * m) * 10) / 10,
+    boardH: Math.round((paintMaxY - paintMinY + 2 * m) * 10) / 10,
   };
+}
+
+function dedupeSortedCoords(vals, tol = 0.05) {
+  const sorted = [...vals].sort((a, b) => a - b);
+  const out = [];
+  for (const v of sorted) {
+    if (!out.length || Math.abs(v - out[out.length - 1]) > tol) {
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+/**
+ * Classifies all un-tiled regions of the paintable backing board into:
+ *  - narrowRects: edge-to-edge joints <= largeGapFactor * gap (solid bgColor)
+ *  - openRects: wide gaps > largeGapFactor * gap (direct painting on backing board)
+ */
+export function computeGapRegions(tiles, bounds, project) {
+  const gap = Math.max(0, Number(project.gap) || 0);
+  const factor = Math.max(1, Number(project.largeGapFactor) || 2.5);
+  const maxNarrow = gap * factor;
+  const eps = 0.05;
+
+  const { paintMinX, paintMinY, paintMaxX, paintMaxY } = bounds;
+  if (paintMaxX - paintMinX <= eps || paintMaxY - paintMinY <= eps) {
+    return { narrowRects: [], openRects: [], narrowAreaMm2: 0, openAreaMm2: 0, tilesAreaMm2: 0, maxNarrow };
+  }
+
+  const rawX = [paintMinX, paintMaxX];
+  const rawY = [paintMinY, paintMaxY];
+  for (const t of tiles) {
+    if (t.x > paintMinX + eps && t.x < paintMaxX - eps) rawX.push(t.x);
+    if (t.x + t.w > paintMinX + eps && t.x + t.w < paintMaxX - eps) rawX.push(t.x + t.w);
+    if (t.y > paintMinY + eps && t.y < paintMaxY - eps) rawY.push(t.y);
+    if (t.y + t.h > paintMinY + eps && t.y + t.h < paintMaxY - eps) rawY.push(t.y + t.h);
+  }
+
+  const xs = dedupeSortedCoords(rawX, eps);
+  const ys = dedupeSortedCoords(rawY, eps);
+  const cols = xs.length - 1;
+  const rows = ys.length - 1;
+
+  const grid = Array.from({ length: rows }, (_, r) =>
+    Array.from({ length: cols }, (_, c) => {
+      const x = xs[c];
+      const y = ys[r];
+      const w = xs[c + 1] - x;
+      const h = ys[r + 1] - y;
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+      const isTile = tiles.some(t => cx >= t.x && cx <= t.x + t.w && cy >= t.y && cy <= t.y + t.h);
+      return { x, y, w, h, isTile, isNarrowH: false, isNarrowV: false, isNarrowCorner: false };
+    })
+  );
+
+  let tilesAreaMm2 = 0;
+
+  if (maxNarrow > eps) {
+    // Pass 1: Horizontal & Vertical pinches between two tiles
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cell = grid[r][c];
+        if (cell.isTile) {
+          tilesAreaMm2 += cell.w * cell.h;
+          continue;
+        }
+
+        let leftEdge = null;
+        for (let cl = c - 1; cl >= 0; cl--) {
+          if (grid[r][cl].isTile) { leftEdge = xs[cl + 1]; break; }
+        }
+        let rightEdge = null;
+        for (let cr = c + 1; cr < cols; cr++) {
+          if (grid[r][cr].isTile) { rightEdge = xs[cr]; break; }
+        }
+        if (leftEdge !== null && rightEdge !== null && (rightEdge - leftEdge) <= maxNarrow + eps) {
+          cell.isNarrowH = true;
+        }
+
+        let topEdge = null;
+        for (let rt = r - 1; rt >= 0; rt--) {
+          if (grid[rt][c].isTile) { topEdge = ys[rt + 1]; break; }
+        }
+        let botEdge = null;
+        for (let rb = r + 1; rb < rows; rb++) {
+          if (grid[rb][c].isTile) { botEdge = ys[rb]; break; }
+        }
+        if (topEdge !== null && botEdge !== null && (botEdge - topEdge) <= maxNarrow + eps) {
+          cell.isNarrowV = true;
+        }
+      }
+    }
+
+    // Pass 2: Small junction corners (4-way cross, T-junction, L-miter)
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cell = grid[r][c];
+        if (cell.isTile || cell.isNarrowH || cell.isNarrowV) continue;
+        if (cell.w > maxNarrow + eps || cell.h > maxNarrow + eps) continue;
+
+        let nearH = false;
+        let accY = cell.h;
+        for (let rt = r - 1; rt >= 0; rt--) {
+          const n = grid[rt][c];
+          if (n.isTile) break;
+          if (n.isNarrowH) { nearH = true; break; }
+          accY += n.h;
+          if (accY > maxNarrow + eps) break;
+        }
+        if (!nearH) {
+          accY = cell.h;
+          for (let rb = r + 1; rb < rows; rb++) {
+            const n = grid[rb][c];
+            if (n.isTile) break;
+            if (n.isNarrowH) { nearH = true; break; }
+            accY += n.h;
+            if (accY > maxNarrow + eps) break;
+          }
+        }
+
+        let nearV = false;
+        let accX = cell.w;
+        for (let cl = c - 1; cl >= 0; cl--) {
+          const n = grid[r][cl];
+          if (n.isTile) break;
+          if (n.isNarrowV) { nearV = true; break; }
+          accX += n.w;
+          if (accX > maxNarrow + eps) break;
+        }
+        if (!nearV) {
+          accX = cell.w;
+          for (let cr = c + 1; cr < cols; cr++) {
+            const n = grid[r][cr];
+            if (n.isTile) break;
+            if (n.isNarrowV) { nearV = true; break; }
+            accX += n.w;
+            if (accX > maxNarrow + eps) break;
+          }
+        }
+
+        if (nearH && nearV) {
+          cell.isNarrowCorner = true;
+        }
+      }
+    }
+  } else {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (grid[r][c].isTile) tilesAreaMm2 += grid[r][c].w * grid[r][c].h;
+      }
+    }
+  }
+
+  const narrowRects = [];
+  const openRects = [];
+  let narrowAreaMm2 = 0;
+  let openAreaMm2 = 0;
+
+  for (let r = 0; r < rows; r++) {
+    let curNarrow = null;
+    let curOpen = null;
+    for (let c = 0; c < cols; c++) {
+      const cell = grid[r][c];
+      if (cell.isTile) {
+        if (curNarrow) { narrowRects.push(curNarrow); curNarrow = null; }
+        if (curOpen) { openRects.push(curOpen); curOpen = null; }
+        continue;
+      }
+      const isNarrow = cell.isNarrowH || cell.isNarrowV || cell.isNarrowCorner;
+      if (isNarrow) {
+        narrowAreaMm2 += cell.w * cell.h;
+        if (curOpen) { openRects.push(curOpen); curOpen = null; }
+        if (curNarrow && Math.abs(curNarrow.x + curNarrow.w - cell.x) < eps) {
+          curNarrow.w += cell.w;
+        } else {
+          if (curNarrow) narrowRects.push(curNarrow);
+          curNarrow = { x: cell.x, y: cell.y, w: cell.w, h: cell.h };
+        }
+      } else {
+        openAreaMm2 += cell.w * cell.h;
+        if (curNarrow) { narrowRects.push(curNarrow); curNarrow = null; }
+        if (curOpen && Math.abs(curOpen.x + curOpen.w - cell.x) < eps) {
+          curOpen.w += cell.w;
+        } else {
+          if (curOpen) openRects.push(curOpen);
+          curOpen = { x: cell.x, y: cell.y, w: cell.w, h: cell.h };
+        }
+      }
+    }
+    if (curNarrow) narrowRects.push(curNarrow);
+    if (curOpen) openRects.push(curOpen);
+  }
+
+  return { narrowRects, openRects, narrowAreaMm2, openAreaMm2, tilesAreaMm2, maxNarrow };
 }
 
 export function buildInventoryData(tiles, project) {
@@ -96,8 +319,16 @@ export function buildInventoryData(tiles, project) {
     totalAreaMm2 += t.w * t.h;
   }
   const rows = [...counts.values()].sort((a, b) => (a.w * a.h) - (b.w * b.h) || a.w - b.w);
-  const bounds = computeAssemblyBounds(tiles, project.outerMargin);
+  const bounds = computeAssemblyBounds(tiles, project);
+  const gapRegions = computeGapRegions(tiles, bounds, project);
   return {
+    rows,
+    totalTiles: tiles.length,
+    totalAreaCm2: Math.round(totalAreaMm2 / 10) / 10,
+    bounds,
+    gapRegions,
+  };
+}
     rows,
     totalTiles: tiles.length,
     totalAreaCm2: Math.round(totalAreaMm2 / 10) / 10,
@@ -107,15 +338,21 @@ export function buildInventoryData(tiles, project) {
 
 export function formatInventoryText(tiles, project) {
   const inv = buildInventoryData(tiles, project);
+  const boardAreaMm2 = Math.max(1, inv.bounds.boardW * inv.bounds.boardH);
+  const woodPct = Math.round((inv.gapRegions.tilesAreaMm2 / boardAreaMm2) * 100);
+  const openPaintPct = project.largeGapMode === 'image'
+    ? Math.round((inv.gapRegions.openAreaMm2 / boardAreaMm2) * 100)
+    : 0;
   const lines = [
     'POLYPTYQUE MODULAIRE — LISTE DE MATÉRIEL (INVENTAIRE)',
     '=====================================================',
     `Date : ${new Date().toISOString().slice(0, 10)}`,
     `Nombre total de panneaux bois : ${inv.totalTiles}`,
-    `Surface totale de bois : ${inv.totalAreaCm2.toFixed(1)} cm²`,
+    `Surface totale de bois : ${inv.totalAreaCm2.toFixed(1)} cm² (${woodPct}% du panneau de fond)`,
     `Dimensions hors-tout des tuiles : ${inv.bounds.tilesW} × ${inv.bounds.tilesH} mm`,
     `Panneau de fond (avec marge ${project.outerMargin} mm) : ${inv.bounds.boardW} × ${inv.bounds.boardH} mm`,
     `Espacement des joints : ${project.gap} mm`,
+    `Zones larges : ${project.largeGapMode === 'image' ? `Image peinte sur fond (> ${inv.gapRegions.maxNarrow.toFixed(1)} mm, ~${openPaintPct}% du fond)` : 'Fond uni uniquement'}`,
     `Couleur de fond : ${project.bgColor.toUpperCase()}`,
     '',
     'DÉTAIL PAR FORMAT :',
@@ -637,16 +874,184 @@ async function buildA4PrintPdf(numberedTiles, imageEl, imageState, project, onPr
   return writer.build();
 }
 
+function rectsIntersect(a, b) {
+  return !(a.x + a.w <= b.x + 0.05 || b.x + b.w <= a.x + 0.05 || a.y + a.h <= b.y + 0.05 || b.y + b.h <= a.y + 0.05);
+}
+
+function renderBackingBoardSliceToCanvas(subRect, numberedTiles, bounds, gapRegions, imageEl, imageState, project, dpi = EXPORT_DPI) {
+  const pxPerMm = dpi / 25.4;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(subRect.w * pxPerMm));
+  canvas.height = Math.max(1, Math.round(subRect.h * pxPerMm));
+  const ctx = canvas.getContext('2d');
+
+  // 1. Base backing board color
+  ctx.fillStyle = project.bgColor || '#B81D65';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.save();
+  ctx.scale(pxPerMm, pxPerMm);
+  ctx.translate(-subRect.x, -subRect.y);
+
+  // 2. Paintable area image projection
+  if (imageEl && imageEl.naturalWidth > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(
+      bounds.paintMinX,
+      bounds.paintMinY,
+      bounds.paintMaxX - bounds.paintMinX,
+      bounds.paintMaxY - bounds.paintMinY
+    );
+    ctx.clip();
+    ctx.translate(imageState.x, imageState.y);
+    ctx.rotate((imageState.rotation * Math.PI) / 180);
+    ctx.scale(imageState.scale, imageState.scale);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(imageEl, -imageEl.naturalWidth / 2, -imageEl.naturalHeight / 2);
+    ctx.restore();
+  }
+
+  // 3. Narrow joints masked in solid backing color
+  ctx.fillStyle = project.bgColor || '#B81D65';
+  for (const r of gapRegions.narrowRects) {
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
+
+  // 4. Translucent wood-tile placeholders with crisp dashed border & code
+  for (const t of numberedTiles) {
+    if (!rectsIntersect(t, subRect)) continue;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.84)';
+    ctx.fillRect(t.x, t.y, t.w, t.h);
+
+    ctx.save();
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 0.6;
+    ctx.setLineDash([3, 2]);
+    ctx.strokeRect(t.x, t.y, t.w, t.h);
+    ctx.restore();
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${t.code} (${t.w}x${t.h})`, t.x + t.w / 2, t.y + t.h / 2);
+  }
+
+  ctx.restore();
+  return canvas;
+}
+
+async function buildBackingBoardA4Pdf(numberedTiles, inv, imageEl, imageState, project, onProgress) {
+  const { bounds, gapRegions } = inv;
+  const MAX_W = 186;
+  const MAX_H = 263;
+  const OVERLAP = 15;
+  const stepW = MAX_W - OVERLAP;
+  const stepH = MAX_H - OVERLAP;
+
+  const cols = Math.max(1, Math.ceil(Math.max(0, bounds.boardW - OVERLAP) / stepW));
+  const rows = Math.max(1, Math.ceil(Math.max(0, bounds.boardH - OVERLAP) / stepH));
+
+  const slices = [];
+  for (let r = 0; r < rows; r++) {
+    const oy = r * stepH;
+    const sh = Math.min(MAX_H, bounds.boardH - oy);
+    if (sh <= 0.5) continue;
+    for (let c = 0; c < cols; c++) {
+      const ox = c * stepW;
+      const sw = Math.min(MAX_W, bounds.boardW - ox);
+      if (sw <= 0.5) continue;
+      const subRect = {
+        x: bounds.boardMinX + ox,
+        y: bounds.boardMinY + oy,
+        w: sw,
+        h: sh,
+      };
+      // Only include A4 slices that actually contain at least one large painted zone
+      const hasOpen = gapRegions.openRects.some(open => rectsIntersect(open, subRect));
+      if (hasOpen) {
+        slices.push({ subRect, col: c + 1, row: r + 1 });
+      }
+    }
+  }
+
+  if (!slices.length) return null;
+
+  const writer = new SimplePdfWriter();
+  for (let i = 0; i < slices.length; i++) {
+    const { subRect, col, row } = slices[i];
+    const page = writer.createPage(210, 297);
+    const x = 12;
+    const y = 16;
+
+    page.setFillColor(0.2, 0.22, 0.26);
+    page.text(
+      `Planche Fond A4 1:1 — Col ${col}/${cols}, Lig ${row}/${rows} (${i + 1}/${slices.length})`,
+      12, 9, 8.5, true
+    );
+    page.setFillColor(0.45, 0.45, 0.5);
+    page.text('Zones larges a peindre sur plaque de fond (100% / taille reelle)', 115, 9, 7.2, false);
+
+    const canvas = renderBackingBoardSliceToCanvas(
+      subRect, numberedTiles, bounds, gapRegions, imageEl, imageState, project, EXPORT_DPI
+    );
+    const jpegBytes = await canvasToBytes(canvas, 'image/jpeg', 0.93);
+    const imgId = writer.addJpegImage(jpegBytes, canvas.width, canvas.height);
+
+    page.drawImage(imgId, x, y, subRect.w, subRect.h);
+    page.setStrokeColor(0.75, 0.75, 0.78);
+    page.setLineWidth(0.25);
+    page.rect(x, y, subRect.w, subRect.h, 'S');
+    page.drawCropMarks(x, y, subRect.w, subRect.h, 4, 1.2);
+
+    page.setFillColor(0.15, 0.15, 0.2);
+    const rx = Math.round((subRect.x - bounds.boardMinX) * 10) / 10;
+    const ry = Math.round((subRect.y - bounds.boardMinY) * 10) / 10;
+    page.text(
+      `Zone fond : ${Math.round(subRect.w)} x ${Math.round(subRect.h)} mm (X:${rx} Y:${ry} mm, recouvrement ${OVERLAP} mm)`,
+      x, y + subRect.h + 4.5, 7.2, true
+    );
+
+    // 50 mm Calibration Ruler
+    const calX = 12;
+    const calY = 286;
+    page.setStrokeColor(0.1, 0.1, 0.1);
+    page.setLineWidth(0.6);
+    page.line(calX, calY, calX + 50, calY);
+    for (let mm = 0; mm <= 50; mm += 10) {
+      const tickH = mm % 50 === 0 ? 3 : 1.8;
+      page.line(calX + mm, calY - tickH, calX + mm, calY + tickH * 0.4);
+    }
+    page.setFillColor(0.2, 0.2, 0.25);
+    page.text('Regle de controle : 50 mm exacts', calX + 53, calY + 1, 7, false);
+
+    if (onProgress) onProgress(`Planche fond A4 ${i + 1}/${slices.length}...`);
+    await new Promise(r => setTimeout(r, 0));
+  }
+
+  return writer.build();
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Assembly Plan (SVG + PDF)                                                 */
 /* -------------------------------------------------------------------------- */
 
 export function buildAssemblySvg(numberedTiles, project) {
   const inv = buildInventoryData(numberedTiles, project);
-  const { bounds } = inv;
+  const { bounds, gapRegions } = inv;
   const pad = 45;
   const vbW = Math.max(200, bounds.boardW + pad * 2);
   const vbH = Math.max(200, bounds.boardH + pad * 2 + 30);
+
+  const openMarkup = project.largeGapMode === 'image'
+    ? gapRegions.openRects.map((r) => {
+        const rx = Math.round((r.x - bounds.boardMinX) * 10) / 10;
+        const ry = Math.round((r.y - bounds.boardMinY) * 10) / 10;
+        return `<rect x="${pad + rx}" y="${pad + ry}" width="${r.w}" height="${r.h}" fill="#e2e8f0" stroke="#94a3b8" stroke-dasharray="3 2" stroke-width="0.6" />`;
+      }).join('')
+    : '';
 
   const tilesMarkup = numberedTiles.map((t) => {
     const rx = Math.round((t.x - bounds.boardMinX) * 10) / 10;
@@ -676,9 +1081,10 @@ export function buildAssemblySvg(numberedTiles, project) {
     Plan d'assemblage — Panneau de fond ${bounds.boardW} × ${bounds.boardH} mm (joints ${project.gap} mm, marge ${project.outerMargin} mm)
   </text>
   <rect x="${pad}" y="${pad}" width="${bounds.boardW}" height="${bounds.boardH}" fill="${project.bgColor}" stroke="#0f172a" stroke-width="1.5" />
+  ${openMarkup}
   ${tilesMarkup}
   <text x="${pad}" y="${pad + bounds.boardH + 22}" font-family="monospace" font-size="10" fill="#475569">
-    Total : ${inv.totalTiles} tuiles | Hors-tout tuiles : ${bounds.tilesW}×${bounds.tilesH} mm | Fond : ${project.bgColor.toUpperCase()} | Origine (X:0, Y:0) = coin haut-gauche du panneau de fond
+    Total : ${inv.totalTiles} tuiles | Hors-tout tuiles : ${bounds.tilesW}×${bounds.tilesH} mm | Fond : ${project.bgColor.toUpperCase()} | Gris pointillé = zones larges peintes sur le fond
   </text>
 </svg>`;
 }
@@ -686,7 +1092,7 @@ export function buildAssemblySvg(numberedTiles, project) {
 function buildAssemblyPdf(numberedTiles, project) {
   const writer = new SimplePdfWriter();
   const inv = buildInventoryData(numberedTiles, project);
-  const { bounds } = inv;
+  const { bounds, gapRegions } = inv;
   const landscape = bounds.boardW > bounds.boardH * 1.15;
   const pageW = landscape ? 297 : 210;
   const pageH = landscape ? 210 : 297;
@@ -721,6 +1127,20 @@ function buildAssemblyPdf(numberedTiles, project) {
   page.setStrokeColor(0.1, 0.1, 0.15);
   page.setLineWidth(0.8);
   page.rect(ox, oy, drawW, drawH, 'B');
+
+  // Highlight large open zones painted directly on the backing board
+  if (project.largeGapMode === 'image') {
+    page.setFillColor(0.89, 0.91, 0.94);
+    page.setStrokeColor(0.55, 0.6, 0.68);
+    page.setLineWidth(0.3);
+    page.setDash([2, 2]);
+    for (const r of gapRegions.openRects) {
+      const rx = ox + (r.x - bounds.boardMinX) * scale;
+      const ry = oy + (r.y - bounds.boardMinY) * scale;
+      page.rect(rx, ry, r.w * scale, r.h * scale, 'B');
+    }
+    page.setDash([]);
+  }
 
   // Overall dimension labels
   page.setFillColor(0.15, 0.15, 0.2);
@@ -937,10 +1357,20 @@ export async function generateFullExportZip(tiles, imageEl, imageState, project,
     await new Promise(r => setTimeout(r, 0));
   }
 
-  // 2. Multi-page A4 1:1 print PDF
+  // 2. Multi-page A4 1:1 print PDF for wood tiles
   if (onProgress) onProgress('Génération des planches A4 calibrées (1:1)...');
   const a4Pdf = await buildA4PrintPdf(numbered, imageEl, imageState, project, onProgress);
   zipFiles.push({ name: 'planches_A4.pdf', data: a4Pdf });
+
+  // 2b. Optional A4 1:1 print PDF for large open zones painted directly on backing board
+  const inv = buildInventoryData(numbered, project);
+  if (project.largeGapMode === 'image' && imageEl && inv.gapRegions.openRects.length > 0) {
+    if (onProgress) onProgress('Génération des planches A4 du fond peint...');
+    const boardA4Pdf = await buildBackingBoardA4Pdf(numbered, inv, imageEl, imageState, project, onProgress);
+    if (boardA4Pdf) {
+      zipFiles.push({ name: 'planches_fond_A4.pdf', data: boardA4Pdf });
+    }
+  }
 
   // 3. Assembly plan (PDF + SVG)
   if (onProgress) onProgress('Génération du plan d\'assemblage...');

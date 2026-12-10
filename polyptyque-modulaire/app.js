@@ -8,6 +8,7 @@
 import {
   getNumberedTiles,
   computeAssemblyBounds,
+  computeGapRegions,
   buildInventoryData,
   formatInventoryText,
   generateFullExportZip,
@@ -34,6 +35,9 @@ const DEFAULT_PROJECT = {
   bgColor: '#B81D65',
   targetW: 400,
   targetH: 600,
+  boardScope: 'target',
+  largeGapMode: 'image',
+  largeGapFactor: 2.5,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -707,14 +711,11 @@ function handleImageFile(file) {
 
 function fitImageToTarget() {
   if (!loadedImageEl) return;
-  const bounds = state.tiles.length
-    ? computeAssemblyBounds(state.tiles, 0)
-    : { minX: 0, minY: 0, tilesW: state.project.targetW, tilesH: state.project.targetH };
-
-  const refW = bounds.tilesW || state.project.targetW;
-  const refH = bounds.tilesH || state.project.targetH;
-  const cx = bounds.minX + refW / 2;
-  const cy = bounds.minY + refH / 2;
+  const bounds = computeAssemblyBounds(state.tiles, state.project);
+  const refW = (bounds.paintMaxX - bounds.paintMinX) || state.project.targetW;
+  const refH = (bounds.paintMaxY - bounds.paintMinY) || state.project.targetH;
+  const cx = bounds.paintMinX + refW / 2;
+  const cy = bounds.paintMinY + refH / 2;
 
   // Cover the target area cleanly
   const scale = Math.max(refW / loadedImageEl.naturalWidth, refH / loadedImageEl.naturalHeight);
@@ -752,8 +753,8 @@ function fitViewportToContent() {
   if (!rect.width || !rect.height) return;
 
   let minX = 0, minY = 0, maxX = state.project.targetW, maxY = state.project.targetH;
-  if (state.tiles.length) {
-    const b = computeAssemblyBounds(state.tiles, state.project.outerMargin);
+  const b = computeAssemblyBounds(state.tiles, state.project);
+  if (b.boardW > 0 && b.boardH > 0) {
     if (ui.purePreview) {
       minX = b.boardMinX;
       minY = b.boardMinY;
@@ -827,11 +828,21 @@ function renderCanvas() {
   ctx.translate(ui.view.offsetX, ui.view.offsetY);
   ctx.scale(ui.view.zoom, ui.view.zoom);
 
-  const bounds = computeAssemblyBounds(state.tiles, state.project.outerMargin);
+  const bounds = computeAssemblyBounds(state.tiles, state.project);
   const hasTiles = state.tiles.length > 0;
+  const showBoard = bounds.boardW > 0 && bounds.boardH > 0 && (hasTiles || (loadedImageEl && state.project.boardScope === 'target'));
+  const gapRegions = computeGapRegions(state.tiles, bounds, state.project);
 
-  // 2. Backing board (opaque matte magenta / chosen color)
-  if (hasTiles) {
+  // 2a. Faint ghost of full artwork OUTSIDE the board in Image Edit Mode
+  if (!ui.purePreview && loadedImageEl && ui.mode === 'image') {
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    drawTransformedImage(ctx);
+    ctx.restore();
+  }
+
+  // 2b. Backing board (opaque matte magenta / chosen color)
+  if (showBoard) {
     ctx.save();
     ctx.shadowColor = ui.purePreview ? 'rgba(15, 23, 42, 0.22)' : 'rgba(15, 23, 42, 0.12)';
     ctx.shadowBlur = ui.purePreview ? 28 : 14;
@@ -839,20 +850,42 @@ function renderCanvas() {
     ctx.fillStyle = state.project.bgColor;
     ctx.fillRect(bounds.boardMinX, bounds.boardMinY, bounds.boardW, bounds.boardH);
     ctx.restore();
+
+    // 2c. Large open zones painted directly on backing board + narrow seams masked in bgColor
+    if (loadedImageEl && state.project.largeGapMode === 'image') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(
+        bounds.paintMinX,
+        bounds.paintMinY,
+        bounds.paintMaxX - bounds.paintMinX,
+        bounds.paintMaxY - bounds.paintMinY
+      );
+      ctx.clip();
+      drawTransformedImage(ctx);
+
+      // Re-mask narrow edge-to-edge joints (<= factor * gap) in solid backing color
+      ctx.fillStyle = state.project.bgColor;
+      for (const r of gapRegions.narrowRects) {
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+      }
+      ctx.restore();
+    } else if (!ui.purePreview && loadedImageEl && ui.mode === 'image') {
+      // Classic solid-board framing ghost inside board when largeGapMode === 'solid'
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bounds.boardMinX, bounds.boardMinY, bounds.boardW, bounds.boardH);
+      ctx.clip();
+      ctx.globalAlpha = 0.22;
+      drawTransformedImage(ctx);
+      ctx.restore();
+    }
   } else if (!ui.purePreview) {
     // Empty target frame preview with subtle tint of background color
     ctx.fillStyle = state.project.bgColor;
     ctx.globalAlpha = 0.12;
     ctx.fillRect(0, 0, state.project.targetW, state.project.targetH);
     ctx.globalAlpha = 1;
-  }
-
-  // 3. Faint ghost of full artwork ONLY in Image Edit Mode (never in Pure Preview!)
-  if (!ui.purePreview && loadedImageEl && ui.mode === 'image') {
-    ctx.save();
-    ctx.globalAlpha = 0.22;
-    drawTransformedImage(ctx);
-    ctx.restore();
   }
 
   // 4. Render each tile in strict "Fenêtre à carreaux" optical mode
@@ -1424,29 +1457,22 @@ function syncSelectionToolbar() {
 
 function syncMetricsAndInventory() {
   const inv = buildInventoryData(state.tiles, state.project);
-  const targetAreaMm2 = Math.max(1, state.project.targetW * state.project.targetH);
-
-  // Compute area of tiles intersecting the target frame
-  let coveredMm2 = 0;
-  for (const t of state.tiles) {
-    const ix1 = Math.max(0, t.x);
-    const iy1 = Math.max(0, t.y);
-    const ix2 = Math.min(state.project.targetW, t.x + t.w);
-    const iy2 = Math.min(state.project.targetH, t.y + t.h);
-    if (ix2 > ix1 && iy2 > iy1) {
-      coveredMm2 += (ix2 - ix1) * (iy2 - iy1);
-    }
-  }
-  const remainCm2 = Math.max(0, (targetAreaMm2 - coveredMm2) / 100);
-  const pct = Math.min(100, Math.round((coveredMm2 / targetAreaMm2) * 100));
+  const boardAreaMm2 = Math.max(1, (inv.bounds.paintMaxX - inv.bounds.paintMinX) * (inv.bounds.paintMaxY - inv.bounds.paintMinY));
+  const woodPct = Math.min(100, Math.round((inv.gapRegions.tilesAreaMm2 / boardAreaMm2) * 100));
+  const openPct = state.project.largeGapMode === 'image'
+    ? Math.min(100, Math.round((inv.gapRegions.openAreaMm2 / boardAreaMm2) * 100))
+    : 0;
+  const remainCm2 = Math.max(0, inv.gapRegions.openAreaMm2 / 100);
 
   document.getElementById('statAssemblyDims').textContent = state.tiles.length
     ? `${inv.bounds.tilesW} × ${inv.bounds.tilesH} mm`
     : '—';
-  document.getElementById('statBoardDims').textContent = state.tiles.length
+  document.getElementById('statBoardDims').textContent = inv.bounds.boardW > 0
     ? `${inv.bounds.boardW} × ${inv.bounds.boardH} mm`
     : '—';
-  document.getElementById('statRemainArea').textContent = `${remainCm2.toFixed(0)} cm² (${pct}% couvert)`;
+  document.getElementById('statRemainArea').textContent = state.project.largeGapMode === 'image'
+    ? `${woodPct}% bois · ${openPct}% fond (${remainCm2.toFixed(0)} cm²)`
+    : `${remainCm2.toFixed(0)} cm² (${woodPct}% bois)`;
   document.getElementById('statTotalTiles').textContent = `${inv.totalTiles} panneau${inv.totalTiles > 1 ? 'x' : ''}`;
 
   const invList = document.getElementById('inventoryBreakdown');
@@ -1475,7 +1501,18 @@ function syncProjectInputs() {
   setVal('inputBgHex', state.project.bgColor.toUpperCase());
   setVal('inputTargetW', state.project.targetW);
   setVal('inputTargetH', state.project.targetH);
+  setVal('selectBoardScope', state.project.boardScope);
+  setVal('selectLargeGapMode', state.project.largeGapMode);
+  setVal('rangeLargeGapFactor', state.project.largeGapFactor);
   setVal('selectFillStrategy', state.fillStrategy);
+
+  const threshRow = document.getElementById('largeGapThresholdRow');
+  if (threshRow) threshRow.classList.toggle('hidden', state.project.largeGapMode !== 'image');
+  const threshLabel = document.getElementById('largeGapThresholdLabel');
+  if (threshLabel) {
+    const cutoff = Math.round(state.project.gap * state.project.largeGapFactor * 10) / 10;
+    threshLabel.textContent = `${state.project.largeGapFactor}× joint (> ${cutoff} mm)`;
+  }
 }
 
 function syncImageControls() {
@@ -1541,6 +1578,7 @@ function wireEvents() {
     if (Number.isFinite(v) && v >= 0 && v <= 50) {
       state.project.gap = v;
       persistState();
+      syncProjectInputs();
       syncMetricsAndInventory();
       renderCanvas();
     }
@@ -1601,6 +1639,32 @@ function wireEvents() {
     syncProjectInputs();
     syncMetricsAndInventory();
     fitViewportToContent();
+  });
+
+  document.getElementById('selectBoardScope').addEventListener('change', (e) => {
+    state.project.boardScope = e.target.value;
+    persistState();
+    syncMetricsAndInventory();
+    fitViewportToContent();
+  });
+
+  document.getElementById('selectLargeGapMode').addEventListener('change', (e) => {
+    state.project.largeGapMode = e.target.value;
+    persistState();
+    syncProjectInputs();
+    syncMetricsAndInventory();
+    renderCanvas();
+  });
+
+  document.getElementById('rangeLargeGapFactor').addEventListener('input', (e) => {
+    const v = parseFloat(e.target.value);
+    if (Number.isFinite(v) && v >= 1 && v <= 10) {
+      state.project.largeGapFactor = v;
+      persistState();
+      syncProjectInputs();
+      syncMetricsAndInventory();
+      renderCanvas();
+    }
   });
 
   // Modes & Preview

@@ -280,6 +280,14 @@
               </div>
             </div>
           </div>
+
+          <div class="mt-3 pt-3 border-t border-slate-100">
+            <label for="selectBoardScope" class="block text-[11px] font-medium text-slate-600 mb-1">Plaque de fond</label>
+            <select id="selectBoardScope" class="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none">
+              <option value="target">Inclure tout le gabarit cible</option>
+              <option value="tiles">Ajustée aux tuiles posées</option>
+            </select>
+          </div>
         </section>
 
         <!-- 2. Catalogue de tuiles bois -->
@@ -459,8 +467,26 @@
                 Retirer
               </button>
             </div>
+
+            <div class="pt-3 border-t border-slate-100 space-y-2">
+              <div>
+                <label for="selectLargeGapMode" class="block text-[11px] font-medium text-slate-600 mb-1">Interstices larges (zones libres)</label>
+                <select id="selectLargeGapMode" class="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none">
+                  <option value="image">Image peinte sur le fond</option>
+                  <option value="solid">Couleur du fond uniquement</option>
+                </select>
+              </div>
+              <div id="largeGapThresholdRow">
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-slate-600 font-medium">Seuil zone large</span>
+                  <span id="largeGapThresholdLabel" class="font-mono text-slate-800">2.5× joint (&gt; 12.5 mm)</span>
+                </div>
+                <input id="rangeLargeGapFactor" type="range" min="1.5" max="5" step="0.5" value="2.5" class="w-full">
+              </div>
+            </div>
+
             <p class="text-[11px] text-slate-500 leading-relaxed">
-              Astuce : passez en <strong>Mode Image</strong> pour glisser et zoomer le visuel directement derrière les panneaux. Les joints masquent réellement l'image pour préserver la continuité des diagonales.
+              Les joints serrés entre deux tuiles (≤ seuil) restent de la couleur du fond ; les zones plus larges affichent directement l'image sur la plaque de fond.
             </p>
           </div>
         </section>
@@ -488,7 +514,8 @@
           </p>
           <ul class="text-[11px] text-slate-600 space-y-1 mb-4">
             <li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span><strong>tuiles/</strong> : PNG 300 DPI à l'échelle 1:1 exacte (<code class="font-mono">T01_100x100mm.png</code>)</span></li>
-            <li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span><strong>planches_A4.pdf</strong> : gabarits A4 1:1 avec traits de coupe, repères HAUT et règle 50 mm</span></li>
+            <li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span><strong>planches_A4.pdf</strong> : gabarits A4 1:1 des tuiles avec traits de coupe et repères HAUT</span></li>
+            <li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span><strong>planches_fond_A4.pdf</strong> : gabarits A4 1:1 des zones larges à peindre sur le fond</span></li>
             <li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span><strong>plan_assemblage.pdf &amp; .svg</strong> : schéma numéroté + tableau des coordonnées (mm)</span></li>
             <li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span><strong>inventaire.txt &amp; .csv</strong> : liste exacte des panneaux et cotes du fond</span></li>
           </ul>
