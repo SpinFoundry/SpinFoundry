@@ -1,0 +1,1813 @@
+/**
+ * SpinFoundry — Polyptyque Modulaire
+ * Interactive modular wood-panel mosaic composer with calibrated snapping,
+ * "Fenêtre à carreaux" optical projection, assisted fill/subdivision,
+ * IndexedDB + localStorage persistence, and 1:1 300 DPI export integration.
+ */
+
+import {
+  getNumberedTiles,
+  computeAssemblyBounds,
+  buildInventoryData,
+  formatInventoryText,
+  generateFullExportZip,
+} from './export-engine.js';
+
+const STORAGE_KEY = 'spinfoundry_polyptyque-modulaire';
+const IDB_NAME = 'spinfoundry_polyptyque_db';
+const IDB_STORE = 'images';
+const IDB_KEY = 'current_artwork';
+const EPS = 0.05; // mm tolerance for floating-point contact
+
+const DEFAULT_CATALOG = [
+  { id: 'c1', w: 100, h: 100, maxStock: null },
+  { id: 'c2', w: 100, h: 150, maxStock: null },
+  { id: 'c3', w: 100, h: 200, maxStock: null },
+  { id: 'c4', w: 150, h: 150, maxStock: null },
+  { id: 'c5', w: 150, h: 200, maxStock: null },
+  { id: 'c6', w: 200, h: 200, maxStock: null },
+];
+
+const DEFAULT_PROJECT = {
+  gap: 5,
+  outerMargin: 0,
+  bgColor: '#B81D65',
+  targetW: 400,
+  targetH: 600,
+};
+
+/* -------------------------------------------------------------------------- */
+/*  Application State                                                         */
+/* -------------------------------------------------------------------------- */
+
+let state = {
+  catalog: structuredClone(DEFAULT_CATALOG),
+  project: { ...DEFAULT_PROJECT },
+  tiles: [], // { id, catalogId, w, h, x, y }
+  imageState: {
+    x: 200,       // world mm center X
+    y: 300,       // world mm center Y
+    scale: 0.5,   // mm per image pixel
+    rotation: 0,  // degrees
+    name: '',
+  },
+  fillStrategy: 'large-first',
+};
+
+let ui = {
+  mode: 'tiles', // 'tiles' | 'image'
+  purePreview: false,
+  selectedIds: new Set(),
+  view: {
+    offsetX: 120, // screen px of world (0,0)
+    offsetY: 80,
+    zoom: 0.9,    // screen px per world mm
+  },
+  drag: null,
+  snapGuides: [], // { type: 'v'|'h', pos: mm }
+  spacePressed: false,
+  history: [],
+  historyIndex: -1,
+};
+
+let loadedImageEl = null;
+let loadedImageDataUrl = null;
+let uidCounter = 1;
+
+function nextUid(prefix = 'id') {
+  uidCounter += 1;
+  return `${prefix}_${Date.now().toString(36)}_${uidCounter}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  IndexedDB for High-Resolution Image Persistence                           */
+/* -------------------------------------------------------------------------- */
+
+function openIdb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveImageToIdb(dataUrl) {
+  try {
+    const db = await openIdb();
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    if (dataUrl) {
+      tx.objectStore(IDB_STORE).put(dataUrl, IDB_KEY);
+    } else {
+      tx.objectStore(IDB_STORE).delete(IDB_KEY);
+    }
+  } catch (err) {
+    console.warn('IndexedDB save skipped:', err);
+  }
+}
+
+async function loadImageFromIdb() {
+  try {
+    const db = await openIdb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  LocalStorage & History                                                    */
+/* -------------------------------------------------------------------------- */
+
+function persistState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (err) {
+    console.warn('localStorage save failed:', err);
+  }
+}
+
+function loadStateFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.catalog) && parsed.project) {
+      state.catalog = parsed.catalog.length ? parsed.catalog : structuredClone(DEFAULT_CATALOG);
+      state.project = { ...DEFAULT_PROJECT, ...parsed.project };
+      state.tiles = Array.isArray(parsed.tiles) ? parsed.tiles : [];
+      if (parsed.imageState) {
+        state.imageState = { ...state.imageState, ...parsed.imageState };
+      }
+      if (parsed.fillStrategy) state.fillStrategy = parsed.fillStrategy;
+      return true;
+    }
+  } catch (err) {
+    console.warn('Failed to parse saved state:', err);
+  }
+  return false;
+}
+
+function pushHistory() {
+  const snapshot = JSON.stringify(state.tiles);
+  if (ui.history[ui.historyIndex] === snapshot) return;
+  ui.history = ui.history.slice(0, ui.historyIndex + 1);
+  ui.history.push(snapshot);
+  if (ui.history.length > 40) ui.history.shift();
+  ui.historyIndex = ui.history.length - 1;
+  updateUndoRedoButtons();
+}
+
+function undo() {
+  if (ui.historyIndex <= 0) return;
+  ui.historyIndex -= 1;
+  state.tiles = JSON.parse(ui.history[ui.historyIndex]);
+  ui.selectedIds.clear();
+  persistState();
+  syncAllUI();
+}
+
+function redo() {
+  if (ui.historyIndex >= ui.history.length - 1) return;
+  ui.historyIndex += 1;
+  state.tiles = JSON.parse(ui.history[ui.historyIndex]);
+  ui.selectedIds.clear();
+  persistState();
+  syncAllUI();
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Catalog & Stock Helpers                                                   */
+/* -------------------------------------------------------------------------- */
+
+function formatKey(w, h) {
+  return `${Math.min(w, h)}x${Math.max(w, h)}`;
+}
+
+function getUsedCountForCatalogItem(catItem) {
+  const key = formatKey(catItem.w, catItem.h);
+  let count = 0;
+  for (const t of state.tiles) {
+    if (formatKey(t.w, t.h) === key) count++;
+  }
+  return count;
+}
+
+function canUseCatalogItem(catItem, extraNeeded = 1) {
+  if (catItem.maxStock === null || catItem.maxStock === '' || catItem.maxStock === undefined) {
+    return true;
+  }
+  const max = Number(catItem.maxStock);
+  if (!Number.isFinite(max) || max <= 0) return false;
+  return getUsedCountForCatalogItem(catItem) + extraNeeded <= max;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Geometry, Collision & Calibrated Edge-to-Edge Snapping                    */
+/* -------------------------------------------------------------------------- */
+
+function rectsViolateGap(a, b, gap) {
+  // Returns true if a and b overlap OR are closer than `gap`
+  const sep = Math.max(0, gap) - EPS;
+  return !(
+    a.x + a.w + sep <= b.x ||
+    b.x + b.w + sep <= a.x ||
+    a.y + a.h + sep <= b.y ||
+    b.y + b.h + sep <= a.y
+  );
+}
+
+function hasCollision(rect, excludeIds = new Set(), tilesList = state.tiles) {
+  const gap = state.project.gap;
+  for (const other of tilesList) {
+    if (excludeIds.has(other.id)) continue;
+    if (rectsViolateGap(rect, other, gap)) return true;
+  }
+  return false;
+}
+
+function round1(v) {
+  return Math.round(v * 10) / 10;
+}
+
+function snapTilePosition(rawX, rawY, w, h, excludeIds = new Set()) {
+  const gap = state.project.gap;
+  const { targetW, targetH } = state.project;
+  const snapThresh = Math.max(8, 16 / ui.view.zoom);
+
+  const xCandidates = [
+    { val: 0, guide: 0 },
+    { val: targetW - w, guide: targetW },
+  ];
+  const yCandidates = [
+    { val: 0, guide: 0 },
+    { val: targetH - h, guide: targetH },
+  ];
+
+  for (const o of state.tiles) {
+    if (excludeIds.has(o.id)) continue;
+    // Exact gap contact along X
+    xCandidates.push({ val: o.x + o.w + gap, guide: o.x + o.w + gap });
+    xCandidates.push({ val: o.x - gap - w, guide: o.x - gap });
+    // Flush & center alignment along X
+    xCandidates.push({ val: o.x, guide: o.x });
+    xCandidates.push({ val: o.x + o.w - w, guide: o.x + o.w });
+    xCandidates.push({ val: o.x + (o.w - w) / 2, guide: o.x + o.w / 2 });
+
+    // Exact gap contact along Y
+    yCandidates.push({ val: o.y + o.h + gap, guide: o.y + o.h + gap });
+    yCandidates.push({ val: o.y - gap - h, guide: o.y - gap });
+    // Flush & center alignment along Y
+    yCandidates.push({ val: o.y, guide: o.y });
+    yCandidates.push({ val: o.y + o.h - h, guide: o.y + o.h });
+    yCandidates.push({ val: o.y + (o.h - h) / 2, guide: o.y + o.h / 2 });
+  }
+
+  let bestX = rawX;
+  let bestDx = snapThresh;
+  let guideX = null;
+  for (const c of xCandidates) {
+    const d = Math.abs(rawX - c.val);
+    if (d < bestDx) {
+      bestDx = d;
+      bestX = c.val;
+      guideX = c.guide;
+    }
+  }
+
+  let bestY = rawY;
+  let bestDy = snapThresh;
+  let guideY = null;
+  for (const c of yCandidates) {
+    const d = Math.abs(rawY - c.val);
+    if (d < bestDy) {
+      bestDy = d;
+      bestY = c.val;
+      guideY = c.guide;
+    }
+  }
+
+  bestX = round1(bestX);
+  bestY = round1(bestY);
+
+  const guides = [];
+  if (guideX !== null) guides.push({ type: 'v', pos: guideX });
+  if (guideY !== null) guides.push({ type: 'h', pos: guideY });
+
+  const testRect = { x: bestX, y: bestY, w, h };
+  const valid = !hasCollision(testRect, excludeIds);
+
+  return { x: bestX, y: bestY, valid, guides };
+}
+
+/**
+ * Finds the best non-overlapping snapped position inside or near the target frame
+ * when clicking a catalog item to add a tile.
+ */
+function findAutoPlacement(w, h) {
+  const gap = state.project.gap;
+  const { targetW, targetH } = state.project;
+
+  const points = [{ x: 0, y: 0 }];
+  for (const t of state.tiles) {
+    points.push({ x: round1(t.x + t.w + gap), y: t.y });
+    points.push({ x: t.x, y: round1(t.y + t.h + gap) });
+    points.push({ x: round1(t.x + t.w + gap), y: 0 });
+    points.push({ x: 0, y: round1(t.y + t.h + gap) });
+  }
+
+  // Sort top-to-bottom, left-to-right
+  points.sort((a, b) => a.y - b.y || a.x - b.x);
+
+  // First pass: strictly inside target frame
+  for (const pt of points) {
+    if (pt.x >= -EPS && pt.y >= -EPS && pt.x + w <= targetW + EPS && pt.y + h <= targetH + EPS) {
+      if (!hasCollision({ x: pt.x, y: pt.y, w, h })) {
+        return pt;
+      }
+    }
+  }
+  // Second pass: allow extending right/down outside target frame
+  for (const pt of points) {
+    if (pt.x >= -EPS && pt.y >= -EPS) {
+      if (!hasCollision({ x: pt.x, y: pt.y, w, h })) {
+        return pt;
+      }
+    }
+  }
+  return { x: 0, y: targetH + gap };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Assisted Fill, Subdivide & Merge Algorithms                               */
+/* -------------------------------------------------------------------------- */
+
+function autoFillTargetFrame() {
+  const gap = state.project.gap;
+  const { targetW, targetH } = state.project;
+  if (!state.catalog.length) {
+    showToast('Ajoutez au moins un format au catalogue.', 'warn');
+    return;
+  }
+
+  // Sort catalog items according to selected strategy
+  const orderedCatalog = [...state.catalog];
+  if (state.fillStrategy === 'large-first') {
+    orderedCatalog.sort((a, b) => (b.w * b.h) - (a.w * a.h));
+  } else if (state.fillStrategy === 'small-first') {
+    orderedCatalog.sort((a, b) => (a.w * a.h) - (b.w * b.h));
+  } else {
+    // Balanced: sort medium-to-large then mix
+    orderedCatalog.sort((a, b) => (b.w * b.h) - (a.w * a.h));
+  }
+
+  let addedCount = 0;
+  let balancedCursor = 0;
+  const maxIter = 200;
+
+  for (let iter = 0; iter < maxIter; iter++) {
+    // Collect candidate anchor points
+    const candMap = new Map();
+    const addPt = (x, y) => {
+      const rx = round1(x);
+      const ry = round1(y);
+      if (rx < -EPS || ry < -EPS || rx >= targetW - 10 || ry >= targetH - 10) return;
+      candMap.set(`${rx},${ry}`, { x: rx, y: ry });
+    };
+    addPt(0, 0);
+    for (const t of state.tiles) {
+      addPt(t.x + t.w + gap, t.y);
+      addPt(t.x, t.y + t.h + gap);
+      addPt(t.x + t.w + gap, 0);
+      addPt(0, t.y + t.h + gap);
+      for (const t2 of state.tiles) {
+        addPt(t.x + t.w + gap, t2.y + t2.h + gap);
+      }
+    }
+
+    const points = [...candMap.values()].sort((a, b) => a.y - b.y || a.x - b.x);
+    let placedThisStep = false;
+
+    // For balanced mode, rotate starting index in catalog
+    const catList = state.fillStrategy === 'balanced'
+      ? [...orderedCatalog.slice(balancedCursor % orderedCatalog.length), ...orderedCatalog.slice(0, balancedCursor % orderedCatalog.length)]
+      : orderedCatalog;
+
+    for (const pt of points) {
+      for (const cat of catList) {
+        if (!canUseCatalogItem(cat, 1)) continue;
+        const orientations = cat.w === cat.h
+          ? [[cat.w, cat.h]]
+          : [[cat.w, cat.h], [cat.h, cat.w]];
+
+        for (const [ow, oh] of orientations) {
+          if (pt.x + ow <= targetW + EPS && pt.y + oh <= targetH + EPS) {
+            const rect = { x: pt.x, y: pt.y, w: ow, h: oh };
+            if (!hasCollision(rect)) {
+              state.tiles.push({
+                id: nextUid('tile'),
+                catalogId: cat.id,
+                w: ow,
+                h: oh,
+                x: pt.x,
+                y: pt.y,
+              });
+              addedCount++;
+              balancedCursor++;
+              placedThisStep = true;
+              break;
+            }
+          }
+        }
+        if (placedThisStep) break;
+      }
+      if (placedThisStep) break;
+    }
+    if (!placedThisStep) break;
+  }
+
+  if (addedCount > 0) {
+    pushHistory();
+    persistState();
+    syncAllUI();
+    showToast(`${addedCount} tuile${addedCount > 1 ? 's' : ''} ajoutée${addedCount > 1 ? 's' : ''} automatiquement.`, 'ok');
+  } else {
+    showToast('Aucun espace libre compatible dans le gabarit cible (ou stock épuisé).', 'warn');
+  }
+}
+
+function subdivideSelectedTile() {
+  if (ui.selectedIds.size !== 1) {
+    showToast('Sélectionnez exactement 1 tuile à subdiviser.', 'warn');
+    return;
+  }
+  const tileId = [...ui.selectedIds][0];
+  const target = state.tiles.find(t => t.id === tileId);
+  if (!target) return;
+
+  const gap = state.project.gap;
+  const targetArea = target.w * target.h;
+  const smallerFormats = state.catalog
+    .filter(c => c.w * c.h < targetArea)
+    .sort((a, b) => (b.w * b.h) - (a.w * a.h));
+
+  if (!smallerFormats.length) {
+    showToast('Aucun format plus petit disponible dans le catalogue.', 'warn');
+    return;
+  }
+
+  const excludeSet = new Set([tileId]);
+  const others = state.tiles.filter(t => t.id !== tileId);
+
+  // Try strict footprint first, then allow up to +gap tolerance (e.g. 2x100 + 5 = 205 replacing 200)
+  const tolerances = [0, gap, gap * 2];
+  let bestCluster = null;
+
+  for (const tol of tolerances) {
+    const maxW = target.w + tol;
+    const maxH = target.h + tol;
+    const placed = [];
+    const localUsed = new Map();
+
+    const canUseLocal = (cat) => {
+      if (cat.maxStock === null || cat.maxStock === '' || cat.maxStock === undefined) return true;
+      const key = formatKey(cat.w, cat.h);
+      const already = others.filter(t => formatKey(t.w, t.h) === key).length;
+      const local = localUsed.get(key) || 0;
+      return already + local + 1 <= Number(cat.maxStock);
+    };
+
+    for (let step = 0; step < 25; step++) {
+      const pts = [{ x: target.x, y: target.y }];
+      for (const p of placed) {
+        pts.push({ x: round1(p.x + p.w + gap), y: p.y });
+        pts.push({ x: p.x, y: round1(p.y + p.h + gap) });
+      }
+      pts.sort((a, b) => a.y - b.y || a.x - b.x);
+
+      let found = false;
+      for (const pt of pts) {
+        for (const cat of smallerFormats) {
+          if (!canUseLocal(cat)) continue;
+          const orients = cat.w === cat.h ? [[cat.w, cat.h]] : [[cat.w, cat.h], [cat.h, cat.w]];
+          for (const [ow, oh] of orients) {
+            if (pt.x + ow <= target.x + maxW + EPS && pt.y + oh <= target.y + maxH + EPS) {
+              const rect = { x: pt.x, y: pt.y, w: ow, h: oh };
+              const collideOthers = hasCollision(rect, excludeSet, state.tiles);
+              const collidePlaced = placed.some(p => rectsViolateGap(rect, p, gap));
+              if (!collideOthers && !collidePlaced) {
+                placed.push({ id: nextUid('tile'), catalogId: cat.id, w: ow, h: oh, x: pt.x, y: pt.y });
+                const key = formatKey(cat.w, cat.h);
+                localUsed.set(key, (localUsed.get(key) || 0) + 1);
+                found = true;
+                break;
+              }
+            }
+          }
+          if (found) break;
+        }
+        if (found) break;
+      }
+      if (!found) break;
+    }
+
+    if (placed.length >= 2) {
+      bestCluster = placed;
+      break;
+    }
+  }
+
+  if (!bestCluster) {
+    showToast('Impossible de subdiviser cette tuile avec les formats/espaces disponibles.', 'warn');
+    return;
+  }
+
+  state.tiles = [...others, ...bestCluster];
+  ui.selectedIds = new Set(bestCluster.map(t => t.id));
+  pushHistory();
+  persistState();
+  syncAllUI();
+  showToast(`Tuile subdivisée en ${bestCluster.length} panneaux plus petits.`, 'ok');
+}
+
+function mergeSelectedTiles() {
+  if (ui.selectedIds.size < 1) {
+    showToast('Sélectionnez 2 tuiles ou plus (Maj+clic ou zone) pour fusionner.', 'warn');
+    return;
+  }
+  const selected = state.tiles.filter(t => ui.selectedIds.has(t.id));
+  if (!selected.length) return;
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const t of selected) {
+    minX = Math.min(minX, t.x);
+    minY = Math.min(minY, t.y);
+    maxX = Math.max(maxX, t.x + t.w);
+    maxY = Math.max(maxY, t.y + t.h);
+  }
+  const boxW = maxX - minX;
+  const boxH = maxY - minY;
+  const maxSelectedArea = Math.max(...selected.map(t => t.w * t.h));
+
+  const others = state.tiles.filter(t => !ui.selectedIds.has(t.id));
+
+  // Find catalog tile closest to bounding box (strictly larger than individual tiles if merging >= 2, or larger than single tile)
+  const candidates = [];
+  for (const cat of state.catalog) {
+    if (cat.w * cat.h <= maxSelectedArea && selected.length === 1) continue;
+    // Check stock against remaining tiles
+    if (cat.maxStock !== null && cat.maxStock !== '' && cat.maxStock !== undefined) {
+      const key = formatKey(cat.w, cat.h);
+      const usedInOthers = others.filter(t => formatKey(t.w, t.h) === key).length;
+      if (usedInOthers + 1 > Number(cat.maxStock)) continue;
+    }
+    const orients = cat.w === cat.h ? [[cat.w, cat.h]] : [[cat.w, cat.h], [cat.h, cat.w]];
+    for (const [ow, oh] of orients) {
+      const rect = { x: round1(minX), y: round1(minY), w: ow, h: oh };
+      if (!hasCollision(rect, ui.selectedIds)) {
+        const diff = Math.abs(ow - boxW) + Math.abs(oh - boxH);
+        candidates.push({ cat, rect, diff });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => a.diff - b.diff);
+  if (!candidates.length) {
+    showToast('Aucun grand format du catalogue ne rentre sans chevauchement à cet emplacement.', 'warn');
+    return;
+  }
+
+  const best = candidates[0];
+  const newTile = {
+    id: nextUid('tile'),
+    catalogId: best.cat.id,
+    w: best.rect.w,
+    h: best.rect.h,
+    x: best.rect.x,
+    y: best.rect.y,
+  };
+  state.tiles = [...others, newTile];
+  ui.selectedIds = new Set([newTile.id]);
+  pushHistory();
+  persistState();
+  syncAllUI();
+  showToast(`Remplacé par 1 panneau ${newTile.w}×${newTile.h} mm.`, 'ok');
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Tile Actions (Rotate, Delete, Duplicate, Clear)                           */
+/* -------------------------------------------------------------------------- */
+
+function rotateSelectedTiles() {
+  if (!ui.selectedIds.size) return;
+  let rotated = 0;
+  for (const id of ui.selectedIds) {
+    const t = state.tiles.find(tile => tile.id === id);
+    if (!t || t.w === t.h) continue;
+    const nw = t.h;
+    const nh = t.w;
+    // Try rotating around center or top-left
+    const attempts = [
+      { x: t.x, y: t.y },
+      { x: round1(t.x + (t.w - nw) / 2), y: round1(t.y + (t.h - nh) / 2) },
+    ];
+    for (const pos of attempts) {
+      if (!hasCollision({ x: pos.x, y: pos.y, w: nw, h: nh }, new Set([t.id]))) {
+        t.x = pos.x;
+        t.y = pos.y;
+        t.w = nw;
+        t.h = nh;
+        rotated++;
+        break;
+      }
+    }
+  }
+  if (rotated > 0) {
+    pushHistory();
+    persistState();
+    syncAllUI();
+  } else {
+    showToast('Rotation impossible : manque de place autour de la tuile (ou format carré).', 'warn');
+  }
+}
+
+function deleteSelectedTiles() {
+  if (!ui.selectedIds.size) return;
+  state.tiles = state.tiles.filter(t => !ui.selectedIds.has(t.id));
+  ui.selectedIds.clear();
+  pushHistory();
+  persistState();
+  syncAllUI();
+}
+
+function addTileFromCatalog(catId) {
+  const cat = state.catalog.find(c => c.id === catId);
+  if (!cat) return;
+  if (!canUseCatalogItem(cat, 1)) {
+    showToast(`Stock maximal atteint pour ${cat.w}×${cat.h} mm.`, 'warn');
+    return;
+  }
+  const pos = findAutoPlacement(cat.w, cat.h);
+  const newTile = {
+    id: nextUid('tile'),
+    catalogId: cat.id,
+    w: cat.w,
+    h: cat.h,
+    x: pos.x,
+    y: pos.y,
+  };
+  state.tiles.push(newTile);
+  ui.selectedIds = new Set([newTile.id]);
+  pushHistory();
+  persistState();
+  syncAllUI();
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Image Loading & Framing                                                   */
+/* -------------------------------------------------------------------------- */
+
+function loadArtworkFromDataUrl(dataUrl, fileName = '', autoFit = false) {
+  const img = new Image();
+  img.onload = () => {
+    loadedImageEl = img;
+    loadedImageDataUrl = dataUrl;
+    if (fileName) state.imageState.name = fileName;
+    if (autoFit) fitImageToTarget();
+    persistState();
+    syncAllUI();
+  };
+  img.src = dataUrl;
+}
+
+function handleImageFile(file) {
+  if (!file || !file.type.startsWith('image/')) {
+    showToast('Format non supporté. Utilisez JPG, PNG ou WebP.', 'warn');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = async (ev) => {
+    const dataUrl = ev.target.result;
+    await saveImageToIdb(dataUrl);
+    loadArtworkFromDataUrl(dataUrl, file.name, true);
+    showToast(`Image chargée : ${file.name}`, 'ok');
+  };
+  reader.readAsDataURL(file);
+}
+
+function fitImageToTarget() {
+  if (!loadedImageEl) return;
+  const bounds = state.tiles.length
+    ? computeAssemblyBounds(state.tiles, 0)
+    : { minX: 0, minY: 0, tilesW: state.project.targetW, tilesH: state.project.targetH };
+
+  const refW = bounds.tilesW || state.project.targetW;
+  const refH = bounds.tilesH || state.project.targetH;
+  const cx = bounds.minX + refW / 2;
+  const cy = bounds.minY + refH / 2;
+
+  // Cover the target area cleanly
+  const scale = Math.max(refW / loadedImageEl.naturalWidth, refH / loadedImageEl.naturalHeight);
+  state.imageState.x = round1(cx);
+  state.imageState.y = round1(cy);
+  state.imageState.scale = Math.round(scale * 10000) / 10000;
+  state.imageState.rotation = 0;
+  persistState();
+  syncAllUI();
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Canvas Viewport & Rendering ("Fenêtre à carreaux")                        */
+/* -------------------------------------------------------------------------- */
+
+const canvas = document.getElementById('workspaceCanvas');
+const ctx = canvas.getContext('2d');
+
+function worldToScreen(wx, wy) {
+  return {
+    x: wx * ui.view.zoom + ui.view.offsetX,
+    y: wy * ui.view.zoom + ui.view.offsetY,
+  };
+}
+
+function screenToWorld(sx, sy) {
+  return {
+    x: (sx - ui.view.offsetX) / ui.view.zoom,
+    y: (sy - ui.view.offsetY) / ui.view.zoom,
+  };
+}
+
+function fitViewportToContent() {
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+
+  let minX = 0, minY = 0, maxX = state.project.targetW, maxY = state.project.targetH;
+  if (state.tiles.length) {
+    const b = computeAssemblyBounds(state.tiles, state.project.outerMargin);
+    if (ui.purePreview) {
+      minX = b.boardMinX;
+      minY = b.boardMinY;
+      maxX = b.boardMinX + b.boardW;
+      maxY = b.boardMinY + b.boardH;
+    } else {
+      minX = Math.min(0, b.boardMinX);
+      minY = Math.min(0, b.boardMinY);
+      maxX = Math.max(state.project.targetW, b.boardMinX + b.boardW);
+      maxY = Math.max(state.project.targetH, b.boardMinY + b.boardH);
+    }
+  }
+
+  const contentW = Math.max(100, maxX - minX);
+  const contentH = Math.max(100, maxY - minY);
+  const pad = ui.purePreview ? 48 : 56;
+  const zoom = Math.min((rect.width - pad * 2) / contentW, (rect.height - pad * 2) / contentH);
+  ui.view.zoom = Math.max(0.15, Math.min(3.5, zoom));
+  ui.view.offsetX = (rect.width - contentW * ui.view.zoom) / 2 - minX * ui.view.zoom;
+  ui.view.offsetY = (rect.height - contentH * ui.view.zoom) / 2 - minY * ui.view.zoom;
+  renderCanvas();
+  updateZoomLabel();
+}
+
+function resizeCanvas() {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, Math.round(rect.width * dpr));
+  canvas.height = Math.max(1, Math.round(rect.height * dpr));
+  renderCanvas();
+}
+
+function drawTransformedImage(c) {
+  if (!loadedImageEl || !loadedImageEl.naturalWidth) return;
+  c.save();
+  c.translate(state.imageState.x, state.imageState.y);
+  c.rotate((state.imageState.rotation * Math.PI) / 180);
+  c.scale(state.imageState.scale, state.imageState.scale);
+  c.drawImage(loadedImageEl, -loadedImageEl.naturalWidth / 2, -loadedImageEl.naturalHeight / 2);
+  c.restore();
+}
+
+function renderCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const cw = canvas.width / dpr;
+  const ch = canvas.height / dpr;
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  // 1. Studio / Gallery backdrop
+  ctx.fillStyle = ui.purePreview ? '#ECEAE4' : '#F1F3F5';
+  ctx.fillRect(0, 0, cw, ch);
+
+  // Subtle dot grid in edit mode
+  if (!ui.purePreview) {
+    const stepMm = ui.view.zoom < 0.45 ? 100 : 50;
+    const stepPx = stepMm * ui.view.zoom;
+    const startX = ((ui.view.offsetX % stepPx) + stepPx) % stepPx;
+    const startY = ((ui.view.offsetY % stepPx) + stepPx) % stepPx;
+    ctx.fillStyle = '#CBD5E1';
+    for (let x = startX; x < cw; x += stepPx) {
+      for (let y = startY; y < ch; y += stepPx) {
+        ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
+      }
+    }
+  }
+
+  // Transform into world-mm coordinate space
+  ctx.save();
+  ctx.translate(ui.view.offsetX, ui.view.offsetY);
+  ctx.scale(ui.view.zoom, ui.view.zoom);
+
+  const bounds = computeAssemblyBounds(state.tiles, state.project.outerMargin);
+  const hasTiles = state.tiles.length > 0;
+
+  // 2. Backing board (opaque matte magenta / chosen color)
+  if (hasTiles) {
+    ctx.save();
+    ctx.shadowColor = ui.purePreview ? 'rgba(15, 23, 42, 0.22)' : 'rgba(15, 23, 42, 0.12)';
+    ctx.shadowBlur = ui.purePreview ? 28 : 14;
+    ctx.shadowOffsetY = ui.purePreview ? 12 : 5;
+    ctx.fillStyle = state.project.bgColor;
+    ctx.fillRect(bounds.boardMinX, bounds.boardMinY, bounds.boardW, bounds.boardH);
+    ctx.restore();
+  } else if (!ui.purePreview) {
+    // Empty target frame preview with subtle tint of background color
+    ctx.fillStyle = state.project.bgColor;
+    ctx.globalAlpha = 0.12;
+    ctx.fillRect(0, 0, state.project.targetW, state.project.targetH);
+    ctx.globalAlpha = 1;
+  }
+
+  // 3. Faint ghost of full artwork ONLY in Image Edit Mode (never in Pure Preview!)
+  if (!ui.purePreview && loadedImageEl && ui.mode === 'image') {
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    drawTransformedImage(ctx);
+    ctx.restore();
+  }
+
+  // 4. Render each tile in strict "Fenêtre à carreaux" optical mode
+  const numbered = getNumberedTiles(state.tiles);
+  const codeById = new Map(numbered.map(t => [t.id, t.code]));
+
+  for (const tile of state.tiles) {
+    const isSelected = !ui.purePreview && ui.selectedIds.has(tile.id);
+    const isInvalid = !ui.purePreview && ui.drag && ui.drag.type === 'move-tiles' && ui.drag.invalid && ui.selectedIds.has(tile.id);
+
+    ctx.save();
+    // Subtle physical wood panel elevation shadow on the magenta backing board
+    if (ui.purePreview) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+      ctx.shadowBlur = 4 / ui.view.zoom;
+      ctx.shadowOffsetX = 0.6;
+      ctx.shadowOffsetY = 1.2;
+    }
+
+    // Tile base fill (birch wood cream if no image, crisp white under image)
+    ctx.fillStyle = loadedImageEl ? '#FFFFFF' : '#F6EFE6';
+    ctx.fillRect(tile.x, tile.y, tile.w, tile.h);
+    ctx.restore();
+
+    // Clip to exact tile boundary -> projects continuous world-mm image through window
+    if (loadedImageEl) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(tile.x, tile.y, tile.w, tile.h);
+      ctx.clip();
+      drawTransformedImage(ctx);
+      ctx.restore();
+    }
+
+    // Subtle wood-edge bevel highlight in pure preview
+    if (ui.purePreview) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 0.8 / ui.view.zoom;
+      ctx.strokeRect(tile.x, tile.y, tile.w, tile.h);
+    }
+
+    // Edit-mode overlays (borders, ID badge, dimensions)
+    if (!ui.purePreview) {
+      ctx.lineWidth = (isSelected ? 2.4 : 1) / ui.view.zoom;
+      ctx.strokeStyle = isInvalid
+        ? '#EF4444'
+        : isSelected
+          ? '#0F172A'
+          : 'rgba(15, 23, 42, 0.35)';
+      ctx.strokeRect(tile.x, tile.y, tile.w, tile.h);
+
+      if (isInvalid) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
+        ctx.fillRect(tile.x, tile.y, tile.w, tile.h);
+      }
+
+      // Crisp pill label showing Tile ID & Dimensions
+      const minDimPx = Math.min(tile.w, tile.h) * ui.view.zoom;
+      if (minDimPx >= 36) {
+        const code = codeById.get(tile.id) || '';
+        const label = `${code} · ${tile.w}×${tile.h}`;
+        const fontSize = Math.max(9, Math.min(12, minDimPx * 0.16)) / ui.view.zoom;
+        ctx.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        const textW = ctx.measureText(label).width;
+        const padX = 5 / ui.view.zoom;
+        const padY = 3 / ui.view.zoom;
+        const boxW = textW + padX * 2;
+        const boxH = fontSize + padY * 2;
+        const bx = tile.x + 5 / ui.view.zoom;
+        const by = tile.y + 5 / ui.view.zoom;
+
+        ctx.fillStyle = isSelected ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.84)';
+        ctx.fillRect(bx, by, boxW, boxH);
+        ctx.fillStyle = isSelected ? '#FFFFFF' : '#0F172A';
+        ctx.textBaseline = 'top';
+        ctx.fillText(label, bx + padX, by + padY);
+      }
+    }
+  }
+
+  // 5. Target Guide Frame (dashed, non-blocking)
+  if (!ui.purePreview) {
+    ctx.save();
+    ctx.setLineDash([7 / ui.view.zoom, 5 / ui.view.zoom]);
+    ctx.lineWidth = 1.5 / ui.view.zoom;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.strokeRect(0, 0, state.project.targetW, state.project.targetH);
+    ctx.setLineDash([]);
+
+    // Label top-left of target frame
+    const fSize = 11 / ui.view.zoom;
+    ctx.font = `600 ${fSize}px system-ui, sans-serif`;
+    ctx.fillStyle = '#475569';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`Gabarit cible : ${state.project.targetW} × ${state.project.targetH} mm`, 0, -6 / ui.view.zoom);
+    ctx.restore();
+  }
+
+  // 6. Active Snap Alignment Guides
+  if (!ui.purePreview && ui.snapGuides.length) {
+    ctx.save();
+    ctx.strokeStyle = '#0EA5E9';
+    ctx.lineWidth = 1.2 / ui.view.zoom;
+    ctx.setLineDash([4 / ui.view.zoom, 4 / ui.view.zoom]);
+    for (const g of ui.snapGuides) {
+      ctx.beginPath();
+      if (g.type === 'v') {
+        ctx.moveTo(g.pos, -2000);
+        ctx.lineTo(g.pos, 4000);
+      } else {
+        ctx.moveTo(-2000, g.pos);
+        ctx.lineTo(4000, g.pos);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 7. Marquee selection box
+  if (!ui.purePreview && ui.drag && ui.drag.type === 'marquee') {
+    const { startWorld, curWorld } = ui.drag;
+    const mx = Math.min(startWorld.x, curWorld.x);
+    const my = Math.min(startWorld.y, curWorld.y);
+    const mw = Math.abs(curWorld.x - startWorld.x);
+    const mh = Math.abs(curWorld.y - startWorld.y);
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.08)';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1 / ui.view.zoom;
+    ctx.setLineDash([4 / ui.view.zoom, 3 / ui.view.zoom]);
+    ctx.fillRect(mx, my, mw, mh);
+    ctx.strokeRect(mx, my, mw, mh);
+    ctx.restore();
+  }
+
+  ctx.restore(); // exit world space
+  ctx.restore(); // exit dpr
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Pointer & Keyboard Interaction on Canvas                                  */
+/* -------------------------------------------------------------------------- */
+
+function hitTestTile(wx, wy) {
+  for (let i = state.tiles.length - 1; i >= 0; i--) {
+    const t = state.tiles[i];
+    if (wx >= t.x && wx <= t.x + t.w && wy >= t.y && wy <= t.y + t.h) {
+      return t;
+    }
+  }
+  return null;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+  const world = screenToWorld(sx, sy);
+
+  canvas.setPointerCapture(e.pointerId);
+
+  // Middle click, Space+drag, or Pure Preview -> pan viewport
+  if (e.button === 1 || ui.spacePressed || ui.purePreview) {
+    ui.drag = {
+      type: 'pan-view',
+      startScreenX: sx,
+      startScreenY: sy,
+      origOffsetX: ui.view.offsetX,
+      origOffsetY: ui.view.offsetY,
+    };
+    return;
+  }
+
+  if (ui.mode === 'image') {
+    if (!loadedImageEl) {
+      showToast('Importez d\'abord une image pour la caler.', 'warn');
+      return;
+    }
+    ui.drag = {
+      type: 'pan-image',
+      startWorldX: world.x,
+      startWorldY: world.y,
+      origImgX: state.imageState.x,
+      origImgY: state.imageState.y,
+    };
+    return;
+  }
+
+  // Mode Tuiles
+  const hit = hitTestTile(world.x, world.y);
+  if (hit) {
+    if (e.shiftKey) {
+      if (ui.selectedIds.has(hit.id)) ui.selectedIds.delete(hit.id);
+      else ui.selectedIds.add(hit.id);
+    } else if (!ui.selectedIds.has(hit.id)) {
+      ui.selectedIds = new Set([hit.id]);
+    }
+
+    const origPositions = new Map();
+    for (const id of ui.selectedIds) {
+      const t = state.tiles.find(tile => tile.id === id);
+      if (t) origPositions.set(id, { x: t.x, y: t.y });
+    }
+
+    ui.drag = {
+      type: 'move-tiles',
+      anchorId: hit.id,
+      startWorldX: world.x,
+      startWorldY: world.y,
+      origPositions,
+      invalid: false,
+      moved: false,
+    };
+    syncSelectionToolbar();
+    renderCanvas();
+  } else {
+    if (!e.shiftKey) ui.selectedIds.clear();
+    ui.drag = {
+      type: 'marquee',
+      startWorld: world,
+      curWorld: world,
+    };
+    syncSelectionToolbar();
+    renderCanvas();
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!ui.drag) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+  const world = screenToWorld(sx, sy);
+
+  if (ui.drag.type === 'pan-view') {
+    ui.view.offsetX = ui.drag.origOffsetX + (sx - ui.drag.startScreenX);
+    ui.view.offsetY = ui.drag.origOffsetY + (sy - ui.drag.startScreenY);
+    renderCanvas();
+    return;
+  }
+
+  if (ui.drag.type === 'pan-image') {
+    state.imageState.x = round1(ui.drag.origImgX + (world.x - ui.drag.startWorldX));
+    state.imageState.y = round1(ui.drag.origImgY + (world.y - ui.drag.startWorldY));
+    renderCanvas();
+    return;
+  }
+
+  if (ui.drag.type === 'marquee') {
+    ui.drag.curWorld = world;
+    renderCanvas();
+    return;
+  }
+
+  if (ui.drag.type === 'move-tiles') {
+    const dx = world.x - ui.drag.startWorldX;
+    const dy = world.y - ui.drag.startWorldY;
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) ui.drag.moved = true;
+
+    const anchorOrig = ui.drag.origPositions.get(ui.drag.anchorId);
+    const anchorTile = state.tiles.find(t => t.id === ui.drag.anchorId);
+    if (!anchorOrig || !anchorTile) return;
+
+    const snap = snapTilePosition(
+      anchorOrig.x + dx,
+      anchorOrig.y + dy,
+      anchorTile.w,
+      anchorTile.h,
+      ui.selectedIds
+    );
+    const snappedDx = snap.x - anchorOrig.x;
+    const snappedDy = snap.y - anchorOrig.y;
+
+    let anyCollision = false;
+    for (const id of ui.selectedIds) {
+      const t = state.tiles.find(tile => tile.id === id);
+      const orig = ui.drag.origPositions.get(id);
+      if (!t || !orig) continue;
+      const nx = round1(orig.x + snappedDx);
+      const ny = round1(orig.y + snappedDy);
+      t.x = nx;
+      t.y = ny;
+      if (hasCollision({ x: nx, y: ny, w: t.w, h: t.h }, ui.selectedIds)) {
+        anyCollision = true;
+      }
+    }
+
+    ui.drag.invalid = anyCollision;
+    ui.snapGuides = anyCollision ? [] : snap.guides;
+    renderCanvas();
+  }
+});
+
+canvas.addEventListener('pointerup', (e) => {
+  if (!ui.drag) return;
+  const drag = ui.drag;
+  ui.drag = null;
+  ui.snapGuides = [];
+
+  if (drag.type === 'pan-image') {
+    persistState();
+    syncImageControls();
+  } else if (drag.type === 'marquee') {
+    const mx1 = Math.min(drag.startWorld.x, drag.curWorld.x);
+    const my1 = Math.min(drag.startWorld.y, drag.curWorld.y);
+    const mx2 = Math.max(drag.startWorld.x, drag.curWorld.x);
+    const my2 = Math.max(drag.startWorld.y, drag.curWorld.y);
+    if (mx2 - mx1 > 3 || my2 - my1 > 3) {
+      for (const t of state.tiles) {
+        if (t.x + t.w >= mx1 && t.x <= mx2 && t.y + t.h >= my1 && t.y <= my2) {
+          ui.selectedIds.add(t.id);
+        }
+      }
+    }
+    syncSelectionToolbar();
+  } else if (drag.type === 'move-tiles') {
+    if (drag.invalid) {
+      // Revert to last valid positions
+      for (const [id, orig] of drag.origPositions.entries()) {
+        const t = state.tiles.find(tile => tile.id === id);
+        if (t) { t.x = orig.x; t.y = orig.y; }
+      }
+      showToast('Position bloquée : chevauchement ou non-respect du joint.', 'warn');
+    } else if (drag.moved) {
+      pushHistory();
+      persistState();
+      syncMetricsAndInventory();
+    }
+  }
+  renderCanvas();
+});
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+
+  const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+
+  if (ui.mode === 'image' && loadedImageEl && !ui.purePreview && !e.ctrlKey) {
+    // Zoom image around cursor in Image mode
+    const before = screenToWorld(sx, sy);
+    const newScale = Math.max(0.02, Math.min(5, state.imageState.scale * factor));
+    const ratio = newScale / state.imageState.scale;
+    state.imageState.x = round1(before.x - (before.x - state.imageState.x) * ratio);
+    state.imageState.y = round1(before.y - (before.y - state.imageState.y) * ratio);
+    state.imageState.scale = Math.round(newScale * 10000) / 10000;
+    persistState();
+    syncImageControls();
+    renderCanvas();
+    return;
+  }
+
+  // Zoom viewport around cursor
+  const worldBefore = screenToWorld(sx, sy);
+  ui.view.zoom = Math.max(0.12, Math.min(4.5, ui.view.zoom * factor));
+  ui.view.offsetX = sx - worldBefore.x * ui.view.zoom;
+  ui.view.offsetY = sy - worldBefore.y * ui.view.zoom;
+  updateZoomLabel();
+  renderCanvas();
+}, { passive: false });
+
+// Drag & Drop local image onto canvas
+canvas.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  canvas.classList.add('ring-2', 'ring-slate-900');
+});
+canvas.addEventListener('dragleave', () => {
+  canvas.classList.remove('ring-2', 'ring-slate-900');
+});
+canvas.addEventListener('drop', (e) => {
+  e.preventDefault();
+  canvas.classList.remove('ring-2', 'ring-slate-900');
+  const file = e.dataTransfer?.files?.[0];
+  if (file) handleImageFile(file);
+});
+
+// Keyboard shortcuts
+window.addEventListener('keydown', (e) => {
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+
+  if (e.code === 'Space') {
+    ui.spacePressed = true;
+    canvas.style.cursor = 'grab';
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) redo(); else undo();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+    e.preventDefault();
+    redo();
+    return;
+  }
+  if (e.key.toLowerCase() === 'p') {
+    e.preventDefault();
+    togglePurePreview();
+    return;
+  }
+  if (ui.purePreview) return;
+
+  if (e.key.toLowerCase() === 'r') {
+    e.preventDefault();
+    rotateSelectedTiles();
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    deleteSelectedTiles();
+  } else if (e.key === 'Escape') {
+    ui.selectedIds.clear();
+    syncSelectionToolbar();
+    renderCanvas();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space') {
+    ui.spacePressed = false;
+    canvas.style.cursor = ui.mode === 'image' ? 'move' : 'default';
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/*  UI Rendering & DOM Bindings                                               */
+/* -------------------------------------------------------------------------- */
+
+function showToast(msg, type = 'ok') {
+  const el = document.getElementById('toastBanner');
+  if (!el) return;
+  el.textContent = msg;
+  el.className = `fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg text-xs font-medium shadow-lg transition-all ${
+    type === 'warn'
+      ? 'bg-amber-900 text-amber-50'
+      : type === 'err'
+        ? 'bg-red-700 text-white'
+        : 'bg-slate-900 text-white'
+  }`;
+  el.classList.remove('hidden');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+function updateZoomLabel() {
+  const el = document.getElementById('zoomLabel');
+  if (el) el.textContent = `${Math.round(ui.view.zoom * 100)}%`;
+}
+
+function updateUndoRedoButtons() {
+  const u = document.getElementById('btnUndo');
+  const r = document.getElementById('btnRedo');
+  if (u) u.disabled = ui.historyIndex <= 0;
+  if (r) r.disabled = ui.historyIndex >= ui.history.length - 1;
+}
+
+function togglePurePreview(force) {
+  ui.purePreview = typeof force === 'boolean' ? force : !ui.purePreview;
+  const btn = document.getElementById('btnPurePreview');
+  const exitBanner = document.getElementById('purePreviewExit');
+  if (btn) {
+    btn.classList.toggle('bg-slate-900', ui.purePreview);
+    btn.classList.toggle('text-white', ui.purePreview);
+    btn.classList.toggle('bg-white', !ui.purePreview);
+    btn.classList.toggle('text-slate-700', !ui.purePreview);
+  }
+  if (exitBanner) {
+    exitBanner.classList.toggle('hidden', !ui.purePreview);
+  }
+  fitViewportToContent();
+}
+
+function setMode(mode) {
+  ui.mode = mode;
+  document.getElementById('btnModeTiles')?.classList.toggle('bg-slate-900', mode === 'tiles');
+  document.getElementById('btnModeTiles')?.classList.toggle('text-white', mode === 'tiles');
+  document.getElementById('btnModeTiles')?.classList.toggle('bg-white', mode !== 'tiles');
+  document.getElementById('btnModeTiles')?.classList.toggle('text-slate-700', mode !== 'tiles');
+
+  document.getElementById('btnModeImage')?.classList.toggle('bg-slate-900', mode === 'image');
+  document.getElementById('btnModeImage')?.classList.toggle('text-white', mode === 'image');
+  document.getElementById('btnModeImage')?.classList.toggle('bg-white', mode !== 'image');
+  document.getElementById('btnModeImage')?.classList.toggle('text-slate-700', mode !== 'image');
+
+  canvas.style.cursor = mode === 'image' ? 'move' : 'default';
+  renderCanvas();
+}
+
+function renderCatalogList() {
+  const container = document.getElementById('catalogList');
+  if (!container) return;
+  container.innerHTML = '';
+
+  for (const cat of state.catalog) {
+    const used = getUsedCountForCatalogItem(cat);
+    const hasLimit = cat.maxStock !== null && cat.maxStock !== '' && Number(cat.maxStock) > 0;
+    const exhausted = hasLimit && used >= Number(cat.maxStock);
+
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 transition-colors';
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.disabled = exhausted;
+    addBtn.className = `flex-1 text-left flex items-center gap-2 min-w-0 ${exhausted ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`;
+    addBtn.innerHTML = `
+      <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-slate-100 text-slate-700 text-xs font-bold shrink-0">+</span>
+      <span class="font-mono text-xs font-semibold text-slate-900 truncate">${cat.w} × ${cat.h} mm</span>
+    `;
+    addBtn.title = 'Cliquer pour placer cette tuile sur le plan de travail';
+    addBtn.addEventListener('click', () => addTileFromCatalog(cat.id));
+
+    const stockInput = document.createElement('input');
+    stockInput.type = 'number';
+    stockInput.min = '1';
+    stockInput.placeholder = '∞';
+    stockInput.value = hasLimit ? cat.maxStock : '';
+    stockInput.title = 'Stock max (laisser vide = illimité)';
+    stockInput.className = 'w-12 px-1.5 py-1 text-[11px] font-mono text-center border border-slate-200 rounded bg-slate-50 focus:outline-none focus:border-slate-400';
+    stockInput.addEventListener('change', () => {
+      const val = parseInt(stockInput.value, 10);
+      cat.maxStock = Number.isFinite(val) && val > 0 ? val : null;
+      persistState();
+      renderCatalogList();
+    });
+
+    const badge = document.createElement('span');
+    badge.className = `text-[11px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
+      exhausted ? 'bg-amber-100 text-amber-800 font-semibold' : 'bg-slate-100 text-slate-600'
+    }`;
+    badge.textContent = hasLimit ? `${used}/${cat.maxStock}` : `${used}`;
+    badge.title = 'Utilisées / Stock max';
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'text-slate-400 hover:text-red-600 px-1 text-xs font-bold';
+    delBtn.textContent = '×';
+    delBtn.title = 'Supprimer ce format du catalogue';
+    delBtn.addEventListener('click', () => {
+      state.catalog = state.catalog.filter(c => c.id !== cat.id);
+      persistState();
+      renderCatalogList();
+    });
+
+    row.append(addBtn, badge, stockInput, delBtn);
+    container.appendChild(row);
+  }
+}
+
+function syncSelectionToolbar() {
+  const n = ui.selectedIds.size;
+  const info = document.getElementById('selectionInfo');
+  if (info) {
+    info.textContent = n === 0
+      ? 'Aucune tuile sélectionnée'
+      : n === 1
+        ? '1 tuile sélectionnée'
+        : `${n} tuiles sélectionnées`;
+  }
+  const btnRot = document.getElementById('btnRotateTile');
+  const btnDel = document.getElementById('btnDeleteTile');
+  const btnSub = document.getElementById('btnSubdivide');
+  const btnMerge = document.getElementById('btnMerge');
+  if (btnRot) btnRot.disabled = n === 0;
+  if (btnDel) btnDel.disabled = n === 0;
+  if (btnSub) btnSub.disabled = n !== 1;
+  if (btnMerge) btnMerge.disabled = n === 0;
+}
+
+function syncMetricsAndInventory() {
+  const inv = buildInventoryData(state.tiles, state.project);
+  const targetAreaMm2 = Math.max(1, state.project.targetW * state.project.targetH);
+
+  // Compute area of tiles intersecting the target frame
+  let coveredMm2 = 0;
+  for (const t of state.tiles) {
+    const ix1 = Math.max(0, t.x);
+    const iy1 = Math.max(0, t.y);
+    const ix2 = Math.min(state.project.targetW, t.x + t.w);
+    const iy2 = Math.min(state.project.targetH, t.y + t.h);
+    if (ix2 > ix1 && iy2 > iy1) {
+      coveredMm2 += (ix2 - ix1) * (iy2 - iy1);
+    }
+  }
+  const remainCm2 = Math.max(0, (targetAreaMm2 - coveredMm2) / 100);
+  const pct = Math.min(100, Math.round((coveredMm2 / targetAreaMm2) * 100));
+
+  document.getElementById('statAssemblyDims').textContent = state.tiles.length
+    ? `${inv.bounds.tilesW} × ${inv.bounds.tilesH} mm`
+    : '—';
+  document.getElementById('statBoardDims').textContent = state.tiles.length
+    ? `${inv.bounds.boardW} × ${inv.bounds.boardH} mm`
+    : '—';
+  document.getElementById('statRemainArea').textContent = `${remainCm2.toFixed(0)} cm² (${pct}% couvert)`;
+  document.getElementById('statTotalTiles').textContent = `${inv.totalTiles} panneau${inv.totalTiles > 1 ? 'x' : ''}`;
+
+  const invList = document.getElementById('inventoryBreakdown');
+  if (invList) {
+    if (!inv.rows.length) {
+      invList.innerHTML = '<p class="text-xs text-slate-400 italic">Cliquez sur un format du catalogue ou utilisez « Remplir les vides ».</p>';
+    } else {
+      invList.innerHTML = inv.rows.map(r => `
+        <div class="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0">
+          <span class="font-mono text-slate-700">${r.label}</span>
+          <span class="font-mono font-semibold text-slate-900">${r.count} u.</span>
+        </div>
+      `).join('');
+    }
+  }
+}
+
+function syncProjectInputs() {
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = val;
+  };
+  setVal('inputGap', state.project.gap);
+  setVal('inputOuterMargin', state.project.outerMargin);
+  setVal('inputBgColor', state.project.bgColor);
+  setVal('inputBgHex', state.project.bgColor.toUpperCase());
+  setVal('inputTargetW', state.project.targetW);
+  setVal('inputTargetH', state.project.targetH);
+  setVal('selectFillStrategy', state.fillStrategy);
+}
+
+function syncImageControls() {
+  const hasImg = !!loadedImageEl;
+  const controls = document.getElementById('imageControlsBox');
+  const label = document.getElementById('imageFileName');
+  if (controls) controls.classList.toggle('opacity-50', !hasImg);
+  if (label) label.textContent = hasImg ? (state.imageState.name || 'Image chargée') : 'Aucune image importée';
+
+  const zoomSlider = document.getElementById('imgZoomSlider');
+  const rotSlider = document.getElementById('imgRotSlider');
+  const rotLabel = document.getElementById('imgRotValue');
+  const zoomVal = document.getElementById('imgZoomValue');
+
+  if (zoomSlider) zoomSlider.value = Math.round(state.imageState.scale * 100);
+  if (zoomVal) zoomVal.textContent = `${Math.round(state.imageState.scale * 100)}%`;
+  if (rotSlider) rotSlider.value = state.imageState.rotation;
+  if (rotLabel) rotLabel.textContent = `${state.imageState.rotation}°`;
+}
+
+function syncAllUI() {
+  syncProjectInputs();
+  renderCatalogList();
+  syncSelectionToolbar();
+  syncMetricsAndInventory();
+  syncImageControls();
+  updateUndoRedoButtons();
+  renderCanvas();
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Event Listeners Wiring                                                    */
+/* -------------------------------------------------------------------------- */
+
+function wireEvents() {
+  // Add new format to catalog
+  document.getElementById('addCatalogForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const w = parseInt(document.getElementById('newTileW').value, 10);
+    const h = parseInt(document.getElementById('newTileH').value, 10);
+    const stockRaw = document.getElementById('newTileStock').value.trim();
+    const maxStock = stockRaw ? parseInt(stockRaw, 10) : null;
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 20 || h < 20 || w > 2000 || h > 2000) {
+      showToast('Dimensions invalides (20 à 2000 mm).', 'warn');
+      return;
+    }
+    state.catalog.push({
+      id: nextUid('cat'),
+      w,
+      h,
+      maxStock: Number.isFinite(maxStock) && maxStock > 0 ? maxStock : null,
+    });
+    document.getElementById('newTileW').value = '';
+    document.getElementById('newTileH').value = '';
+    document.getElementById('newTileStock').value = '';
+    persistState();
+    renderCatalogList();
+  });
+
+  // Project parameters
+  document.getElementById('inputGap').addEventListener('input', (e) => {
+    const v = parseFloat(e.target.value);
+    if (Number.isFinite(v) && v >= 0 && v <= 50) {
+      state.project.gap = v;
+      persistState();
+      syncMetricsAndInventory();
+      renderCanvas();
+    }
+  });
+
+  document.getElementById('inputOuterMargin').addEventListener('input', (e) => {
+    const v = parseFloat(e.target.value);
+    if (Number.isFinite(v) && v >= 0 && v <= 200) {
+      state.project.outerMargin = v;
+      persistState();
+      syncMetricsAndInventory();
+      renderCanvas();
+    }
+  });
+
+  document.getElementById('inputBgColor').addEventListener('input', (e) => {
+    state.project.bgColor = e.target.value;
+    document.getElementById('inputBgHex').value = e.target.value.toUpperCase();
+    persistState();
+    renderCanvas();
+  });
+
+  document.getElementById('inputBgHex').addEventListener('change', (e) => {
+    const hex = e.target.value.trim();
+    if (/^#[0-9A-Fa-f]{6}$/.test(hex)) {
+      state.project.bgColor = hex;
+      document.getElementById('inputBgColor').value = hex;
+      persistState();
+      renderCanvas();
+    }
+  });
+
+  document.getElementById('inputTargetW').addEventListener('input', (e) => {
+    const v = parseInt(e.target.value, 10);
+    if (Number.isFinite(v) && v >= 50 && v <= 3000) {
+      state.project.targetW = v;
+      persistState();
+      syncMetricsAndInventory();
+      renderCanvas();
+    }
+  });
+
+  document.getElementById('inputTargetH').addEventListener('input', (e) => {
+    const v = parseInt(e.target.value, 10);
+    if (Number.isFinite(v) && v >= 50 && v <= 3000) {
+      state.project.targetH = v;
+      persistState();
+      syncMetricsAndInventory();
+      renderCanvas();
+    }
+  });
+
+  document.getElementById('btnSwapTarget').addEventListener('click', () => {
+    const tmp = state.project.targetW;
+    state.project.targetW = state.project.targetH;
+    state.project.targetH = tmp;
+    persistState();
+    syncProjectInputs();
+    syncMetricsAndInventory();
+    fitViewportToContent();
+  });
+
+  // Modes & Preview
+  document.getElementById('btnModeTiles').addEventListener('click', () => setMode('tiles'));
+  document.getElementById('btnModeImage').addEventListener('click', () => setMode('image'));
+  document.getElementById('btnPurePreview').addEventListener('click', () => togglePurePreview());
+  document.getElementById('btnExitPurePreview').addEventListener('click', () => togglePurePreview(false));
+
+  // Canvas actions
+  document.getElementById('btnRotateTile').addEventListener('click', rotateSelectedTiles);
+  document.getElementById('btnDeleteTile').addEventListener('click', deleteSelectedTiles);
+  document.getElementById('btnSubdivide').addEventListener('click', subdivideSelectedTile);
+  document.getElementById('btnMerge').addEventListener('click', mergeSelectedTiles);
+  document.getElementById('btnUndo').addEventListener('click', undo);
+  document.getElementById('btnRedo').addEventListener('click', redo);
+
+  document.getElementById('selectFillStrategy').addEventListener('change', (e) => {
+    state.fillStrategy = e.target.value;
+    persistState();
+  });
+  document.getElementById('btnAutoFill').addEventListener('click', autoFillTargetFrame);
+  document.getElementById('btnClearTiles').addEventListener('click', () => {
+    if (!state.tiles.length) return;
+    if (!confirm('Retirer toutes les tuiles du plan de travail ?')) return;
+    state.tiles = [];
+    ui.selectedIds.clear();
+    pushHistory();
+    persistState();
+    syncAllUI();
+  });
+
+  // Viewport zoom controls
+  document.getElementById('btnZoomIn').addEventListener('click', () => {
+    ui.view.zoom = Math.min(4.5, ui.view.zoom * 1.2);
+    updateZoomLabel();
+    renderCanvas();
+  });
+  document.getElementById('btnZoomOut').addEventListener('click', () => {
+    ui.view.zoom = Math.max(0.12, ui.view.zoom / 1.2);
+    updateZoomLabel();
+    renderCanvas();
+  });
+  document.getElementById('btnZoomFit').addEventListener('click', fitViewportToContent);
+
+  // Image import & transform controls
+  document.getElementById('inputImageFile').addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    if (f) handleImageFile(f);
+    e.target.value = '';
+  });
+
+  document.getElementById('imgZoomSlider').addEventListener('input', (e) => {
+    state.imageState.scale = Math.max(0.02, parseFloat(e.target.value) / 100);
+    document.getElementById('imgZoomValue').textContent = `${e.target.value}%`;
+    persistState();
+    renderCanvas();
+  });
+
+  document.getElementById('imgRotSlider').addEventListener('input', (e) => {
+    state.imageState.rotation = parseFloat(e.target.value);
+    document.getElementById('imgRotValue').textContent = `${e.target.value}°`;
+    persistState();
+    renderCanvas();
+  });
+
+  document.getElementById('btnFitImage').addEventListener('click', fitImageToTarget);
+  document.getElementById('btnRemoveImage').addEventListener('click', async () => {
+    loadedImageEl = null;
+    loadedImageDataUrl = null;
+    state.imageState.name = '';
+    await saveImageToIdb(null);
+    persistState();
+    syncAllUI();
+  });
+
+  // Copy Inventory (SpinFoundry standard export/share utility)
+  document.getElementById('btnCopyInventory').addEventListener('click', async () => {
+    const text = formatInventoryText(state.tiles, state.project);
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Inventaire copié dans le presse-papiers !', 'ok');
+    } catch {
+      showToast('Impossible d\'accéder au presse-papiers.', 'err');
+    }
+  });
+
+  // Project JSON Save / Load
+  document.getElementById('btnExportProjectJson').addEventListener('click', () => {
+    const payload = {
+      version: 1,
+      tool: 'polyptyque-modulaire',
+      savedAt: new Date().toISOString(),
+      state,
+      imageDataUrl: loadedImageDataUrl || null,
+    };
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `projet-polyptyque-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Fichier projet .json téléchargé.', 'ok');
+  });
+
+  document.getElementById('inputProjectJson').addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        if (!data?.state?.project || !Array.isArray(data?.state?.catalog)) {
+          throw new Error('Structure invalide');
+        }
+        state = data.state;
+        ui.selectedIds.clear();
+        if (data.imageDataUrl) {
+          await saveImageToIdb(data.imageDataUrl);
+          loadArtworkFromDataUrl(data.imageDataUrl, state.imageState?.name || '', false);
+        } else {
+          loadedImageEl = null;
+          loadedImageDataUrl = null;
+          await saveImageToIdb(null);
+        }
+        pushHistory();
+        persistState();
+        syncAllUI();
+        fitViewportToContent();
+        showToast('Projet chargé avec succès.', 'ok');
+      } catch {
+        showToast('Fichier projet .json invalide.', 'err');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  // Master 1:1 Print & Transfer ZIP Export
+  document.getElementById('btnExportZip').addEventListener('click', async () => {
+    if (!state.tiles.length) {
+      showToast('Placez au moins une tuile avant d\'exporter.', 'warn');
+      return;
+    }
+    const btn = document.getElementById('btnExportZip');
+    const status = document.getElementById('exportProgress');
+    btn.disabled = true;
+    status.classList.remove('hidden');
+    status.textContent = 'Préparation des fichiers 300 DPI...';
+
+    try {
+      const zipBlob = await generateFullExportZip(
+        state.tiles,
+        loadedImageEl,
+        state.imageState,
+        state.project,
+        (msg) => { status.textContent = msg; }
+      );
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `polyptyque-modulaire-${new Date().toISOString().slice(0, 10)}.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Archive ZIP complète générée (tuiles 300 DPI + A4 PDF + plan + inventaire) !', 'ok');
+    } catch (err) {
+      console.error(err);
+      showToast(err.message || 'Erreur lors de la génération de l\'archive.', 'err');
+    } finally {
+      btn.disabled = false;
+      status.classList.add('hidden');
+    }
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Bootstrap                                                                 */
+/* -------------------------------------------------------------------------- */
+
+async function init() {
+  const restored = loadStateFromStorage();
+  if (!restored) {
+    // Seed a tasteful starter example (2x3 clean mosaic in 400x600) only on very first visit?
+    // Keep it ready & clean so user sees how snapping works immediately!
+    state.tiles = [
+      { id: nextUid('tile'), catalogId: 'c6', w: 200, h: 200, x: 0, y: 0 },
+      { id: nextUid('tile'), catalogId: 'c3', w: 200, h: 100, x: 205, y: 0 },
+      { id: nextUid('tile'), catalogId: 'c1', w: 100, h: 100, x: 205, y: 105 },
+      { id: nextUid('tile'), catalogId: 'c1', w: 100, h: 100, x: 310, y: 105 },
+      { id: nextUid('tile'), catalogId: 'c5', w: 150, h: 200, x: 0, y: 205 },
+      { id: nextUid('tile'), catalogId: 'c6', w: 200, h: 200, x: 155, y: 205 },
+    ];
+  }
+
+  pushHistory();
+  wireEvents();
+  resizeCanvas();
+  syncAllUI();
+  fitViewportToContent();
+
+  // Restore saved high-res artwork from IndexedDB
+  const savedImg = await loadImageFromIdb();
+  if (savedImg) {
+    loadArtworkFromDataUrl(savedImg, state.imageState.name, false);
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+}
+
+init();

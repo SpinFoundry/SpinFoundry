@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Polyptyque Modulaire — Compositeur Pictural sur Panneaux Bois | SpinFoundry</title>
+  <meta name="description" content="Outil interactif de composition picturale modulaire pour panneaux de bois pré-découpés : magnétisme calibré au millimètre, rendu optique fenêtre à carreaux, aperçu pur et export 1:1 300 DPI + planches A4 PDF.">
+  <link rel="canonical" href="https://spinfoundry.pages.dev/polyptyque-modulaire/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://spinfoundry.pages.dev/polyptyque-modulaire/">
+  <meta property="og:title" content="Polyptyque Modulaire — Compositeur Pictural sur Panneaux Bois | SpinFoundry">
+  <meta property="og:description" content="Composez des polyptyques sur panneaux de bois du commerce avec joints exacts, projection fenêtre à carreaux et exports 1:1 prêts à imprimer en 300 DPI et planches A4.">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="stylesheet" href="/assets/styles.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Polyptyque Modulaire — Compositeur Pictural sur Panneaux Bois",
+    "url": "https://spinfoundry.pages.dev/polyptyque-modulaire/",
+    "description": "Outil 100% client-side de composition picturale modulaire par assemblage de panneaux de bois pré-découpés, avec magnétisme calibré, projection fenêtre à carreaux et export ZIP 1:1 (PNG 300 DPI, planches A4 PDF, plan d'assemblage et inventaire).",
+    "applicationCategory": "DesignApplication",
+    "operatingSystem": "All",
+    "inLanguage": "fr"
+  }
+  </script>
+
+  <style>
+    #workspaceCanvas {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    input[type="range"] {
+      accent-color: #0f172a;
+    }
+    /* Complete utility supplement for standalone precompiled SpinFoundry compatibility */
+    .bg-\[\#F8F9FA\] { background-color: #F8F9FA; }
+    .bg-slate-50\/70 { background-color: rgba(248, 250, 252, 0.7); }
+    .bg-slate-100 { background-color: #f1f5f9; }
+    .bg-slate-200 { background-color: #e2e8f0; }
+    .bg-slate-600 { background-color: #475569; }
+    .bg-slate-900\/90 { background-color: rgba(15, 23, 42, 0.9); }
+    .bg-white\/90 { background-color: rgba(255, 255, 255, 0.9); }
+    .bg-white\/95 { background-color: rgba(255, 255, 255, 0.95); }
+    .bg-red-50 { background-color: #fef2f2; }
+    .bg-red-700 { background-color: #b91c1c; }
+    .bg-amber-100 { background-color: #fef3c7; }
+    .bg-amber-900 { background-color: #78350f; }
+    .text-amber-50 { color: #fffbeb; }
+    .text-amber-800 { color: #92400e; }
+    .text-emerald-600 { color: #059669; }
+    .text-red-600 { color: #dc2626; }
+    .text-slate-300 { color: #cbd5e1; }
+    .text-\[10px\] { font-size: 10px; line-height: 1.3; }
+    .text-\[11px\] { font-size: 11px; line-height: 1.35; }
+    .border-2 { border-width: 2px; }
+    .border-dashed { border-style: dashed; }
+    .border-l { border-left-width: 1px; }
+    .border-slate-300 { border-color: #cbd5e1; }
+    .rounded-md { border-radius: 0.375rem; }
+    .shadow-lg { box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1); }
+    .backdrop-blur-sm { backdrop-filter: blur(4px); }
+    .sticky { position: sticky; }
+    .fixed { position: fixed; }
+    .top-0 { top: 0; }
+    .top-1\.5 { top: 0.375rem; }
+    .top-4 { top: 1rem; }
+    .right-4 { right: 1rem; }
+    .right-5 { right: 1.25rem; }
+    .bottom-3 { bottom: 0.75rem; }
+    .bottom-5 { bottom: 1.25rem; }
+    .left-2 { left: 0.5rem; }
+    .left-3 { left: 0.75rem; }
+    .right-3 { right: 0.75rem; }
+    .z-10 { z-index: 10; }
+    .z-30 { z-index: 30; }
+    .z-50 { z-index: 50; }
+    .flex-1 { flex: 1 1 0%; }
+    .flex-wrap { flex-wrap: wrap; }
+    .shrink-0 { flex-shrink: 0; }
+    .items-start { align-items: flex-start; }
+    .justify-center { justify-content: center; }
+    .min-w-0 { min-width: 0; }
+    .min-w-\[44px\] { min-width: 44px; }
+    .max-w-full { max-width: 100%; }
+    .max-w-\[1600px\] { max-width: 1600px; }
+    .max-h-56 { max-height: 14rem; }
+    .overflow-y-auto { overflow-y: auto; }
+    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pointer-events-auto { pointer-events: auto; }
+    .cursor-not-allowed { cursor: not-allowed; }
+    .opacity-45 { opacity: 0.45; }
+    .opacity-50 { opacity: 0.5; }
+    .transition-opacity { transition: opacity 150ms ease; }
+    .ring-2 { box-shadow: 0 0 0 2px #0f172a; }
+    .w-px { width: 1px; }
+    .w-1\.5 { width: 0.375rem; }
+    .h-1\.5 { height: 0.375rem; }
+    .w-6 { width: 1.5rem; }
+    .h-5 { height: 1.25rem; }
+    .h-6 { height: 1.5rem; }
+    .h-8 { height: 2rem; }
+    .w-9 { width: 2.25rem; }
+    .w-12 { width: 3rem; }
+    .h-14 { height: 3.5rem; }
+    .h-\[560px\] { height: 560px; }
+    .p-0\.5 { padding: 0.125rem; }
+    .p-1 { padding: 0.25rem; }
+    .p-2\.5 { padding: 0.625rem; }
+    .p-4 { padding: 1rem; }
+    .px-1 { padding-left: 0.25rem; padding-right: 0.25rem; }
+    .px-1\.5 { padding-left: 0.375rem; padding-right: 0.375rem; }
+    .px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; }
+    .px-3\.5 { padding-left: 0.875rem; padding-right: 0.875rem; }
+    .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+    .py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+    .py-2\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+    .py-5 { padding-top: 1.25rem; padding-bottom: 1.25rem; }
+    .pl-6 { padding-left: 1.5rem; }
+    .pr-0\.5 { padding-right: 0.125rem; }
+    .pr-2 { padding-right: 0.5rem; }
+    .mx-0\.5 { margin-left: 0.125rem; margin-right: 0.125rem; }
+    .ml-0\.5 { margin-left: 0.125rem; }
+    .ml-2 { margin-left: 0.5rem; }
+    .mt-0\.5 { margin-top: 0.125rem; }
+    .mt-10 { margin-top: 2.5rem; }
+    .mb-1\.5 { margin-bottom: 0.375rem; }
+    .mb-2 { margin-bottom: 0.5rem; }
+    .mb-2\.5 { margin-bottom: 0.625rem; }
+    .mb-5 { margin-bottom: 1.25rem; }
+    .gap-1\.5 { gap: 0.375rem; }
+    .space-y-0\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.125rem; }
+    .space-y-1\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.375rem; }
+    .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+    .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .last\:border-0:last-child { border-width: 0; }
+    .hover\:bg-slate-50:hover { background-color: #f8fafc; }
+    .hover\:bg-slate-100:hover { background-color: #f1f5f9; }
+    .hover\:bg-slate-200:hover { background-color: #e2e8f0; }
+    .hover\:bg-slate-800:hover { background-color: #1e293b; }
+    .hover\:bg-slate-900:hover { background-color: #0f172a; }
+    .hover\:bg-red-50:hover { background-color: #fef2f2; }
+    .hover\:bg-red-100:hover { background-color: #fee2e2; }
+    .hover\:text-slate-900:hover { color: #0f172a; }
+    .hover\:text-red-600:hover { color: #dc2626; }
+    .hover\:text-red-700:hover { color: #b91c1c; }
+    .hover\:border-slate-300:hover { border-color: #cbd5e1; }
+    .hover\:border-slate-400:hover { border-color: #94a3b8; }
+    .hover\:shadow-sm:hover { box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); }
+    .focus\:bg-white:focus { background-color: #ffffff; }
+    .focus\:border-slate-400:focus { border-color: #94a3b8; }
+    .focus\:outline-none:focus { outline: 2px solid transparent; outline-offset: 2px; }
+    .disabled\:opacity-40:disabled { opacity: 0.4; cursor: not-allowed; }
+    .disabled\:opacity-50:disabled { opacity: 0.5; cursor: not-allowed; }
+    @media (min-width: 640px) {
+      .sm\:flex-row { flex-direction: row; }
+      .sm\:inline-flex { display: inline-flex; }
+      .sm\:items-center { align-items: center; }
+      .sm\:items-end { align-items: flex-end; }
+      .sm\:px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+      .sm\:text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+      .sm\:text-2xl { font-size: 1.5rem; line-height: 2rem; }
+      .sm\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    @media (min-width: 768px) {
+      .md\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (min-width: 1024px) {
+      .lg\:grid-cols-12 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+      .lg\:col-span-3 { grid-column: span 3 / span 3; }
+      .lg\:col-span-6 { grid-column: span 6 / span 6; }
+      .lg\:h-\[640px\] { height: 640px; }
+    }
+  </style>
+</head>
+<body class="bg-[#F8F9FA] text-slate-900 antialiased font-sans min-h-screen flex flex-col">
+
+  <!-- Top Navigation Chrome -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <a href="/" class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors whitespace-nowrap">
+          <span>←</span>
+          <span>SpinFoundry Hub</span>
+        </a>
+        <span class="text-slate-300">|</span>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
+          Dev &amp; Design
+        </span>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnExportProjectJson" type="button" class="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors" title="Sauvegarder la composition et l'image dans un fichier .json">
+          Sauver .json
+        </button>
+        <label class="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer" title="Charger un fichier projet .json">
+          Ouvrir .json
+          <input id="inputProjectJson" type="file" accept=".json,application/json" class="hidden">
+        </label>
+        <a href="https://github.com/SpinFoundry/SpinFoundry" target="_blank" rel="noopener noreferrer" class="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors ml-2">
+          GitHub ↗
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Studio Area -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5">
+
+    <!-- Compact Title Header -->
+    <div class="mb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div>
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
+          Polyptyque Modulaire — Compositeur sur Panneaux Bois
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-600 mt-0.5">
+          Calepinage magnétique au millimètre, projection optique « fenêtre à carreaux » et gabarits 1:1 prêts à imprimer.
+        </p>
+      </div>
+      <div class="flex items-center gap-2 text-[11px] font-mono text-slate-500">
+        <span class="px-2 py-1 bg-white border border-slate-200 rounded">R : Pivoter</span>
+        <span class="px-2 py-1 bg-white border border-slate-200 rounded">Suppr : Retirer</span>
+        <span class="px-2 py-1 bg-white border border-slate-200 rounded">Espace : Déplacer vue</span>
+        <span class="px-2 py-1 bg-white border border-slate-200 rounded">P : Aperçu pur</span>
+      </div>
+    </div>
+
+    <!-- 3-Column Studio Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- LEFT COLUMN: Project Settings & Tile Catalog -->
+      <aside class="lg:col-span-3 space-y-4">
+
+        <!-- 1. Paramètres du projet -->
+        <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+            1. Paramètres &amp; Gabarit
+          </h2>
+
+          <div class="grid grid-cols-2 gap-3 mb-3">
+            <div>
+              <label for="inputGap" class="block text-[11px] font-medium text-slate-600 mb-1">Joints (mm)</label>
+              <input id="inputGap" type="number" min="0" max="50" step="0.5" value="5" class="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-400">
+            </div>
+            <div>
+              <label for="inputOuterMargin" class="block text-[11px] font-medium text-slate-600 mb-1">Marge ext. (mm)</label>
+              <input id="inputOuterMargin" type="number" min="0" max="200" step="1" value="0" class="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-400">
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="inputBgColor" class="block text-[11px] font-medium text-slate-600 mb-1">Couleur du fond / joints</label>
+            <div class="flex items-center gap-2">
+              <input id="inputBgColor" type="color" value="#B81D65" class="w-9 h-8 p-0.5 border border-slate-200 rounded-lg cursor-pointer bg-white">
+              <input id="inputBgHex" type="text" value="#B81D65" maxlength="7" class="flex-1 px-2.5 py-1.5 text-xs font-mono uppercase border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-400">
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-[11px] font-medium text-slate-600">Gabarit cible indicatif (mm)</label>
+              <button id="btnSwapTarget" type="button" class="text-[11px] font-medium text-slate-600 hover:text-slate-900 underline" title="Basculer Portrait / Paysage">
+                ⇄ Inverser
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div class="relative">
+                <input id="inputTargetW" type="number" min="50" max="3000" step="10" value="400" class="w-full pl-6 pr-2 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-400">
+                <span class="absolute left-2 top-1.5 text-[11px] font-mono text-slate-400">L</span>
+              </div>
+              <div class="relative">
+                <input id="inputTargetH" type="number" min="50" max="3000" step="10" value="600" class="w-full pl-6 pr-2 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-400">
+                <span class="absolute left-2 top-1.5 text-[11px] font-mono text-slate-400">H</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Catalogue de tuiles bois -->
+        <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">
+              2. Catalogue de tuiles
+            </h2>
+            <span class="text-[10px] font-mono text-slate-400">Clic = ajouter · Stock</span>
+          </div>
+
+          <div id="catalogList" class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5 mb-3"></div>
+
+          <form id="addCatalogForm" class="pt-3 border-t border-slate-100">
+            <p class="text-[11px] font-medium text-slate-600 mb-1.5">Ajouter un format (mm)</p>
+            <div class="grid grid-cols-3 gap-1.5 mb-2">
+              <input id="newTileW" type="number" min="20" max="2000" placeholder="Larg." required class="px-2 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-400">
+              <input id="newTileH" type="number" min="20" max="2000" placeholder="Haut." required class="px-2 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-400">
+              <input id="newTileStock" type="number" min="1" placeholder="Stock ∞" class="px-2 py-1.5 text-xs font-mono border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-400">
+            </div>
+            <button type="submit" class="w-full py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">
+              + Ajouter au catalogue
+            </button>
+          </form>
+        </section>
+
+        <!-- 3. Remplissage assisté -->
+        <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">
+            Remplissage assisté
+          </h2>
+          <div class="space-y-2">
+            <select id="selectFillStrategy" class="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none">
+              <option value="large-first">Grandes tuiles d'abord (calme)</option>
+              <option value="balanced">Mix équilibré (varié)</option>
+              <option value="small-first">Petites tuiles d'abord (dense)</option>
+            </select>
+            <div class="flex gap-2">
+              <button id="btnAutoFill" type="button" class="flex-1 py-2 px-3 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors">
+                Remplir les vides
+              </button>
+              <button id="btnClearTiles" type="button" class="py-2 px-3 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-red-50 hover:text-red-700 rounded-lg transition-colors" title="Vider le plan de travail">
+                Vider
+              </button>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- CENTER COLUMN: Interactive Workspace Canvas -->
+      <section class="lg:col-span-6 flex flex-col gap-3">
+
+        <!-- Workspace Toolbar -->
+        <div class="bg-white border border-slate-200 rounded-xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+          <!-- Mode Toggle -->
+          <div class="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+            <button id="btnModeTiles" type="button" class="px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-900 text-white transition-colors">
+              Mode Tuiles
+            </button>
+            <button id="btnModeImage" type="button" class="px-3 py-1.5 text-xs font-semibold rounded-md bg-white text-slate-700 hover:text-slate-900 transition-colors">
+              Mode Image
+            </button>
+          </div>
+
+          <!-- Selection Actions -->
+          <div class="flex items-center gap-1 flex-wrap">
+            <button id="btnUndo" type="button" disabled class="px-2 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Annuler (Ctrl+Z)">
+              ↶
+            </button>
+            <button id="btnRedo" type="button" disabled class="px-2 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Rétablir (Ctrl+Y)">
+              ↷
+            </button>
+            <span class="w-px h-5 bg-slate-200 mx-0.5"></span>
+            <button id="btnRotateTile" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Pivoter 90° (R)">
+              ↻ 90°
+            </button>
+            <button id="btnSubdivide" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Remplacer la tuile sélectionnée par des tuiles plus petites">
+              Subdiviser
+            </button>
+            <button id="btnMerge" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Fusionner la sélection en une tuile plus grande">
+              Fusionner
+            </button>
+            <button id="btnDeleteTile" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 text-red-600 rounded-lg hover:bg-red-50 disabled:opacity-40" title="Supprimer (Suppr)">
+              Suppr.
+            </button>
+          </div>
+
+          <!-- Pure Preview Button -->
+          <button id="btnPurePreview" type="button" class="px-3 py-1.5 text-xs font-semibold bg-white text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors" title="Masquer toutes les grilles et repères (P)">
+            👁 Aperçu pur
+          </button>
+        </div>
+
+        <!-- Interactive Canvas Container -->
+        <div class="relative bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+          <canvas id="workspaceCanvas" class="block w-full h-[560px] lg:h-[640px]"></canvas>
+
+          <!-- Pure Preview Exit Overlay -->
+          <div id="purePreviewExit" class="hidden absolute top-4 right-4 z-10">
+            <button id="btnExitPurePreview" type="button" class="px-3.5 py-2 text-xs font-semibold bg-slate-900/90 text-white rounded-lg shadow-lg hover:bg-slate-900 backdrop-blur-sm">
+              Quitter l'aperçu pur (P)
+            </button>
+          </div>
+
+          <!-- Bottom-left Selection Status & Zoom Controls -->
+          <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+            <span id="selectionInfo" class="px-2.5 py-1 rounded-md text-[11px] font-mono bg-white/90 border border-slate-200 text-slate-600 shadow-sm">
+              Aucune tuile sélectionnée
+            </span>
+            <div class="inline-flex items-center gap-1 bg-white/95 border border-slate-200 rounded-lg p-1 shadow-sm pointer-events-auto">
+              <button id="btnZoomOut" type="button" class="w-6 h-6 text-xs font-bold text-slate-700 hover:bg-slate-100 rounded">−</button>
+              <span id="zoomLabel" class="text-[11px] font-mono text-slate-600 px-1.5 min-w-[44px] text-center">100%</span>
+              <button id="btnZoomIn" type="button" class="w-6 h-6 text-xs font-bold text-slate-700 hover:bg-slate-100 rounded">+</button>
+              <button id="btnZoomFit" type="button" class="px-2 h-6 text-[11px] font-medium text-slate-700 hover:bg-slate-100 rounded border-l border-slate-200 ml-0.5">Ajuster</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Metrics Bar -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+            <div class="text-[11px] text-slate-500">Hors-tout tuiles</div>
+            <div id="statAssemblyDims" class="text-sm font-bold font-mono text-slate-900 mt-0.5">—</div>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+            <div class="text-[11px] text-slate-500">Panneau de fond</div>
+            <div id="statBoardDims" class="text-sm font-bold font-mono text-slate-900 mt-0.5">—</div>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+            <div class="text-[11px] text-slate-500">Surface restante</div>
+            <div id="statRemainArea" class="text-sm font-bold font-mono text-slate-900 mt-0.5">—</div>
+          </div>
+          <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+            <div class="text-[11px] text-slate-500">Panneaux posés</div>
+            <div id="statTotalTiles" class="text-sm font-bold font-mono text-slate-900 mt-0.5">0 panneau</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: Image Projection, Live Inventory & 1:1 Exports -->
+      <aside class="lg:col-span-3 space-y-4">
+
+        <!-- 3. Import & Calage Image -->
+        <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+            3. Image « Fenêtre à carreaux »
+          </h2>
+
+          <label class="flex flex-col items-center justify-center gap-1 p-3 border-2 border-dashed border-slate-200 hover:border-slate-400 rounded-lg bg-slate-50/70 cursor-pointer transition-colors mb-3 text-center">
+            <span class="text-xs font-semibold text-slate-800">Importer une image (JPG, PNG, WebP)</span>
+            <span id="imageFileName" class="text-[11px] text-slate-500 truncate max-w-full">Aucune image importée</span>
+            <input id="inputImageFile" type="file" accept="image/jpeg,image/png,image/webp" class="hidden">
+          </label>
+
+          <div id="imageControlsBox" class="space-y-3 opacity-50 transition-opacity">
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-600 font-medium">Échelle image</span>
+                <span id="imgZoomValue" class="font-mono text-slate-800">50%</span>
+              </div>
+              <input id="imgZoomSlider" type="range" min="5" max="300" step="1" value="50" class="w-full">
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-600 font-medium">Rotation image</span>
+                <span id="imgRotValue" class="font-mono text-slate-800">0°</span>
+              </div>
+              <input id="imgRotSlider" type="range" min="-180" max="180" step="0.5" value="0" class="w-full">
+            </div>
+
+            <div class="flex gap-2">
+              <button id="btnFitImage" type="button" class="flex-1 py-1.5 px-2.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">
+                Ajuster au cadre
+              </button>
+              <button id="btnRemoveImage" type="button" class="py-1.5 px-2.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors">
+                Retirer
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-relaxed">
+              Astuce : passez en <strong>Mode Image</strong> pour glisser et zoomer le visuel directement derrière les panneaux. Les joints masquent réellement l'image pour préserver la continuité des diagonales.
+            </p>
+          </div>
+        </section>
+
+        <!-- 4. Inventaire temps réel -->
+        <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Inventaire matériel
+            </h2>
+            <button id="btnCopyInventory" type="button" class="text-[11px] font-medium text-slate-600 hover:text-slate-900 underline">
+              Copier texte
+            </button>
+          </div>
+          <div id="inventoryBreakdown" class="space-y-0.5"></div>
+        </section>
+
+        <!-- 5. Export 1:1 Impression & Transfert -->
+        <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+            4. Exports 1:1 &amp; Transfert
+          </h2>
+          <p class="text-[11px] text-slate-600 leading-relaxed mb-3">
+            Génère une archive <code class="font-mono bg-slate-100 px-1 rounded">.zip</code> 100% locale contenant :
+          </p>
+          <ul class="text-[11px] text-slate-600 space-y-1 mb-4">
+            <li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span><strong>tuiles/</strong> : PNG 300 DPI à l'échelle 1:1 exacte (<code class="font-mono">T01_100x100mm.png</code>)</span></li>
+            <li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span><strong>planches_A4.pdf</strong> : gabarits A4 1:1 avec traits de coupe, repères HAUT et règle 50 mm</span></li>
+            <li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span><strong>plan_assemblage.pdf &amp; .svg</strong> : schéma numéroté + tableau des coordonnées (mm)</span></li>
+            <li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span><strong>inventaire.txt &amp; .csv</strong> : liste exacte des panneaux et cotes du fond</span></li>
+          </ul>
+
+          <button id="btnExportZip" type="button" class="w-full py-2.5 px-4 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg shadow-sm transition-colors">
+            Télécharger le pack complet (.zip)
+          </button>
+          <div id="exportProgress" class="hidden mt-2 text-[11px] font-mono text-slate-600 bg-slate-100 rounded-lg px-2.5 py-1.5 text-center"></div>
+        </section>
+      </aside>
+    </div>
+
+    <!-- Contextual Workshop / Affiliate Recommendations Module -->
+    <section class="mt-10 pt-8 border-t border-slate-200">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+        <h2 class="text-sm font-bold text-slate-900">Matériel d'atelier recommandé pour vos polyptyques sur bois</h2>
+        <span class="text-[11px] text-slate-400">Liens informatifs / affiliation atelier</span>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <a href="https://www.geant-beaux-arts.fr/chassis-et-toiles/panneaux-a-peindre/panneaux-en-bois/" target="_blank" rel="noopener noreferrer sponsored" class="block p-4 bg-white border border-slate-200 rounded-xl hover:border-slate-300 hover:shadow-sm transition-all">
+          <div class="text-xs font-bold text-slate-900">Panneaux bois bouleau pré-découpés</div>
+          <p class="text-xs text-slate-600 mt-1 leading-relaxed">
+            Panneaux rigides en bouleau (10×10, 10×20, 15×15, 20×20 cm) aux chants nets, parfaits pour un assemblage modulaire sans gauchissement.
+          </p>
+        </a>
+        <a href="https://www.geant-beaux-arts.fr/papiers/papier-transfert-et-carbone/" target="_blank" rel="noopener noreferrer sponsored" class="block p-4 bg-white border border-slate-200 rounded-xl hover:border-slate-300 hover:shadow-sm transition-all">
+          <div class="text-xs font-bold text-slate-900">Papier transfert graphite / Saral</div>
+          <p class="text-xs text-slate-600 mt-1 leading-relaxed">
+            Idéal pour reporter vos tirages A4 à l'échelle 1:1 directement sur chaque panneau bois gessoté sans tacher la peinture à l'huile ou acrylique.
+          </p>
+        </a>
+        <a href="https://www.geant-beaux-arts.fr/peinture-acrylique/acrylique-extra-mate/" target="_blank" rel="noopener noreferrer sponsored" class="block p-4 bg-white border border-slate-200 rounded-xl hover:border-slate-300 hover:shadow-sm transition-all">
+          <div class="text-xs font-bold text-slate-900">Acrylique extra-mate pour panneau de fond</div>
+          <p class="text-xs text-slate-600 mt-1 leading-relaxed">
+            Un fond magenta ultra-mat (type Flash ou gouache acrylique mate) supprime les reflets dans les joints de 5 mm et renforce le contraste des panneaux.
+          </p>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Feedback -->
+  <div id="toastBanner" class="hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -98,6 +98,14 @@
       "category": "games",
       "path": "/papa-raconte/",
       "dateAdded": "2026-11-01"
+    },
+    {
+      "id": "polyptyque-modulaire",
+      "title": "Polyptyque Modulaire : Compositeur sur Panneaux Bois",
+      "description": "Outil interactif de composition picturale modulaire par assemblage de panneaux de bois pré-découpés, rendu optique fenêtre à carreaux et exports 1:1 (PNG 300 DPI, planches A4 PDF, plan d'assemblage).",
+      "category": "dev-tools",
+      "path": "/polyptyque-modulaire/",
+      "dateAdded": "2026-12-10"
     }
   ]
 }

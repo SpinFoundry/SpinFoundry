@@ -3,6 +3,7 @@ module.exports = {
   content: [
     "./index.html",
     "./dough-hydration-calculator/**/*.{html,js}",
+    "./polyptyque-modulaire/**/*.{html,js}",
     "./**/*.html"
   ],
   darkMode: 'class',
