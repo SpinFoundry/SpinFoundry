@@ -73,25 +73,37 @@ export function computeAssemblyBounds(tiles, projectOrMargin = 0) {
   const tilesW = hasTiles ? Math.round((maxX - minX) * 10) / 10 : 0;
   const tilesH = hasTiles ? Math.round((maxY - minY) * 10) / 10 : 0;
 
-  let paintMinX = hasTiles ? minX : 0;
-  let paintMinY = hasTiles ? minY : 0;
-  let paintMaxX = hasTiles ? maxX : targetW;
-  let paintMaxY = hasTiles ? maxY : targetH;
-
+  let boardMinX, boardMinY, boardMaxX, boardMaxY;
   if (boardScope === 'target') {
-    paintMinX = hasTiles ? Math.min(0, minX) : 0;
-    paintMinY = hasTiles ? Math.min(0, minY) : 0;
-    paintMaxX = hasTiles ? Math.max(targetW, maxX) : targetW;
-    paintMaxY = hasTiles ? Math.max(targetH, maxY) : targetH;
-  } else if (!hasTiles) {
-    return {
-      minX: 0, minY: 0, maxX: 0, maxY: 0,
-      tilesW: 0, tilesH: 0,
-      paintMinX: 0, paintMinY: 0, paintMaxX: 0, paintMaxY: 0,
-      boardMinX: 0, boardMinY: 0,
-      boardW: 0, boardH: 0,
-    };
+    // Outer margin insets/crops inside the backing board without extending the target frame
+    boardMinX = hasTiles ? Math.min(0, minX) : 0;
+    boardMinY = hasTiles ? Math.min(0, minY) : 0;
+    boardMaxX = hasTiles ? Math.max(targetW, maxX) : targetW;
+    boardMaxY = hasTiles ? Math.max(targetH, maxY) : targetH;
+  } else {
+    if (!hasTiles) {
+      return {
+        minX: 0, minY: 0, maxX: 0, maxY: 0,
+        tilesW: 0, tilesH: 0,
+        paintMinX: 0, paintMinY: 0, paintMaxX: 0, paintMaxY: 0,
+        boardMinX: 0, boardMinY: 0,
+        boardW: 0, boardH: 0,
+      };
+    }
+    boardMinX = minX;
+    boardMinY = minY;
+    boardMaxX = maxX;
+    boardMaxY = maxY;
   }
+
+  const boardW = Math.round((boardMaxX - boardMinX) * 10) / 10;
+  const boardH = Math.round((boardMaxY - boardMinY) * 10) / 10;
+  const insetX = Math.min(m, (boardMaxX - boardMinX) / 2);
+  const insetY = Math.min(m, (boardMaxY - boardMinY) / 2);
+  const paintMinX = boardMinX + insetX;
+  const paintMinY = boardMinY + insetY;
+  const paintMaxX = boardMaxX - insetX;
+  const paintMaxY = boardMaxY - insetY;
 
   return {
     minX: hasTiles ? minX : 0,
@@ -104,10 +116,10 @@ export function computeAssemblyBounds(tiles, projectOrMargin = 0) {
     paintMinY,
     paintMaxX,
     paintMaxY,
-    boardMinX: paintMinX - m,
-    boardMinY: paintMinY - m,
-    boardW: Math.round((paintMaxX - paintMinX + 2 * m) * 10) / 10,
-    boardH: Math.round((paintMaxY - paintMinY + 2 * m) * 10) / 10,
+    boardMinX,
+    boardMinY,
+    boardW,
+    boardH,
   };
 }
 
@@ -344,7 +356,7 @@ export function formatInventoryText(tiles, project) {
     `Nombre total de panneaux bois : ${inv.totalTiles}`,
     `Surface totale de bois : ${inv.totalAreaCm2.toFixed(1)} cm² (${woodPct}% du panneau de fond)`,
     `Dimensions hors-tout des tuiles : ${inv.bounds.tilesW} × ${inv.bounds.tilesH} mm`,
-    `Panneau de fond (avec marge ${project.outerMargin} mm) : ${inv.bounds.boardW} × ${inv.bounds.boardH} mm`,
+    `Panneau de fond : ${inv.bounds.boardW} × ${inv.bounds.boardH} mm (marge interne ${project.outerMargin} mm → zone utile ${Math.round((inv.bounds.paintMaxX - inv.bounds.paintMinX) * 10) / 10} × ${Math.round((inv.bounds.paintMaxY - inv.bounds.paintMinY) * 10) / 10} mm)`,
     `Espacement des joints : ${project.gap} mm`,
     `Zones larges : ${project.largeGapMode === 'image' ? `Image peinte sur fond (> ${inv.gapRegions.maxNarrow.toFixed(1)} mm, ~${openPaintPct}% du fond)` : 'Fond uni uniquement'}`,
     `Couleur de fond : ${project.bgColor.toUpperCase()}`,

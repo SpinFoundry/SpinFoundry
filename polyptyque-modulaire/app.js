@@ -244,19 +244,34 @@ function round1(v) {
   return Math.round(v * 10) / 10;
 }
 
+function getUsableTargetBox() {
+  const { targetW, targetH } = state.project;
+  const m = Math.max(0, Number(state.project.outerMargin) || 0);
+  const left = Math.min(m, targetW / 2);
+  const top = Math.min(m, targetH / 2);
+  const right = Math.max(left, targetW - m);
+  const bottom = Math.max(top, targetH - m);
+  return { left, top, right, bottom, w: right - left, h: bottom - top, m };
+}
+
 function snapTilePosition(rawX, rawY, w, h, excludeIds = new Set()) {
   const gap = state.project.gap;
   const { targetW, targetH } = state.project;
+  const usable = getUsableTargetBox();
   const snapThresh = Math.max(8, 16 / ui.view.zoom);
 
   const xCandidates = [
-    { val: 0, guide: 0 },
-    { val: targetW - w, guide: targetW },
+    { val: usable.left, guide: usable.left },
+    { val: usable.right - w, guide: usable.right },
   ];
   const yCandidates = [
-    { val: 0, guide: 0 },
-    { val: targetH - h, guide: targetH },
+    { val: usable.top, guide: usable.top },
+    { val: usable.bottom - h, guide: usable.bottom },
   ];
+  if (usable.m > 0) {
+    xCandidates.push({ val: 0, guide: 0 }, { val: targetW - w, guide: targetW });
+    yCandidates.push({ val: 0, guide: 0 }, { val: targetH - h, guide: targetH });
+  }
 
   for (const o of state.tiles) {
     if (excludeIds.has(o.id)) continue;
@@ -320,36 +335,36 @@ function snapTilePosition(rawX, rawY, w, h, excludeIds = new Set()) {
  */
 function findAutoPlacement(w, h) {
   const gap = state.project.gap;
-  const { targetW, targetH } = state.project;
+  const usable = getUsableTargetBox();
 
-  const points = [{ x: 0, y: 0 }];
+  const points = [{ x: usable.left, y: usable.top }];
   for (const t of state.tiles) {
     points.push({ x: round1(t.x + t.w + gap), y: t.y });
     points.push({ x: t.x, y: round1(t.y + t.h + gap) });
-    points.push({ x: round1(t.x + t.w + gap), y: 0 });
-    points.push({ x: 0, y: round1(t.y + t.h + gap) });
+    points.push({ x: round1(t.x + t.w + gap), y: usable.top });
+    points.push({ x: usable.left, y: round1(t.y + t.h + gap) });
   }
 
   // Sort top-to-bottom, left-to-right
   points.sort((a, b) => a.y - b.y || a.x - b.x);
 
-  // First pass: strictly inside target frame
+  // First pass: strictly inside usable (margin-cropped) target frame
   for (const pt of points) {
-    if (pt.x >= -EPS && pt.y >= -EPS && pt.x + w <= targetW + EPS && pt.y + h <= targetH + EPS) {
+    if (pt.x >= usable.left - EPS && pt.y >= usable.top - EPS && pt.x + w <= usable.right + EPS && pt.y + h <= usable.bottom + EPS) {
       if (!hasCollision({ x: pt.x, y: pt.y, w, h })) {
         return pt;
       }
     }
   }
-  // Second pass: allow extending right/down outside target frame
+  // Second pass: allow extending right/down outside usable frame
   for (const pt of points) {
-    if (pt.x >= -EPS && pt.y >= -EPS) {
+    if (pt.x >= usable.left - EPS && pt.y >= usable.top - EPS) {
       if (!hasCollision({ x: pt.x, y: pt.y, w, h })) {
         return pt;
       }
     }
   }
-  return { x: 0, y: targetH + gap };
+  return { x: usable.left, y: state.project.targetH + gap };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -358,7 +373,7 @@ function findAutoPlacement(w, h) {
 
 function autoFillTargetFrame() {
   const gap = state.project.gap;
-  const { targetW, targetH } = state.project;
+  const usable = getUsableTargetBox();
   if (!state.catalog.length) {
     showToast('Ajoutez au moins un format au catalogue.', 'warn');
     return;
@@ -380,20 +395,20 @@ function autoFillTargetFrame() {
   const maxIter = 200;
 
   for (let iter = 0; iter < maxIter; iter++) {
-    // Collect candidate anchor points
+    // Collect candidate anchor points inside the margin-cropped usable zone
     const candMap = new Map();
     const addPt = (x, y) => {
       const rx = round1(x);
       const ry = round1(y);
-      if (rx < -EPS || ry < -EPS || rx >= targetW - 10 || ry >= targetH - 10) return;
+      if (rx < usable.left - EPS || ry < usable.top - EPS || rx >= usable.right - 10 || ry >= usable.bottom - 10) return;
       candMap.set(`${rx},${ry}`, { x: rx, y: ry });
     };
-    addPt(0, 0);
+    addPt(usable.left, usable.top);
     for (const t of state.tiles) {
       addPt(t.x + t.w + gap, t.y);
       addPt(t.x, t.y + t.h + gap);
-      addPt(t.x + t.w + gap, 0);
-      addPt(0, t.y + t.h + gap);
+      addPt(t.x + t.w + gap, usable.top);
+      addPt(usable.left, t.y + t.h + gap);
       for (const t2 of state.tiles) {
         addPt(t.x + t.w + gap, t2.y + t2.h + gap);
       }
@@ -415,7 +430,7 @@ function autoFillTargetFrame() {
           : [[cat.w, cat.h], [cat.h, cat.w]];
 
         for (const [ow, oh] of orientations) {
-          if (pt.x + ow <= targetW + EPS && pt.y + oh <= targetH + EPS) {
+          if (pt.x + ow <= usable.right + EPS && pt.y + oh <= usable.bottom + EPS) {
             const rect = { x: pt.x, y: pt.y, w: ow, h: oh };
             if (!hasCollision(rect)) {
               state.tiles.push({
@@ -966,13 +981,22 @@ function renderCanvas() {
     }
   }
 
-  // 5. Target Guide Frame (dashed, non-blocking)
+  // 5. Target Guide Frame + Inset Margin Guide (dashed, non-blocking)
   if (!ui.purePreview) {
+    const usable = getUsableTargetBox();
     ctx.save();
     ctx.setLineDash([7 / ui.view.zoom, 5 / ui.view.zoom]);
     ctx.lineWidth = 1.5 / ui.view.zoom;
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
     ctx.strokeRect(0, 0, state.project.targetW, state.project.targetH);
+
+    // Draw inner margin-cropped usable guide when outerMargin > 0
+    if (usable.m > 0 && usable.w > 0 && usable.h > 0) {
+      ctx.setLineDash([4 / ui.view.zoom, 4 / ui.view.zoom]);
+      ctx.lineWidth = 1.1 / ui.view.zoom;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.strokeRect(usable.left, usable.top, usable.w, usable.h);
+    }
     ctx.setLineDash([]);
 
     // Label top-left of target frame
@@ -980,7 +1004,10 @@ function renderCanvas() {
     ctx.font = `600 ${fSize}px system-ui, sans-serif`;
     ctx.fillStyle = '#475569';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(`Gabarit cible : ${state.project.targetW} × ${state.project.targetH} mm`, 0, -6 / ui.view.zoom);
+    const guideText = usable.m > 0
+      ? `Gabarit : ${state.project.targetW} × ${state.project.targetH} mm (zone utile : ${Math.round(usable.w)} × ${Math.round(usable.h)} mm)`
+      : `Gabarit cible : ${state.project.targetW} × ${state.project.targetH} mm`;
+    ctx.fillText(guideText, 0, -6 / ui.view.zoom);
     ctx.restore();
   }
 
