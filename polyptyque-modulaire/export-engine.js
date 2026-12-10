@@ -329,12 +329,6 @@ export function buildInventoryData(tiles, project) {
     gapRegions,
   };
 }
-    rows,
-    totalTiles: tiles.length,
-    totalAreaCm2: Math.round(totalAreaMm2 / 10) / 10,
-    bounds,
-  };
-}
 
 export function formatInventoryText(tiles, project) {
   const inv = buildInventoryData(tiles, project);
