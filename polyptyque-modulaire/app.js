@@ -295,21 +295,19 @@ function snapTilePosition(rawX, rawY, w, h, excludeIds = new Set()) {
     yCandidates.push({ val: 0, guide: 0 }, { val: targetH - h, guide: targetH });
   }
 
-  // Magnetic snapping to active composition guides (left/right/center & top/bottom/center)
+  // Magnetic snapping at `gap` mm offset from active composition guides (never flush on the guide)
   if (state.project.snapToGuides && (state.project.showHalves || state.project.showThirds)) {
     const compGuides = getCompositionGuides();
     for (const gx of compGuides.xs) {
       xCandidates.push(
-        { val: gx.pos, guide: gx.pos },
-        { val: gx.pos - w, guide: gx.pos },
-        { val: gx.pos - w / 2, guide: gx.pos }
+        { val: gx.pos + gap, guide: gx.pos },
+        { val: gx.pos - gap - w, guide: gx.pos }
       );
     }
     for (const gy of compGuides.ys) {
       yCandidates.push(
-        { val: gy.pos, guide: gy.pos },
-        { val: gy.pos - h, guide: gy.pos },
-        { val: gy.pos - h / 2, guide: gy.pos }
+        { val: gy.pos + gap, guide: gy.pos },
+        { val: gy.pos - gap - h, guide: gy.pos }
       );
     }
   }
