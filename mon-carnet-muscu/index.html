@@ -702,6 +702,32 @@
       padding: 9px 10px;
     }
 
+    /* Machine Variant Switcher (e.g. Incliné 45° vs Pecs Flat) */
+    .variant-switch-row {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      margin: 6px 0 4px;
+    }
+    .variant-pill {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .variant-pill.active {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+
     /* Cue & Machine Note */
     .cue-box {
       font-size: 12px;
@@ -1526,7 +1552,11 @@
               sets: 3, repMin: 10, repMax: 12, restSec: 90,
               isAssisted: false, isTimed: false, perSide: false,
               cue: "Bas du dos calé, omoplates serrées ; pousse à 45° (haut des pecs + deltoïde antérieur sans risque épaule).",
-              note: 'Siège : '
+              note: 'Siège : ',
+              variants: [
+                { id: 'a_incline_press', label: 'Incliné 45°', name: 'Développé incliné 45° (machine)', note: 'Siège : ' },
+                { id: 'a_flat_press', label: 'Pecs Flat', name: 'Développé assis / flat (machine)', note: 'Siège : ' }
+              ]
             },
             {
               id: 'a_horiz_row',
@@ -1891,6 +1921,16 @@
         }
       }
 
+      function hydratePlanDefaults() {
+        const defA0 = DEFAULT_PLANS.A.exercises[0];
+        const target = (plans.A?.exercises || []).find((e) => e.id === 'a_incline_press');
+        if (target && (!Array.isArray(target.variants) || target.variants.length < 2)) {
+          target.variants = JSON.parse(JSON.stringify(defA0.variants));
+          if (target.note) target.variants[0].note = target.note;
+          if (target.name) target.variants[0].name = target.name;
+        }
+      }
+
       function loadLocalCache() {
         try {
           const raw = localStorage.getItem(KEY_CACHE);
@@ -1905,6 +1945,7 @@
         } catch (err) {
           console.warn('Cache read failed', err);
         }
+        hydratePlanDefaults();
 
         try {
           const rawActive = localStorage.getItem(KEY_ACTIVE_WORKOUT);
@@ -1912,6 +1953,14 @@
             const parsed = JSON.parse(rawActive);
             if (parsed && parsed.id && Array.isArray(parsed.exercises)) {
               activeWorkout = parsed;
+              activeWorkout.exercises.forEach((wEx) => {
+                if (!wEx.variants) {
+                  const pEx = findPlanExercise(wEx.planExerciseId || wEx.exerciseId);
+                  if (pEx && Array.isArray(pEx.variants)) {
+                    wEx.variants = JSON.parse(JSON.stringify(pEx.variants));
+                  }
+                }
+              });
             }
           }
         } catch (_) {
@@ -1970,7 +2019,15 @@
         const map = new Map();
         ['A', 'B'].forEach((pKey) => {
           (plans[pKey]?.exercises || []).forEach((ex) => {
-            if (!map.has(ex.id)) map.set(ex.id, { ...ex, plan: pKey });
+            if (Array.isArray(ex.variants) && ex.variants.length > 0) {
+              ex.variants.forEach((v) => {
+                if (!map.has(v.id)) {
+                  map.set(v.id, { ...ex, id: v.id, name: v.name, note: v.note ?? ex.note, plan: pKey });
+                }
+              });
+            } else if (!map.has(ex.id)) {
+              map.set(ex.id, { ...ex, plan: pKey });
+            }
           });
         });
         allSets.forEach((s) => {
@@ -1991,8 +2048,14 @@
 
       function findPlanExercise(exerciseId) {
         for (const pKey of ['A', 'B']) {
-          const found = (plans[pKey]?.exercises || []).find((e) => e.id === exerciseId);
-          if (found) return found;
+          const list = plans[pKey]?.exercises || [];
+          for (const ex of list) {
+            if (ex.id === exerciseId) return ex;
+            if (Array.isArray(ex.variants)) {
+              const v = ex.variants.find((item) => item.id === exerciseId);
+              if (v) return { ...ex, id: v.id, name: v.name, note: v.note ?? ex.note };
+            }
+          }
         }
         return null;
       }
@@ -2142,6 +2205,7 @@
           }
           if (data.planConfig && data.planConfig.plans && data.planConfig.plans.A && data.planConfig.plans.B) {
             plans = data.planConfig.plans;
+            hydratePlanDefaults();
             if (data.planConfig.theme) theme = data.planConfig.theme;
             if (data.planConfig.accent) accent = data.planConfig.accent;
             applyThemeAndAccent();
@@ -2607,7 +2671,12 @@
 
         // Always load ALL exercises including Option blocks (user can skip any Option in 1 tap)
         const workoutExercises = plan.exercises.map((ex) => {
-          const prev = getPreviousExerciseData(ex.id);
+          const hasVariants = Array.isArray(ex.variants) && ex.variants.length > 1;
+          const activeVar = hasVariants ? ex.variants[0] : null;
+          const activeId = activeVar ? activeVar.id : ex.id;
+          const activeName = activeVar ? activeVar.name : ex.name;
+          const activeNote = activeVar ? (activeVar.note ?? ex.note ?? '') : (ex.note || '');
+          const prev = getPreviousExerciseData(activeId);
           const sets = [];
           for (let i = 0; i < (ex.sets || 3); i++) {
             const prevSet = prev.lastSets[i] || prev.lastSets[prev.lastSets.length - 1] || null;
@@ -2622,8 +2691,9 @@
             });
           }
           return {
-            exerciseId: ex.id,
-            name: ex.name,
+            exerciseId: activeId,
+            planExerciseId: ex.id,
+            name: activeName,
             block: ex.block,
             stage: ex.stage,
             priority: ex.priority,
@@ -2635,7 +2705,8 @@
             isTimed: Boolean(ex.isTimed),
             perSide: Boolean(ex.perSide),
             cue: ex.cue || '',
-            note: ex.note || '',
+            note: activeNote,
+            variants: hasVariants ? JSON.parse(JSON.stringify(ex.variants)) : null,
             advice: prev.advice,
             progressionApplied: false,
             cueOpen: false,
@@ -2822,11 +2893,21 @@
           </div>
         ` : '';
 
+        const variantSwitchHtml = (Array.isArray(ex.variants) && ex.variants.length > 1)
+          ? `<div class="variant-switch-row" role="group" aria-label="Variante de machine">
+              ${ex.variants.map((v) => `
+                <button type="button" class="variant-pill ${ex.exerciseId === v.id ? 'active' : ''}"
+                  data-switch-variant="${exIdx}:${escapeHtml(v.id)}">${escapeHtml(v.label)}</button>
+              `).join('')}
+            </div>`
+          : '';
+
         const innerHtml = `
           <div class="og-card-header" style="margin-bottom:6px;">
             <div style="min-width:0;">
               ${headerBadges}
               <h3 class="og-h2">${escapeHtml(ex.name)}</h3>
+              ${variantSwitchHtml}
               <div class="og-label-sm" style="margin-top:2px;">
                 Cible : <strong style="color:var(--text);">${escapeHtml(targetStr)}</strong>${!inGroup ? ` • Repos : <strong style="color:var(--text);">${escapeHtml(restStr)}</strong>` : ''}
               </div>
@@ -3243,11 +3324,21 @@
           notes: JSON.stringify(metaPayload)
         };
 
-        // Persist modified machine notes back into plans
+        // Persist modified machine notes back into plans (including variants)
         let planChanged = false;
         activeWorkout.exercises.forEach((wEx) => {
-          const pEx = (plans[activeWorkout.planKey]?.exercises || []).find((e) => e.id === wEx.exerciseId);
-          if (pEx && pEx.note !== wEx.note) {
+          const planList = plans[activeWorkout.planKey]?.exercises || [];
+          const pEx = planList.find((e) => e.id === (wEx.planExerciseId || wEx.exerciseId))
+            || planList.find((e) => Array.isArray(e.variants) && e.variants.some((v) => v.id === wEx.exerciseId));
+          if (!pEx) return;
+          if (Array.isArray(pEx.variants)) {
+            const pv = pEx.variants.find((v) => v.id === wEx.exerciseId);
+            if (pv && pv.note !== wEx.note) {
+              pv.note = wEx.note;
+              planChanged = true;
+            }
+          }
+          if (pEx.id === wEx.exerciseId && pEx.note !== wEx.note) {
             pEx.note = wEx.note;
             planChanged = true;
           }
@@ -3302,6 +3393,7 @@
                   <span class="og-badge chain-${escapeHtml(ex.chain)}">${escapeHtml(CHAIN_LABELS[ex.chain] || ex.chain)}</span>
                   <span class="og-badge">${escapeHtml(ex.priority)}</span>
                   ${ex.isAssisted ? '<span class="og-badge">Contrepoids</span>' : ''}
+                  ${Array.isArray(ex.variants) && ex.variants.length > 1 ? `<span class="og-badge">${ex.variants.length} variantes</span>` : ''}
                 </div>
                 <div style="font-size:15px;font-weight:700;">${escapeHtml(ex.name)}</div>
                 <div class="og-label-sm" style="margin-top:3px;">
@@ -4082,6 +4174,45 @@
         activeContainer.addEventListener('click', (e) => {
           if (!activeWorkout) return;
 
+          // Switch Machine Variant (e.g. Incliné 45° <-> Pecs Flat)
+          const varBtn = e.target.closest('[data-switch-variant]');
+          if (varBtn) {
+            const [exIdxStr, targetVarId] = varBtn.dataset.switchVariant.split(':');
+            const ex = activeWorkout.exercises[Number(exIdxStr)];
+            if (!ex || !Array.isArray(ex.variants) || ex.exerciseId === targetVarId) return;
+
+            // Preserve current note on previous variant before switching
+            const prevVar = ex.variants.find((v) => v.id === ex.exerciseId);
+            if (prevVar) prevVar.note = ex.note;
+
+            const nextVar = ex.variants.find((v) => v.id === targetVarId);
+            if (!nextVar) return;
+
+            ex.exerciseId = nextVar.id;
+            ex.name = nextVar.name;
+            ex.note = nextVar.note ?? '';
+            const prevData = getPreviousExerciseData(nextVar.id);
+            ex.advice = prevData.advice;
+            ex.progressionApplied = false;
+
+            ex.sets.forEach((s, i) => {
+              const prevSet = prevData.lastSets[i] || prevData.lastSets[prevData.lastSets.length - 1] || null;
+              s.prevText = prevSet
+                ? (ex.isTimed ? `${prevSet.reps}s` : `${prevSet.weight_kg}×${prevSet.reps}`)
+                : '—';
+              if (!s.done) {
+                s.weight_kg = prevSet ? String(prevSet.weight_kg) : (ex.isTimed ? '0' : '');
+                s.reps = prevSet ? String(prevSet.reps) : String(ex.repMin || 10);
+                s.customWeight = false;
+              }
+            });
+
+            saveActiveWorkout();
+            renderActiveWorkout();
+            showToast(`Machine sélectionnée : ${nextVar.label}`);
+            return;
+          }
+
           // Quick Weight Adjustment (-5, -2, -1, +1, +2, +5, +10)
           const qwBtn = e.target.closest('[data-quick-weight]');
           if (qwBtn) {
@@ -4376,7 +4507,18 @@
             plan.exercises.push(obj);
           } else {
             const idx = plan.exercises.findIndex((x) => x.id === id);
-            if (idx !== -1) plan.exercises[idx] = obj;
+            if (idx !== -1) {
+              const existing = plan.exercises[idx];
+              if (Array.isArray(existing.variants)) {
+                obj.variants = existing.variants;
+                const primary = obj.variants.find((v) => v.id === id);
+                if (primary) {
+                  primary.name = obj.name;
+                  primary.note = obj.note;
+                }
+              }
+              plan.exercises[idx] = obj;
+            }
           }
 
           $('modalEditExo').classList.add('hidden');
