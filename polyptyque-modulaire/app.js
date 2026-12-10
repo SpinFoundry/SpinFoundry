@@ -38,6 +38,9 @@ const DEFAULT_PROJECT = {
   boardScope: 'target',
   largeGapMode: 'image',
   largeGapFactor: 2.5,
+  showHalves: false,
+  showThirds: false,
+  snapToGuides: true,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -254,6 +257,25 @@ function getUsableTargetBox() {
   return { left, top, right, bottom, w: right - left, h: bottom - top, m };
 }
 
+function getCompositionGuides() {
+  const usable = getUsableTargetBox();
+  const xs = [];
+  const ys = [];
+  if (usable.w <= 0 || usable.h <= 0) return { xs, ys, usable };
+
+  if (state.project.showHalves) {
+    xs.push({ pos: round1(usable.left + usable.w / 2), label: '1/2', kind: 'half' });
+    ys.push({ pos: round1(usable.top + usable.h / 2), label: '1/2', kind: 'half' });
+  }
+  if (state.project.showThirds) {
+    xs.push({ pos: round1(usable.left + usable.w / 3), label: '1/3', kind: 'third' });
+    xs.push({ pos: round1(usable.left + (2 * usable.w) / 3), label: '2/3', kind: 'third' });
+    ys.push({ pos: round1(usable.top + usable.h / 3), label: '1/3', kind: 'third' });
+    ys.push({ pos: round1(usable.top + (2 * usable.h) / 3), label: '2/3', kind: 'third' });
+  }
+  return { xs, ys, usable };
+}
+
 function snapTilePosition(rawX, rawY, w, h, excludeIds = new Set()) {
   const gap = state.project.gap;
   const { targetW, targetH } = state.project;
@@ -271,6 +293,25 @@ function snapTilePosition(rawX, rawY, w, h, excludeIds = new Set()) {
   if (usable.m > 0) {
     xCandidates.push({ val: 0, guide: 0 }, { val: targetW - w, guide: targetW });
     yCandidates.push({ val: 0, guide: 0 }, { val: targetH - h, guide: targetH });
+  }
+
+  // Magnetic snapping to active composition guides (left/right/center & top/bottom/center)
+  if (state.project.snapToGuides && (state.project.showHalves || state.project.showThirds)) {
+    const compGuides = getCompositionGuides();
+    for (const gx of compGuides.xs) {
+      xCandidates.push(
+        { val: gx.pos, guide: gx.pos },
+        { val: gx.pos - w, guide: gx.pos },
+        { val: gx.pos - w / 2, guide: gx.pos }
+      );
+    }
+    for (const gy of compGuides.ys) {
+      yCandidates.push(
+        { val: gy.pos, guide: gy.pos },
+        { val: gy.pos - h, guide: gy.pos },
+        { val: gy.pos - h / 2, guide: gy.pos }
+      );
+    }
   }
 
   for (const o of state.tiles) {
@@ -1009,6 +1050,76 @@ function renderCanvas() {
       : `Gabarit cible : ${state.project.targetW} × ${state.project.targetH} mm`;
     ctx.fillText(guideText, 0, -6 / ui.view.zoom);
     ctx.restore();
+
+    // 5b. Composition Guides (Halves 1/2 & Thirds 1/3)
+    if (state.project.showHalves || state.project.showThirds) {
+      const compGuides = getCompositionGuides();
+      const labelFs = 9.5 / ui.view.zoom;
+      ctx.save();
+      ctx.font = `600 ${labelFs}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+
+      for (const gx of compGuides.xs) {
+        const color = gx.kind === 'half' ? 'rgba(2, 132, 199, 0.85)' : 'rgba(217, 119, 6, 0.85)';
+        ctx.beginPath();
+        ctx.moveTo(gx.pos, usable.top);
+        ctx.lineTo(gx.pos, usable.bottom);
+        // Subtle white halo for readability on dark images
+        ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 2.6 / ui.view.zoom;
+        ctx.stroke();
+        // Crisp dashed guide line
+        ctx.setLineDash([5 / ui.view.zoom, 4 / ui.view.zoom]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2 / ui.view.zoom;
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = color;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(gx.label, gx.pos, state.project.targetH + 4 / ui.view.zoom);
+      }
+
+      for (const gy of compGuides.ys) {
+        const color = gy.kind === 'half' ? 'rgba(2, 132, 199, 0.85)' : 'rgba(217, 119, 6, 0.85)';
+        ctx.beginPath();
+        ctx.moveTo(usable.left, gy.pos);
+        ctx.lineTo(usable.right, gy.pos);
+        ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 2.6 / ui.view.zoom;
+        ctx.stroke();
+        ctx.setLineDash([5 / ui.view.zoom, 4 / ui.view.zoom]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2 / ui.view.zoom;
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = color;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(gy.label, -5 / ui.view.zoom, gy.pos);
+      }
+
+      // Rule-of-thirds power-point intersection markers
+      if (state.project.showThirds) {
+        const thirdXs = compGuides.xs.filter(g => g.kind === 'third');
+        const thirdYs = compGuides.ys.filter(g => g.kind === 'third');
+        for (const gx of thirdXs) {
+          for (const gy of thirdYs) {
+            ctx.beginPath();
+            ctx.arc(gx.pos, gy.pos, 3.5 / ui.view.zoom, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(217, 119, 6, 0.95)';
+            ctx.lineWidth = 1.4 / ui.view.zoom;
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
   }
 
   // 6. Active Snap Alignment Guides
@@ -1533,6 +1644,14 @@ function syncProjectInputs() {
   setVal('rangeLargeGapFactor', state.project.largeGapFactor);
   setVal('selectFillStrategy', state.fillStrategy);
 
+  const setChk = (id, checked) => {
+    const el = document.getElementById(id);
+    if (el) el.checked = !!checked;
+  };
+  setChk('chkGuideHalves', state.project.showHalves);
+  setChk('chkGuideThirds', state.project.showThirds);
+  setChk('chkSnapGuides', state.project.snapToGuides);
+
   const threshRow = document.getElementById('largeGapThresholdRow');
   if (threshRow) threshRow.classList.toggle('hidden', state.project.largeGapMode !== 'image');
   const threshLabel = document.getElementById('largeGapThresholdLabel');
@@ -1673,6 +1792,23 @@ function wireEvents() {
     persistState();
     syncMetricsAndInventory();
     fitViewportToContent();
+  });
+
+  document.getElementById('chkGuideHalves').addEventListener('change', (e) => {
+    state.project.showHalves = e.target.checked;
+    persistState();
+    renderCanvas();
+  });
+
+  document.getElementById('chkGuideThirds').addEventListener('change', (e) => {
+    state.project.showThirds = e.target.checked;
+    persistState();
+    renderCanvas();
+  });
+
+  document.getElementById('chkSnapGuides').addEventListener('change', (e) => {
+    state.project.snapToGuides = e.target.checked;
+    persistState();
   });
 
   document.getElementById('selectLargeGapMode').addEventListener('change', (e) => {
