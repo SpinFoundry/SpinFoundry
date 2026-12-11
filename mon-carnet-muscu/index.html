@@ -1748,6 +1748,18 @@
               note: 'Prise neutre'
             },
             {
+              id: 'b_hip_thrust_opt',
+              name: 'Hip thrust (machine)',
+              block: 'OPTION (+6 min)',
+              stage: 'ÉTAPE 1 — SALLE MACHINES',
+              priority: 'Option',
+              chain: 'jambes',
+              sets: 3, repMin: 10, repMax: 12, restSec: 75,
+              isAssisted: false, isTimed: false, perSide: false,
+              cue: 'Dos calé sous les omoplates, tibias verticaux en haut, contraction fessiers sans cambrer les lombaires.',
+              note: 'Optionnel'
+            },
+            {
               id: 'b_zottman_curl',
               name: 'Curl Zottman (haltères)',
               block: 'SUPERSET B4',
@@ -1770,18 +1782,6 @@
               isAssisted: false, isTimed: false, perSide: true,
               cue: "Planche haute, pieds largeur d'épaules ; tirer l'haltère (6–10 kg) sous le buste sans vriller le bassin.",
               note: 'Haltère 6–10 kg'
-            },
-            {
-              id: 'b_rev_lunge_opt',
-              name: 'Fentes arrière alternées (haltères)',
-              block: 'OPTION (+6 min)',
-              stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
-              priority: 'Option',
-              chain: 'jambes',
-              sets: 3, repMin: 8, repMax: 10, restSec: 75,
-              isAssisted: false, isTimed: false, perSide: true,
-              cue: 'Rappel unilatéral jambes/fessiers si vous disposez de 60 min. Buste gainé.',
-              note: 'Optionnel'
             },
             {
               id: 'b_ext_rot_opt',
@@ -1928,6 +1928,20 @@
           target.variants = JSON.parse(JSON.stringify(defA0.variants));
           if (target.note) target.variants[0].note = target.note;
           if (target.name) target.variants[0].name = target.name;
+        }
+
+        const listB = plans.B?.exercises;
+        if (Array.isArray(listB)) {
+          const lungeIdx = listB.findIndex((e) => e.id === 'b_rev_lunge_opt');
+          const hasHipThrust = listB.some((e) => e.id === 'b_hip_thrust_opt');
+          const defHipThrust = DEFAULT_PLANS.B.exercises.find((e) => e.id === 'b_hip_thrust_opt');
+          if (lungeIdx !== -1 && !hasHipThrust && defHipThrust) {
+            listB.splice(lungeIdx, 1);
+            const stage2Idx = listB.findIndex((e) => (e.stage || '').includes('ÉTAPE 2'));
+            const copy = JSON.parse(JSON.stringify(defHipThrust));
+            if (stage2Idx !== -1) listB.splice(stage2Idx, 0, copy);
+            else listB.push(copy);
+          }
         }
       }
 
