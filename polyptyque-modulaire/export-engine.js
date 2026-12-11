@@ -405,7 +405,7 @@ export function renderSubRectToCanvas(rectMm, imageEl, imageState, dpi = EXPORT_
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  if (imageEl && imageEl.naturalWidth > 0) {
+  if (imageEl && imageState && imageEl.naturalWidth > 0) {
     ctx.save();
     if (rotate90CW) {
       ctx.translate(canvas.width, 0);
@@ -810,7 +810,7 @@ function packItemsOntoA4Pages(items) {
   return pages;
 }
 
-async function buildA4PrintPdf(numberedTiles, imageEl, imageState, project, onProgress) {
+async function buildA4PrintPdf(numberedTiles, imageResolver, project, onProgress) {
   const writer = new SimplePdfWriter();
   const items = preparePrintItems(numberedTiles);
   const packedPages = packItemsOntoA4Pages(items);
@@ -833,7 +833,8 @@ async function buildA4PrintPdf(numberedTiles, imageEl, imageState, project, onPr
 
     for (const pl of pData.placements) {
       const { item, x, y } = pl;
-      const canvas = renderSubRectToCanvas(item.subRect, imageEl, imageState, EXPORT_DPI, item.rotated90);
+      const resolved = imageResolver.getTileImage(item.tile);
+      const canvas = renderSubRectToCanvas(item.subRect, resolved?.el, resolved?.state, EXPORT_DPI, item.rotated90);
       const jpegBytes = await canvasToBytes(canvas, 'image/jpeg', 0.94);
       const imgId = writer.addJpegImage(jpegBytes, canvas.width, canvas.height);
 
@@ -900,7 +901,7 @@ function renderBackingBoardSliceToCanvas(subRect, numberedTiles, bounds, gapRegi
   ctx.translate(-subRect.x, -subRect.y);
 
   // 2. Paintable area image projection
-  if (imageEl && imageEl.naturalWidth > 0) {
+  if (imageEl && imageState && imageEl.naturalWidth > 0) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(
@@ -1340,7 +1341,7 @@ function createZipBlob(files) {
 /*  Public Master Export Function                                             */
 /* -------------------------------------------------------------------------- */
 
-export async function generateFullExportZip(tiles, imageEl, imageState, project, onProgress) {
+export async function generateFullExportZip(tiles, imageResolver, project, onProgress) {
   if (!tiles.length) {
     throw new Error('Placez au moins une tuile sur le plan de travail avant d\'exporter.');
   }
@@ -1352,7 +1353,8 @@ export async function generateFullExportZip(tiles, imageEl, imageState, project,
   for (let i = 0; i < numbered.length; i++) {
     const t = numbered[i];
     if (onProgress) onProgress(`Tuile ${t.code} (${i + 1}/${numbered.length}) — 300 DPI...`);
-    const canvas = renderSubRectToCanvas({ x: t.x, y: t.y, w: t.w, h: t.h }, imageEl, imageState, EXPORT_DPI, false);
+    const resolved = imageResolver.getTileImage(t);
+    const canvas = renderSubRectToCanvas({ x: t.x, y: t.y, w: t.w, h: t.h }, resolved?.el, resolved?.state, EXPORT_DPI, false);
     const rawPng = await canvasToBytes(canvas, 'image/png');
     const dpiPng = injectPngDpi(rawPng, EXPORT_DPI);
     zipFiles.push({
@@ -1365,14 +1367,15 @@ export async function generateFullExportZip(tiles, imageEl, imageState, project,
 
   // 2. Multi-page A4 1:1 print PDF for wood tiles
   if (onProgress) onProgress('Génération des planches A4 calibrées (1:1)...');
-  const a4Pdf = await buildA4PrintPdf(numbered, imageEl, imageState, project, onProgress);
+  const a4Pdf = await buildA4PrintPdf(numbered, imageResolver, project, onProgress);
   zipFiles.push({ name: 'planches_A4.pdf', data: a4Pdf });
 
   // 2b. Optional A4 1:1 print PDF for large open zones painted directly on backing board
   const inv = buildInventoryData(numbered, project);
-  if (project.largeGapMode === 'image' && imageEl && inv.gapRegions.openRects.length > 0) {
+  const boardImg = imageResolver.getBoardImage();
+  if (project.largeGapMode === 'image' && boardImg?.el && inv.gapRegions.openRects.length > 0) {
     if (onProgress) onProgress('Génération des planches A4 du fond peint...');
-    const boardA4Pdf = await buildBackingBoardA4Pdf(numbered, inv, imageEl, imageState, project, onProgress);
+    const boardA4Pdf = await buildBackingBoardA4Pdf(numbered, inv, boardImg.el, boardImg.state, project, onProgress);
     if (boardA4Pdf) {
       zipFiles.push({ name: 'planches_fond_A4.pdf', data: boardA4Pdf });
     }

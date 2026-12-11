@@ -17,8 +17,13 @@ import {
 const STORAGE_KEY = 'spinfoundry_polyptyque-modulaire';
 const IDB_NAME = 'spinfoundry_polyptyque_db';
 const IDB_STORE = 'images';
-const IDB_KEY = 'current_artwork';
+const LEGACY_IDB_KEY = 'current_artwork';
 const EPS = 0.05; // mm tolerance for floating-point contact
+
+const IMAGE_COLORS = [
+  '#0284C7', '#E11D48', '#059669', '#D97706',
+  '#7C3AED', '#0D9488', '#EA580C', '#4F46E5',
+];
 
 const DEFAULT_CATALOG = [
   { id: 'c1', w: 100, h: 100, maxStock: null },
@@ -41,6 +46,7 @@ const DEFAULT_PROJECT = {
   showHalves: false,
   showThirds: false,
   snapToGuides: true,
+  bgImageId: null,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -50,14 +56,8 @@ const DEFAULT_PROJECT = {
 let state = {
   catalog: structuredClone(DEFAULT_CATALOG),
   project: { ...DEFAULT_PROJECT },
-  tiles: [], // { id, catalogId, w, h, x, y }
-  imageState: {
-    x: 200,       // world mm center X
-    y: 300,       // world mm center Y
-    scale: 0.5,   // mm per image pixel
-    rotation: 0,  // degrees
-    name: '',
-  },
+  tiles: [], // { id, catalogId, w, h, x, y, imageId?: string|null }
+  images: [], // { id, name, x, y, scale, rotation, color }
   fillStrategy: 'large-first',
 };
 
@@ -65,6 +65,7 @@ let ui = {
   mode: 'tiles', // 'tiles' | 'image'
   purePreview: false,
   selectedIds: new Set(),
+  activeImageId: null,
   view: {
     offsetX: 120, // screen px of world (0,0)
     offsetY: 80,
@@ -77,8 +78,9 @@ let ui = {
   historyIndex: -1,
 };
 
-let loadedImageEl = null;
-let loadedImageDataUrl = null;
+// Runtime map: imageId -> { el: HTMLImageElement, dataUrl: string }
+const imageAssets = new Map();
+let legacySavedImageState = null;
 let uidCounter = 1;
 
 function nextUid(prefix = 'id') {
@@ -86,8 +88,39 @@ function nextUid(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}_${uidCounter}`;
 }
 
+function getActiveImageEntry() {
+  if (!state.images.length) return null;
+  return state.images.find(img => img.id === ui.activeImageId) || state.images[0];
+}
+
+function getBackingImage() {
+  if (!state.images.length) return null;
+  const entry = state.images.find(img => img.id === state.project.bgImageId) || state.images[0];
+  const asset = imageAssets.get(entry.id);
+  return asset?.el ? { entry, el: asset.el } : null;
+}
+
+function getTileImage(tile) {
+  if (!state.images.length) return null;
+  if (tile?.imageId) {
+    const entry = state.images.find(img => img.id === tile.imageId);
+    if (entry) {
+      const asset = imageAssets.get(entry.id);
+      if (asset?.el) return { entry, el: asset.el };
+    }
+  }
+  return getBackingImage();
+}
+
+function hasAnyLoadedImage() {
+  for (const img of state.images) {
+    if (imageAssets.get(img.id)?.el) return true;
+  }
+  return false;
+}
+
 /* -------------------------------------------------------------------------- */
-/*  IndexedDB for High-Resolution Image Persistence                           */
+/*  IndexedDB for High-Resolution Multi-Image Persistence                     */
 /* -------------------------------------------------------------------------- */
 
 function openIdb() {
@@ -104,31 +137,41 @@ function openIdb() {
   });
 }
 
-async function saveImageToIdb(dataUrl) {
+async function saveImageAssetToIdb(key, dataUrl) {
   try {
     const db = await openIdb();
     const tx = db.transaction(IDB_STORE, 'readwrite');
     if (dataUrl) {
-      tx.objectStore(IDB_STORE).put(dataUrl, IDB_KEY);
+      tx.objectStore(IDB_STORE).put(dataUrl, key);
     } else {
-      tx.objectStore(IDB_STORE).delete(IDB_KEY);
+      tx.objectStore(IDB_STORE).delete(key);
     }
   } catch (err) {
     console.warn('IndexedDB save skipped:', err);
   }
 }
 
-async function loadImageFromIdb() {
+async function loadImageAssetFromIdb(key) {
   try {
     const db = await openIdb();
     return await new Promise((resolve) => {
       const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+      const req = tx.objectStore(IDB_STORE).get(key);
       req.onsuccess = () => resolve(req.result || null);
       req.onerror = () => resolve(null);
     });
   } catch {
     return null;
+  }
+}
+
+async function clearAllIdbImages() {
+  try {
+    const db = await openIdb();
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).clear();
+  } catch (err) {
+    console.warn('IndexedDB clear skipped:', err);
   }
 }
 
@@ -153,10 +196,18 @@ function loadStateFromStorage() {
       state.catalog = parsed.catalog.length ? parsed.catalog : structuredClone(DEFAULT_CATALOG);
       state.project = { ...DEFAULT_PROJECT, ...parsed.project };
       state.tiles = Array.isArray(parsed.tiles) ? parsed.tiles : [];
-      if (parsed.imageState) {
-        state.imageState = { ...state.imageState, ...parsed.imageState };
+      if (Array.isArray(parsed.images)) {
+        state.images = parsed.images;
+      } else if (parsed.imageState) {
+        // Defer legacy single-image migration until IndexedDB check in init()
+        legacySavedImageState = parsed.imageState;
+        state.images = [];
       }
       if (parsed.fillStrategy) state.fillStrategy = parsed.fillStrategy;
+      if (state.images.length) {
+        ui.activeImageId = state.images[0].id;
+        if (!state.project.bgImageId) state.project.bgImageId = state.images[0].id;
+      }
       return true;
     }
   } catch (err) {
@@ -590,6 +641,10 @@ function subdivideSelectedTile() {
     return;
   }
 
+  // Preserve parent tile's assigned image on subdivision
+  for (const nt of bestCluster) {
+    if (target.imageId) nt.imageId = target.imageId;
+  }
   state.tiles = [...others, ...bestCluster];
   ui.selectedIds = new Set(bestCluster.map(t => t.id));
   pushHistory();
@@ -646,6 +701,8 @@ function mergeSelectedTiles() {
   }
 
   const best = candidates[0];
+  const uniqueImgIds = new Set(selected.map(t => t.imageId || null));
+  const inheritedImageId = uniqueImgIds.size === 1 ? [...uniqueImgIds][0] : null;
   const newTile = {
     id: nextUid('tile'),
     catalogId: best.cat.id,
@@ -653,6 +710,7 @@ function mergeSelectedTiles() {
     h: best.rect.h,
     x: best.rect.x,
     y: best.rect.y,
+    imageId: inheritedImageId,
   };
   state.tiles = [...others, newTile];
   ui.selectedIds = new Set([newTile.id]);
@@ -732,51 +790,368 @@ function addTileFromCatalog(catId) {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Image Loading & Framing                                                   */
+/*  Quick Tile Alignment, Centering, Packing & Distribution                   */
 /* -------------------------------------------------------------------------- */
 
-function loadArtworkFromDataUrl(dataUrl, fileName = '', autoFit = false) {
-  const img = new Image();
-  img.onload = () => {
-    loadedImageEl = img;
-    loadedImageDataUrl = dataUrl;
-    if (fileName) state.imageState.name = fileName;
-    if (autoFit) fitImageToTarget();
+function applyTileLayoutProposal(proposedPositions, okMsg = '') {
+  const gap = state.project.gap;
+  const testTiles = state.tiles.map(t => {
+    const p = proposedPositions.get(t.id);
+    return p ? { ...t, x: round1(p.x), y: round1(p.y) } : t;
+  });
+
+  // Strict collision & joint verification across all tiles
+  for (let i = 0; i < testTiles.length; i++) {
+    for (let j = i + 1; j < testTiles.length; j++) {
+      if (rectsViolateGap(testTiles[i], testTiles[j], gap)) {
+        showToast('Mise en forme bloquée : chevauchement ou non-respect du joint.', 'warn');
+        return false;
+      }
+    }
+  }
+
+  let changed = false;
+  for (const t of state.tiles) {
+    const p = proposedPositions.get(t.id);
+    if (!p) continue;
+    const nx = round1(p.x);
+    const ny = round1(p.y);
+    if (Math.abs(nx - t.x) > 0.01 || Math.abs(ny - t.y) > 0.01) {
+      t.x = nx;
+      t.y = ny;
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    pushHistory();
     persistState();
     syncAllUI();
-  };
-  img.src = dataUrl;
-}
-
-function handleImageFile(file) {
-  if (!file || !file.type.startsWith('image/')) {
-    showToast('Format non supporté. Utilisez JPG, PNG ou WebP.', 'warn');
-    return;
+    if (okMsg) showToast(okMsg, 'ok');
   }
-  const reader = new FileReader();
-  reader.onload = async (ev) => {
-    const dataUrl = ev.target.result;
-    await saveImageToIdb(dataUrl);
-    loadArtworkFromDataUrl(dataUrl, file.name, true);
-    showToast(`Image chargée : ${file.name}`, 'ok');
-  };
-  reader.readAsDataURL(file);
+  return changed;
 }
 
-function fitImageToTarget() {
-  if (!loadedImageEl) return;
+function alignSelectedTiles(dir) {
+  const selected = state.tiles.filter(t => ui.selectedIds.has(t.id));
+  if (!selected.length) return;
+
+  const usable = getUsableTargetBox();
+  const proposed = new Map();
+
+  if (selected.length === 1) {
+    const t = selected[0];
+    let nx = t.x, ny = t.y;
+    if (dir === 'left') nx = usable.left;
+    else if (dir === 'centerH') nx = usable.left + (usable.w - t.w) / 2;
+    else if (dir === 'right') nx = usable.right - t.w;
+    else if (dir === 'top') ny = usable.top;
+    else if (dir === 'centerV') ny = usable.top + (usable.h - t.h) / 2;
+    else if (dir === 'bottom') ny = usable.bottom - t.h;
+    proposed.set(t.id, { x: nx, y: ny });
+  } else {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const t of selected) {
+      minX = Math.min(minX, t.x);
+      minY = Math.min(minY, t.y);
+      maxX = Math.max(maxX, t.x + t.w);
+      maxY = Math.max(maxY, t.y + t.h);
+    }
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    for (const t of selected) {
+      let nx = t.x, ny = t.y;
+      if (dir === 'left') nx = minX;
+      else if (dir === 'centerH') nx = cx - t.w / 2;
+      else if (dir === 'right') nx = maxX - t.w;
+      else if (dir === 'top') ny = minY;
+      else if (dir === 'centerV') ny = cy - t.h / 2;
+      else if (dir === 'bottom') ny = maxY - t.h;
+      proposed.set(t.id, { x: nx, y: ny });
+    }
+  }
+  applyTileLayoutProposal(proposed);
+}
+
+function centerTilesInFrame() {
+  if (!state.tiles.length) return;
+  const targets = ui.selectedIds.size > 0
+    ? state.tiles.filter(t => ui.selectedIds.has(t.id))
+    : state.tiles;
+  if (!targets.length) return;
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const t of targets) {
+    minX = Math.min(minX, t.x);
+    minY = Math.min(minY, t.y);
+    maxX = Math.max(maxX, t.x + t.w);
+    maxY = Math.max(maxY, t.y + t.h);
+  }
+  const usable = getUsableTargetBox();
+  const dx = (usable.left + usable.w / 2) - (minX + maxX) / 2;
+  const dy = (usable.top + usable.h / 2) - (minY + maxY) / 2;
+
+  const proposed = new Map();
+  for (const t of targets) {
+    proposed.set(t.id, { x: t.x + dx, y: t.y + dy });
+  }
+  applyTileLayoutProposal(
+    proposed,
+    ui.selectedIds.size > 0 ? 'Sélection centrée dans le gabarit.' : 'Composition centrée dans le gabarit.'
+  );
+}
+
+function packSelectedTiles(axis) {
+  const selected = state.tiles.filter(t => ui.selectedIds.has(t.id));
+  if (selected.length < 2) return;
+  const gap = state.project.gap;
+  const proposed = new Map();
+
+  if (axis === 'row') {
+    const sorted = [...selected].sort((a, b) => a.x - b.x || a.y - b.y);
+    let cursorX = sorted[0].x;
+    const baseY = Math.min(...sorted.map(t => t.y));
+    for (const t of sorted) {
+      proposed.set(t.id, { x: cursorX, y: baseY });
+      cursorX += t.w + gap;
+    }
+    applyTileLayoutProposal(proposed, 'Tuiles accolées en ligne avec joint exact.');
+  } else {
+    const sorted = [...selected].sort((a, b) => a.y - b.y || a.x - b.x);
+    let cursorY = sorted[0].y;
+    const baseX = Math.min(...sorted.map(t => t.x));
+    for (const t of sorted) {
+      proposed.set(t.id, { x: baseX, y: cursorY });
+      cursorY += t.h + gap;
+    }
+    applyTileLayoutProposal(proposed, 'Tuiles accolées en colonne avec joint exact.');
+  }
+}
+
+function distributeSelectedTiles(axis) {
+  const selected = state.tiles.filter(t => ui.selectedIds.has(t.id));
+  if (selected.length < 3) return;
+  const gap = state.project.gap;
+  const proposed = new Map();
+
+  if (axis === 'h') {
+    const sorted = [...selected].sort((a, b) => a.x - b.x);
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    const middleWidth = sorted.slice(1, -1).reduce((acc, t) => acc + t.w, 0);
+    const freeSpace = (last.x - (first.x + first.w)) - middleWidth;
+    const step = freeSpace / (sorted.length - 1);
+    if (step < gap - EPS) {
+      showToast('Espace insuffisant pour répartir horizontalement en respectant le joint.', 'warn');
+      return;
+    }
+    let cursor = first.x + first.w + step;
+    for (let i = 1; i < sorted.length - 1; i++) {
+      proposed.set(sorted[i].id, { x: cursor, y: sorted[i].y });
+      cursor += sorted[i].w + step;
+    }
+    applyTileLayoutProposal(proposed, 'Espacement horizontal réparti uniformément.');
+  } else {
+    const sorted = [...selected].sort((a, b) => a.y - b.y);
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    const middleHeight = sorted.slice(1, -1).reduce((acc, t) => acc + t.h, 0);
+    const freeSpace = (last.y - (first.y + first.h)) - middleHeight;
+    const step = freeSpace / (sorted.length - 1);
+    if (step < gap - EPS) {
+      showToast('Espace insuffisant pour répartir verticalement en respectant le joint.', 'warn');
+      return;
+    }
+    let cursor = first.y + first.h + step;
+    for (let i = 1; i < sorted.length - 1; i++) {
+      proposed.set(sorted[i].id, { x: sorted[i].x, y: cursor });
+      cursor += sorted[i].h + step;
+    }
+    applyTileLayoutProposal(proposed, 'Espacement vertical réparti uniformément.');
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Multi-Image Loading, Zone Assignment & Framing                            */
+/* -------------------------------------------------------------------------- */
+
+function loadImageElement(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Image illisible'));
+    img.src = dataUrl;
+  });
+}
+
+function fitImageEntryToBox(entry, el, boxMinX, boxMinY, boxW, boxH) {
+  if (!entry || !el || !el.naturalWidth) return;
+  const cx = boxMinX + boxW / 2;
+  const cy = boxMinY + boxH / 2;
+  const scale = Math.max(boxW / el.naturalWidth, boxH / el.naturalHeight);
+  entry.x = round1(cx);
+  entry.y = round1(cy);
+  entry.scale = Math.round(scale * 10000) / 10000;
+  entry.rotation = 0;
+}
+
+function fitActiveImageToTarget() {
+  const entry = getActiveImageEntry();
+  if (!entry) return;
+  const asset = imageAssets.get(entry.id);
+  if (!asset?.el) return;
   const bounds = computeAssemblyBounds(state.tiles, state.project);
   const refW = (bounds.paintMaxX - bounds.paintMinX) || state.project.targetW;
   const refH = (bounds.paintMaxY - bounds.paintMinY) || state.project.targetH;
-  const cx = bounds.paintMinX + refW / 2;
-  const cy = bounds.paintMinY + refH / 2;
+  fitImageEntryToBox(entry, asset.el, bounds.paintMinX, bounds.paintMinY, refW, refH);
+  persistState();
+  syncAllUI();
+}
 
-  // Cover the target area cleanly
-  const scale = Math.max(refW / loadedImageEl.naturalWidth, refH / loadedImageEl.naturalHeight);
-  state.imageState.x = round1(cx);
-  state.imageState.y = round1(cy);
-  state.imageState.scale = Math.round(scale * 10000) / 10000;
-  state.imageState.rotation = 0;
+function fitActiveImageToZone() {
+  const entry = getActiveImageEntry();
+  if (!entry) return;
+  const asset = imageAssets.get(entry.id);
+  if (!asset?.el) return;
+
+  // Tiles explicitly assigned to this image (or all tiles using it as default)
+  let zoneTiles = state.tiles.filter(t => t.imageId === entry.id);
+  if (!zoneTiles.length && state.project.bgImageId === entry.id) {
+    zoneTiles = state.tiles.filter(t => !t.imageId);
+  }
+  if (!zoneTiles.length) {
+    fitActiveImageToTarget();
+    return;
+  }
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const t of zoneTiles) {
+    minX = Math.min(minX, t.x);
+    minY = Math.min(minY, t.y);
+    maxX = Math.max(maxX, t.x + t.w);
+    maxY = Math.max(maxY, t.y + t.h);
+  }
+  fitImageEntryToBox(entry, asset.el, minX, minY, maxX - minX, maxY - minY);
+  persistState();
+  syncAllUI();
+  showToast(`Image recadrée sur sa zone (${zoneTiles.length} tuile${zoneTiles.length > 1 ? 's' : ''}).`, 'ok');
+}
+
+async function addImageFromDataUrl(dataUrl, fileName = 'Image', autoFit = true, customEntry = null) {
+  const el = await loadImageElement(dataUrl);
+  const id = customEntry?.id || nextUid('img');
+  const color = customEntry?.color || IMAGE_COLORS[state.images.length % IMAGE_COLORS.length];
+  const entry = customEntry || {
+    id,
+    name: fileName || `Image ${state.images.length + 1}`,
+    x: state.project.targetW / 2,
+    y: state.project.targetH / 2,
+    scale: 0.5,
+    rotation: 0,
+    color,
+  };
+
+  imageAssets.set(id, { el, dataUrl });
+  if (!state.images.some(i => i.id === id)) {
+    state.images.push(entry);
+  }
+  ui.activeImageId = id;
+  if (!state.project.bgImageId) {
+    state.project.bgImageId = id;
+  }
+
+  // If tiles are currently selected and this is an additional image, auto-assign it to those tiles!
+  let assignedToSelection = false;
+  if (autoFit && state.images.length > 1 && ui.selectedIds.size > 0) {
+    for (const t of state.tiles) {
+      if (ui.selectedIds.has(t.id)) {
+        t.imageId = id;
+      }
+    }
+    assignedToSelection = true;
+    pushHistory();
+  }
+
+  if (autoFit) {
+    if (assignedToSelection) {
+      fitActiveImageToZone();
+    } else {
+      fitActiveImageToTarget();
+    }
+  } else {
+    persistState();
+    syncAllUI();
+  }
+  return entry;
+}
+
+function handleImageFiles(fileList) {
+  const files = [...(fileList || [])].filter(f => f && f.type.startsWith('image/'));
+  if (!files.length) {
+    showToast('Format non supporté. Utilisez JPG, PNG ou WebP.', 'warn');
+    return;
+  }
+  for (const file of files) {
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const dataUrl = ev.target.result;
+        const entry = await addImageFromDataUrl(dataUrl, file.name, true);
+        await saveImageAssetToIdb(entry.id, dataUrl);
+        showToast(`Image ajoutée : ${file.name}`, 'ok');
+      } catch {
+        showToast(`Impossible de charger ${file.name}.`, 'err');
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+}
+
+function assignActiveImageToSelectedTiles() {
+  const entry = getActiveImageEntry();
+  if (!entry) return;
+  if (!ui.selectedIds.size) {
+    showToast('Sélectionnez d\'abord une ou plusieurs tuiles.', 'warn');
+    return;
+  }
+  let count = 0;
+  for (const t of state.tiles) {
+    if (ui.selectedIds.has(t.id)) {
+      t.imageId = entry.id;
+      count++;
+    }
+  }
+  if (count > 0) {
+    pushHistory();
+    persistState();
+    syncAllUI();
+    showToast(`« ${entry.name} » affectée à ${count} tuile${count > 1 ? 's' : ''}.`, 'ok');
+  }
+}
+
+function setActiveImageAsBacking() {
+  const entry = getActiveImageEntry();
+  if (!entry) return;
+  state.project.bgImageId = entry.id;
+  persistState();
+  syncAllUI();
+  showToast(`« ${entry.name} » définie comme image par défaut et fond.`, 'ok');
+}
+
+async function removeImageById(imgId) {
+  state.images = state.images.filter(i => i.id !== imgId);
+  imageAssets.delete(imgId);
+  await saveImageAssetToIdb(imgId, null);
+
+  for (const t of state.tiles) {
+    if (t.imageId === imgId) t.imageId = null;
+  }
+  if (state.project.bgImageId === imgId) {
+    state.project.bgImageId = state.images[0]?.id || null;
+  }
+  if (ui.activeImageId === imgId) {
+    ui.activeImageId = state.images[0]?.id || null;
+  }
   persistState();
   syncAllUI();
 }
@@ -841,13 +1216,13 @@ function resizeCanvas() {
   renderCanvas();
 }
 
-function drawTransformedImage(c) {
-  if (!loadedImageEl || !loadedImageEl.naturalWidth) return;
+function drawImageEntry(c, entry, el) {
+  if (!entry || !el || !el.naturalWidth) return;
   c.save();
-  c.translate(state.imageState.x, state.imageState.y);
-  c.rotate((state.imageState.rotation * Math.PI) / 180);
-  c.scale(state.imageState.scale, state.imageState.scale);
-  c.drawImage(loadedImageEl, -loadedImageEl.naturalWidth / 2, -loadedImageEl.naturalHeight / 2);
+  c.translate(entry.x, entry.y);
+  c.rotate((entry.rotation * Math.PI) / 180);
+  c.scale(entry.scale, entry.scale);
+  c.drawImage(el, -el.naturalWidth / 2, -el.naturalHeight / 2);
   c.restore();
 }
 
@@ -884,14 +1259,18 @@ function renderCanvas() {
 
   const bounds = computeAssemblyBounds(state.tiles, state.project);
   const hasTiles = state.tiles.length > 0;
-  const showBoard = bounds.boardW > 0 && bounds.boardH > 0 && (hasTiles || (loadedImageEl && state.project.boardScope === 'target'));
+  const anyImgLoaded = hasAnyLoadedImage();
+  const backingImg = getBackingImage();
+  const activeEntry = getActiveImageEntry();
+  const activeEl = activeEntry ? imageAssets.get(activeEntry.id)?.el : null;
+  const showBoard = bounds.boardW > 0 && bounds.boardH > 0 && (hasTiles || (anyImgLoaded && state.project.boardScope === 'target'));
   const gapRegions = computeGapRegions(state.tiles, bounds, state.project);
 
-  // 2a. Faint ghost of full artwork OUTSIDE the board in Image Edit Mode
-  if (!ui.purePreview && loadedImageEl && ui.mode === 'image') {
+  // 2a. Faint ghost of ACTIVE image OUTSIDE the board in Image Edit Mode
+  if (!ui.purePreview && activeEntry && activeEl && ui.mode === 'image') {
     ctx.save();
     ctx.globalAlpha = 0.22;
-    drawTransformedImage(ctx);
+    drawImageEntry(ctx, activeEntry, activeEl);
     ctx.restore();
   }
 
@@ -906,7 +1285,7 @@ function renderCanvas() {
     ctx.restore();
 
     // 2c. Large open zones painted directly on backing board + narrow seams masked in bgColor
-    if (loadedImageEl && state.project.largeGapMode === 'image') {
+    if (backingImg && state.project.largeGapMode === 'image') {
       ctx.save();
       ctx.beginPath();
       ctx.rect(
@@ -916,7 +1295,7 @@ function renderCanvas() {
         bounds.paintMaxY - bounds.paintMinY
       );
       ctx.clip();
-      drawTransformedImage(ctx);
+      drawImageEntry(ctx, backingImg.entry, backingImg.el);
 
       // Re-mask narrow edge-to-edge joints (<= factor * gap) in solid backing color
       ctx.fillStyle = state.project.bgColor;
@@ -924,14 +1303,14 @@ function renderCanvas() {
         ctx.fillRect(r.x, r.y, r.w, r.h);
       }
       ctx.restore();
-    } else if (!ui.purePreview && loadedImageEl && ui.mode === 'image') {
+    } else if (!ui.purePreview && activeEntry && activeEl && ui.mode === 'image') {
       // Classic solid-board framing ghost inside board when largeGapMode === 'solid'
       ctx.save();
       ctx.beginPath();
       ctx.rect(bounds.boardMinX, bounds.boardMinY, bounds.boardW, bounds.boardH);
       ctx.clip();
       ctx.globalAlpha = 0.22;
-      drawTransformedImage(ctx);
+      drawImageEntry(ctx, activeEntry, activeEl);
       ctx.restore();
     }
   } else if (!ui.purePreview) {
@@ -942,13 +1321,15 @@ function renderCanvas() {
     ctx.globalAlpha = 1;
   }
 
-  // 4. Render each tile in strict "Fenêtre à carreaux" optical mode
+  // 4. Render each tile in strict "Fenêtre à carreaux" optical mode (per-tile multi-image)
   const numbered = getNumberedTiles(state.tiles);
   const codeById = new Map(numbered.map(t => [t.id, t.code]));
+  const showColorDots = state.images.length >= 2;
 
   for (const tile of state.tiles) {
     const isSelected = !ui.purePreview && ui.selectedIds.has(tile.id);
     const isInvalid = !ui.purePreview && ui.drag && ui.drag.type === 'move-tiles' && ui.drag.invalid && ui.selectedIds.has(tile.id);
+    const tileImg = getTileImage(tile);
 
     ctx.save();
     // Subtle physical wood panel elevation shadow on the magenta backing board
@@ -960,17 +1341,17 @@ function renderCanvas() {
     }
 
     // Tile base fill (birch wood cream if no image, crisp white under image)
-    ctx.fillStyle = loadedImageEl ? '#FFFFFF' : '#F6EFE6';
+    ctx.fillStyle = tileImg ? '#FFFFFF' : '#F6EFE6';
     ctx.fillRect(tile.x, tile.y, tile.w, tile.h);
     ctx.restore();
 
     // Clip to exact tile boundary -> projects continuous world-mm image through window
-    if (loadedImageEl) {
+    if (tileImg) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(tile.x, tile.y, tile.w, tile.h);
       ctx.clip();
-      drawTransformedImage(ctx);
+      drawImageEntry(ctx, tileImg.entry, tileImg.el);
       ctx.restore();
     }
 
@@ -981,7 +1362,7 @@ function renderCanvas() {
       ctx.strokeRect(tile.x, tile.y, tile.w, tile.h);
     }
 
-    // Edit-mode overlays (borders, ID badge, dimensions)
+    // Edit-mode overlays (borders, ID badge, dimensions, multi-image color dot)
     if (!ui.purePreview) {
       ctx.lineWidth = (isSelected ? 2.4 : 1) / ui.view.zoom;
       ctx.strokeStyle = isInvalid
@@ -1006,16 +1387,25 @@ function renderCanvas() {
         const textW = ctx.measureText(label).width;
         const padX = 5 / ui.view.zoom;
         const padY = 3 / ui.view.zoom;
-        const boxW = textW + padX * 2;
+        const dotSpace = (showColorDots && tileImg) ? (10 / ui.view.zoom) : 0;
+        const boxW = textW + padX * 2 + dotSpace;
         const boxH = fontSize + padY * 2;
         const bx = tile.x + 5 / ui.view.zoom;
         const by = tile.y + 5 / ui.view.zoom;
 
-        ctx.fillStyle = isSelected ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.84)';
+        ctx.fillStyle = isSelected ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.86)';
         ctx.fillRect(bx, by, boxW, boxH);
+
+        if (showColorDots && tileImg) {
+          ctx.beginPath();
+          ctx.arc(bx + padX + 3 / ui.view.zoom, by + boxH / 2, 3.2 / ui.view.zoom, 0, Math.PI * 2);
+          ctx.fillStyle = tileImg.entry.color || '#0284C7';
+          ctx.fill();
+        }
+
         ctx.fillStyle = isSelected ? '#FFFFFF' : '#0F172A';
         ctx.textBaseline = 'top';
-        ctx.fillText(label, bx + padX, by + padY);
+        ctx.fillText(label, bx + padX + dotSpace, by + padY);
       }
     }
   }
@@ -1196,16 +1586,18 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   if (ui.mode === 'image') {
-    if (!loadedImageEl) {
+    const activeEntry = getActiveImageEntry();
+    if (!activeEntry || !imageAssets.get(activeEntry.id)?.el) {
       showToast('Importez d\'abord une image pour la caler.', 'warn');
       return;
     }
     ui.drag = {
       type: 'pan-image',
+      imageId: activeEntry.id,
       startWorldX: world.x,
       startWorldY: world.y,
-      origImgX: state.imageState.x,
-      origImgY: state.imageState.y,
+      origImgX: activeEntry.x,
+      origImgY: activeEntry.y,
     };
     return;
   }
@@ -1264,9 +1656,12 @@ canvas.addEventListener('pointermove', (e) => {
   }
 
   if (ui.drag.type === 'pan-image') {
-    state.imageState.x = round1(ui.drag.origImgX + (world.x - ui.drag.startWorldX));
-    state.imageState.y = round1(ui.drag.origImgY + (world.y - ui.drag.startWorldY));
-    renderCanvas();
+    const entry = state.images.find(i => i.id === ui.drag.imageId);
+    if (entry) {
+      entry.x = round1(ui.drag.origImgX + (world.x - ui.drag.startWorldX));
+      entry.y = round1(ui.drag.origImgY + (world.y - ui.drag.startWorldY));
+      renderCanvas();
+    }
     return;
   }
 
@@ -1362,18 +1757,21 @@ canvas.addEventListener('wheel', (e) => {
 
   const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
 
-  if (ui.mode === 'image' && loadedImageEl && !ui.purePreview && !e.ctrlKey) {
-    // Zoom image around cursor in Image mode
-    const before = screenToWorld(sx, sy);
-    const newScale = Math.max(0.02, Math.min(5, state.imageState.scale * factor));
-    const ratio = newScale / state.imageState.scale;
-    state.imageState.x = round1(before.x - (before.x - state.imageState.x) * ratio);
-    state.imageState.y = round1(before.y - (before.y - state.imageState.y) * ratio);
-    state.imageState.scale = Math.round(newScale * 10000) / 10000;
-    persistState();
-    syncImageControls();
-    renderCanvas();
-    return;
+  if (ui.mode === 'image' && !ui.purePreview && !e.ctrlKey) {
+    const activeEntry = getActiveImageEntry();
+    if (activeEntry && imageAssets.get(activeEntry.id)?.el) {
+      // Zoom ACTIVE image around cursor in Image mode
+      const before = screenToWorld(sx, sy);
+      const newScale = Math.max(0.02, Math.min(5, activeEntry.scale * factor));
+      const ratio = newScale / activeEntry.scale;
+      activeEntry.x = round1(before.x - (before.x - activeEntry.x) * ratio);
+      activeEntry.y = round1(before.y - (before.y - activeEntry.y) * ratio);
+      activeEntry.scale = Math.round(newScale * 10000) / 10000;
+      persistState();
+      syncImageControls();
+      renderCanvas();
+      return;
+    }
   }
 
   // Zoom viewport around cursor
@@ -1396,8 +1794,9 @@ canvas.addEventListener('dragleave', () => {
 canvas.addEventListener('drop', (e) => {
   e.preventDefault();
   canvas.classList.remove('ring-2', 'ring-slate-900');
-  const file = e.dataTransfer?.files?.[0];
-  if (file) handleImageFile(file);
+  if (e.dataTransfer?.files?.length) {
+    handleImageFiles(e.dataTransfer.files);
+  }
 });
 
 // Keyboard shortcuts
@@ -1581,14 +1980,32 @@ function syncSelectionToolbar() {
         ? '1 tuile sélectionnée'
         : `${n} tuiles sélectionnées`;
   }
-  const btnRot = document.getElementById('btnRotateTile');
-  const btnDel = document.getElementById('btnDeleteTile');
-  const btnSub = document.getElementById('btnSubdivide');
-  const btnMerge = document.getElementById('btnMerge');
-  if (btnRot) btnRot.disabled = n === 0;
-  if (btnDel) btnDel.disabled = n === 0;
-  if (btnSub) btnSub.disabled = n !== 1;
-  if (btnMerge) btnMerge.disabled = n === 0;
+  const setDis = (id, dis) => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = dis;
+  };
+  setDis('btnRotateTile', n === 0);
+  setDis('btnDeleteTile', n === 0);
+  setDis('btnSubdivide', n !== 1);
+  setDis('btnMerge', n === 0);
+
+  // Quick alignment & formatting buttons
+  setDis('btnAlignLeft', n === 0);
+  setDis('btnAlignCenterH', n === 0);
+  setDis('btnAlignRight', n === 0);
+  setDis('btnAlignTop', n === 0);
+  setDis('btnAlignCenterV', n === 0);
+  setDis('btnAlignBottom', n === 0);
+  setDis('btnCenterInFrame', state.tiles.length === 0);
+  setDis('btnPackRow', n < 2);
+  setDis('btnPackCol', n < 2);
+  setDis('btnDistH', n < 3);
+  setDis('btnDistV', n < 3);
+
+  // Multi-image assign button
+  const hasActiveImg = !!getActiveImageEntry();
+  setDis('btnAssignImgToTiles', !hasActiveImg || n === 0);
+  setDis('btnSetImgAsBg', !hasActiveImg);
 }
 
 function syncMetricsAndInventory() {
@@ -1659,22 +2076,96 @@ function syncProjectInputs() {
   }
 }
 
+function renderImagesList() {
+  const list = document.getElementById('imagesList');
+  const countBadge = document.getElementById('imagesCountBadge');
+  if (countBadge) {
+    const n = state.images.length;
+    countBadge.textContent = `${n} image${n > 1 ? 's' : ''}`;
+  }
+  if (!list) return;
+  list.innerHTML = '';
+
+  const active = getActiveImageEntry();
+  for (const img of state.images) {
+    const isActive = active && active.id === img.id;
+    const isBg = state.project.bgImageId === img.id;
+    const explicitTiles = state.tiles.filter(t => t.imageId === img.id).length;
+
+    const row = document.createElement('div');
+    row.className = `flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg border text-xs transition-colors ${
+      isActive
+        ? 'border-slate-900 bg-slate-50'
+        : 'border-slate-200 bg-white hover:border-slate-300'
+    }`;
+
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'flex-1 flex items-center gap-1.5 min-w-0 text-left';
+    selectBtn.innerHTML = `
+      <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${img.color || '#0284C7'};"></span>
+      <span class="truncate font-medium text-slate-800">${img.name || 'Image'}</span>
+    `;
+    selectBtn.title = 'Sélectionner cette image pour la caler ou l\'affecter';
+    selectBtn.addEventListener('click', () => {
+      ui.activeImageId = img.id;
+      syncImageControls();
+      syncSelectionToolbar();
+      renderCanvas();
+    });
+
+    const tags = document.createElement('div');
+    tags.className = 'flex items-center gap-1 shrink-0';
+    if (isBg) {
+      const bgTag = document.createElement('span');
+      bgTag.className = 'text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 text-white';
+      bgTag.textContent = 'Fond';
+      tags.appendChild(bgTag);
+    }
+    if (explicitTiles > 0) {
+      const tTag = document.createElement('span');
+      tTag.className = 'text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600';
+      tTag.textContent = `${explicitTiles}t`;
+      tTag.title = `${explicitTiles} tuile${explicitTiles > 1 ? 's' : ''} affectée${explicitTiles > 1 ? 's' : ''}`;
+      tags.appendChild(tTag);
+    }
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'text-slate-400 hover:text-red-600 px-1 text-xs font-bold shrink-0';
+    delBtn.textContent = '×';
+    delBtn.title = 'Retirer cette image';
+    delBtn.addEventListener('click', () => removeImageById(img.id));
+
+    row.append(selectBtn, tags, delBtn);
+    list.appendChild(row);
+  }
+}
+
 function syncImageControls() {
-  const hasImg = !!loadedImageEl;
+  renderImagesList();
+  const active = getActiveImageEntry();
+  const hasImg = !!(active && imageAssets.get(active.id)?.el);
   const controls = document.getElementById('imageControlsBox');
   const label = document.getElementById('imageFileName');
   if (controls) controls.classList.toggle('opacity-50', !hasImg);
-  if (label) label.textContent = hasImg ? (state.imageState.name || 'Image chargée') : 'Aucune image importée';
+  if (label) {
+    label.textContent = hasImg
+      ? `Active : ${active.name || 'Image'}`
+      : 'JPG, PNG, WebP (ou glisser sur le plan)';
+  }
 
   const zoomSlider = document.getElementById('imgZoomSlider');
   const rotSlider = document.getElementById('imgRotSlider');
   const rotLabel = document.getElementById('imgRotValue');
   const zoomVal = document.getElementById('imgZoomValue');
 
-  if (zoomSlider) zoomSlider.value = Math.round(state.imageState.scale * 100);
-  if (zoomVal) zoomVal.textContent = `${Math.round(state.imageState.scale * 100)}%`;
-  if (rotSlider) rotSlider.value = state.imageState.rotation;
-  if (rotLabel) rotLabel.textContent = `${state.imageState.rotation}°`;
+  const sc = active ? active.scale : 0.5;
+  const rot = active ? active.rotation : 0;
+  if (zoomSlider) zoomSlider.value = Math.round(sc * 100);
+  if (zoomVal) zoomVal.textContent = `${Math.round(sc * 100)}%`;
+  if (rotSlider) rotSlider.value = rot;
+  if (rotLabel) rotLabel.textContent = `${rot}°`;
 }
 
 function syncAllUI() {
@@ -1842,6 +2333,19 @@ function wireEvents() {
   document.getElementById('btnUndo').addEventListener('click', undo);
   document.getElementById('btnRedo').addEventListener('click', redo);
 
+  // Quick alignment & layout tools
+  document.getElementById('btnAlignLeft').addEventListener('click', () => alignSelectedTiles('left'));
+  document.getElementById('btnAlignCenterH').addEventListener('click', () => alignSelectedTiles('centerH'));
+  document.getElementById('btnAlignRight').addEventListener('click', () => alignSelectedTiles('right'));
+  document.getElementById('btnAlignTop').addEventListener('click', () => alignSelectedTiles('top'));
+  document.getElementById('btnAlignCenterV').addEventListener('click', () => alignSelectedTiles('centerV'));
+  document.getElementById('btnAlignBottom').addEventListener('click', () => alignSelectedTiles('bottom'));
+  document.getElementById('btnCenterInFrame').addEventListener('click', centerTilesInFrame);
+  document.getElementById('btnPackRow').addEventListener('click', () => packSelectedTiles('row'));
+  document.getElementById('btnPackCol').addEventListener('click', () => packSelectedTiles('col'));
+  document.getElementById('btnDistH').addEventListener('click', () => distributeSelectedTiles('h'));
+  document.getElementById('btnDistV').addEventListener('click', () => distributeSelectedTiles('v'));
+
   document.getElementById('selectFillStrategy').addEventListener('change', (e) => {
     state.fillStrategy = e.target.value;
     persistState();
@@ -1870,36 +2374,35 @@ function wireEvents() {
   });
   document.getElementById('btnZoomFit').addEventListener('click', fitViewportToContent);
 
-  // Image import & transform controls
+  // Multi-image import & transform controls
   document.getElementById('inputImageFile').addEventListener('change', (e) => {
-    const f = e.target.files?.[0];
-    if (f) handleImageFile(f);
+    if (e.target.files?.length) handleImageFiles(e.target.files);
     e.target.value = '';
   });
 
+  document.getElementById('btnAssignImgToTiles').addEventListener('click', assignActiveImageToSelectedTiles);
+  document.getElementById('btnSetImgAsBg').addEventListener('click', setActiveImageAsBacking);
+
   document.getElementById('imgZoomSlider').addEventListener('input', (e) => {
-    state.imageState.scale = Math.max(0.02, parseFloat(e.target.value) / 100);
+    const active = getActiveImageEntry();
+    if (!active) return;
+    active.scale = Math.max(0.02, parseFloat(e.target.value) / 100);
     document.getElementById('imgZoomValue').textContent = `${e.target.value}%`;
     persistState();
     renderCanvas();
   });
 
   document.getElementById('imgRotSlider').addEventListener('input', (e) => {
-    state.imageState.rotation = parseFloat(e.target.value);
+    const active = getActiveImageEntry();
+    if (!active) return;
+    active.rotation = parseFloat(e.target.value);
     document.getElementById('imgRotValue').textContent = `${e.target.value}°`;
     persistState();
     renderCanvas();
   });
 
-  document.getElementById('btnFitImage').addEventListener('click', fitImageToTarget);
-  document.getElementById('btnRemoveImage').addEventListener('click', async () => {
-    loadedImageEl = null;
-    loadedImageDataUrl = null;
-    state.imageState.name = '';
-    await saveImageToIdb(null);
-    persistState();
-    syncAllUI();
-  });
+  document.getElementById('btnFitImage').addEventListener('click', fitActiveImageToTarget);
+  document.getElementById('btnFitImageToZone').addEventListener('click', fitActiveImageToZone);
 
   // Copy Inventory (SpinFoundry standard export/share utility)
   document.getElementById('btnCopyInventory').addEventListener('click', async () => {
@@ -1912,14 +2415,19 @@ function wireEvents() {
     }
   });
 
-  // Project JSON Save / Load
+  // Project JSON Save / Load (v2 multi-image + v1 backward compatible)
   document.getElementById('btnExportProjectJson').addEventListener('click', () => {
+    const imagesData = {};
+    for (const img of state.images) {
+      const asset = imageAssets.get(img.id);
+      if (asset?.dataUrl) imagesData[img.id] = asset.dataUrl;
+    }
     const payload = {
-      version: 1,
+      version: 2,
       tool: 'polyptyque-modulaire',
       savedAt: new Date().toISOString(),
       state,
-      imageDataUrl: loadedImageDataUrl || null,
+      imagesData,
     };
     const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1941,16 +2449,44 @@ function wireEvents() {
         if (!data?.state?.project || !Array.isArray(data?.state?.catalog)) {
           throw new Error('Structure invalide');
         }
-        state = data.state;
+        state = {
+          catalog: data.state.catalog,
+          project: { ...DEFAULT_PROJECT, ...data.state.project },
+          tiles: Array.isArray(data.state.tiles) ? data.state.tiles : [],
+          images: Array.isArray(data.state.images) ? data.state.images : [],
+          fillStrategy: data.state.fillStrategy || 'large-first',
+        };
         ui.selectedIds.clear();
-        if (data.imageDataUrl) {
-          await saveImageToIdb(data.imageDataUrl);
-          loadArtworkFromDataUrl(data.imageDataUrl, state.imageState?.name || '', false);
+        imageAssets.clear();
+        await clearAllIdbImages();
+
+        if (data.imagesData && typeof data.imagesData === 'object') {
+          for (const entry of state.images) {
+            const dUrl = data.imagesData[entry.id];
+            if (dUrl) {
+              await saveImageAssetToIdb(entry.id, dUrl);
+              const el = await loadImageElement(dUrl);
+              imageAssets.set(entry.id, { el, dataUrl: dUrl });
+            }
+          }
+          ui.activeImageId = state.images[0]?.id || null;
+        } else if (data.imageDataUrl) {
+          // Legacy v1 project file import
+          const legacyEntry = {
+            id: nextUid('img'),
+            name: data.state.imageState?.name || 'Image',
+            x: data.state.imageState?.x ?? state.project.targetW / 2,
+            y: data.state.imageState?.y ?? state.project.targetH / 2,
+            scale: data.state.imageState?.scale ?? 0.5,
+            rotation: data.state.imageState?.rotation ?? 0,
+            color: IMAGE_COLORS[0],
+          };
+          await addImageFromDataUrl(data.imageDataUrl, legacyEntry.name, false, legacyEntry);
+          await saveImageAssetToIdb(legacyEntry.id, data.imageDataUrl);
         } else {
-          loadedImageEl = null;
-          loadedImageDataUrl = null;
-          await saveImageToIdb(null);
+          ui.activeImageId = null;
         }
+
         pushHistory();
         persistState();
         syncAllUI();
@@ -1977,10 +2513,19 @@ function wireEvents() {
     status.textContent = 'Préparation des fichiers 300 DPI...';
 
     try {
+      const imageResolver = {
+        getTileImage: (tile) => {
+          const resolved = getTileImage(tile);
+          return resolved ? { el: resolved.el, state: resolved.entry } : null;
+        },
+        getBoardImage: () => {
+          const resolved = getBackingImage();
+          return resolved ? { el: resolved.el, state: resolved.entry } : null;
+        },
+      };
       const zipBlob = await generateFullExportZip(
         state.tiles,
-        loadedImageEl,
-        state.imageState,
+        imageResolver,
         state.project,
         (msg) => { status.textContent = msg; }
       );
@@ -2008,8 +2553,6 @@ function wireEvents() {
 async function init() {
   const restored = loadStateFromStorage();
   if (!restored) {
-    // Seed a tasteful starter example (2x3 clean mosaic in 400x600) only on very first visit?
-    // Keep it ready & clean so user sees how snapping works immediately!
     state.tiles = [
       { id: nextUid('tile'), catalogId: 'c6', w: 200, h: 200, x: 0, y: 0 },
       { id: nextUid('tile'), catalogId: 'c3', w: 200, h: 100, x: 205, y: 0 },
@@ -2026,10 +2569,47 @@ async function init() {
   syncAllUI();
   fitViewportToContent();
 
-  // Restore saved high-res artwork from IndexedDB
-  const savedImg = await loadImageFromIdb();
-  if (savedImg) {
-    loadArtworkFromDataUrl(savedImg, state.imageState.name, false);
+  // Restore saved multi-image assets from IndexedDB (with seamless legacy migration)
+  if (state.images.length) {
+    const validImages = [];
+    for (const entry of state.images) {
+      const dataUrl = await loadImageAssetFromIdb(entry.id);
+      if (dataUrl) {
+        try {
+          const el = await loadImageElement(dataUrl);
+          imageAssets.set(entry.id, { el, dataUrl });
+          validImages.push(entry);
+        } catch {
+          // skip corrupted image
+        }
+      }
+    }
+    state.images = validImages;
+    if (!state.images.some(i => i.id === state.project.bgImageId)) {
+      state.project.bgImageId = state.images[0]?.id || null;
+    }
+    ui.activeImageId = state.images[0]?.id || null;
+    syncAllUI();
+  } else {
+    const legacyImg = await loadImageAssetFromIdb(LEGACY_IDB_KEY);
+    if (legacyImg) {
+      try {
+        const entry = {
+          id: nextUid('img'),
+          name: legacySavedImageState?.name || 'Image',
+          x: legacySavedImageState?.x ?? state.project.targetW / 2,
+          y: legacySavedImageState?.y ?? state.project.targetH / 2,
+          scale: legacySavedImageState?.scale ?? 0.5,
+          rotation: legacySavedImageState?.rotation ?? 0,
+          color: IMAGE_COLORS[0],
+        };
+        await addImageFromDataUrl(legacyImg, entry.name, false, entry);
+        await saveImageAssetToIdb(entry.id, legacyImg);
+        await saveImageAssetToIdb(LEGACY_IDB_KEY, null);
+      } catch {
+        // ignore migration failure
+      }
+    }
   }
 
   window.addEventListener('resize', resizeCanvas);
