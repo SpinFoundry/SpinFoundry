@@ -1842,6 +1842,11 @@
       let plans = cloneDefaultPlans();
       let sessions = [];
       let allSets = [];
+      let pendingDeletes = [];
+      let planUpdatedAt = 0;
+      let planDirty = false;
+      let isSyncing = false;
+      let lastSyncAttemptAt = 0;
       let activeWorkout = null;
       let finishModalState = { sauna: false };
 
@@ -1913,12 +1918,21 @@
             plans,
             sessions,
             allSets,
+            pendingDeletes,
+            planUpdatedAt,
+            planDirty,
             theme,
             accent
           }));
         } catch (err) {
           console.warn('Cache write failed', err);
         }
+      }
+
+      function markPlanDirty() {
+        planUpdatedAt = Date.now();
+        planDirty = true;
+        saveLocalCache();
       }
 
       function hydratePlanDefaults() {
@@ -1953,6 +1967,9 @@
             if (parsed.plans && parsed.plans.A && parsed.plans.B) plans = parsed.plans;
             if (Array.isArray(parsed.sessions)) sessions = parsed.sessions;
             if (Array.isArray(parsed.allSets)) allSets = parsed.allSets;
+            if (Array.isArray(parsed.pendingDeletes)) pendingDeletes = parsed.pendingDeletes;
+            if (typeof parsed.planUpdatedAt === 'number') planUpdatedAt = parsed.planUpdatedAt;
+            if (typeof parsed.planDirty === 'boolean') planDirty = parsed.planDirty;
             if (parsed.theme) theme = parsed.theme;
             if (parsed.accent) accent = parsed.accent;
           }
@@ -2199,59 +2216,154 @@
       }
 
       /* ═══════════════════════════════════════════════
-         5. CLOUDFLARE D1 SYNC
+         5. CLOUDFLARE D1 BIDIRECTIONAL NON-DESTRUCTIVE SYNC
          ═══════════════════════════════════════════════ */
-      async function syncFromCloud(silent = false) {
+      async function postSessionPayload(uid, session, sets) {
+        const res = await fetch('/api/workouts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
+          body: JSON.stringify({ session, sets })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+      }
+
+      async function postPlanConfigPayload(uid) {
+        const res = await fetch('/api/workouts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
+          body: JSON.stringify({
+            planConfig: { plans, theme, accent, updatedAt: planUpdatedAt || Date.now() }
+          })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+      }
+
+      async function syncWithCloud(silent = false) {
+        if (isSyncing) return;
+        isSyncing = true;
+        lastSyncAttemptAt = Date.now();
         const uid = getEffectiveUserId();
         setSyncStatus('syncing', 'Synchro...');
+
         try {
+          // 1. Flush any explicit offline deletions first
+          if (pendingDeletes.length > 0) {
+            const stillPending = [];
+            for (const delId of pendingDeletes) {
+              try {
+                const delRes = await fetch(`/api/workouts?session_id=${encodeURIComponent(delId)}`, {
+                  method: 'DELETE',
+                  headers: { 'X-User-Id': uid }
+                });
+                if (!delRes.ok) stillPending.push(delId);
+              } catch (_) {
+                stillPending.push(delId);
+              }
+            }
+            pendingDeletes = stillPending;
+          }
+
+          // 2. Fetch remote state from D1
           const res = await fetch('/api/workouts', {
             headers: { 'X-User-Id': uid }
           });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const data = await res.json();
 
-          if (Array.isArray(data.sessions)) {
-            sessions = data.sessions;
+          const remoteSessions = Array.isArray(data.sessions) ? data.sessions : [];
+          const remoteSets = Array.isArray(data.sets) ? data.sets : [];
+          const remoteSessionIds = new Set(remoteSessions.map((s) => s.id));
+          const deletedSet = new Set(pendingDeletes);
+
+          // 3. Upload local-only sessions to D1 (never drop local data)
+          let uploadedCount = 0;
+          let failedUploads = 0;
+          for (const localSess of sessions) {
+            if (!remoteSessionIds.has(localSess.id) && !deletedSet.has(localSess.id)) {
+              const localSessSets = allSets.filter((st) => st.session_id === localSess.id);
+              try {
+                await postSessionPayload(uid, localSess, localSessSets);
+                uploadedCount++;
+              } catch (_) {
+                failedUploads++;
+              }
+            }
           }
-          if (Array.isArray(data.sets)) {
-            allSets = data.sets;
+
+          // 4. Non-destructive merge of remote sessions & sets into local
+          const localSessionMap = new Map(sessions.map((s) => [s.id, s]));
+          let downloadedCount = 0;
+          for (const rs of remoteSessions) {
+            if (!localSessionMap.has(rs.id) && !deletedSet.has(rs.id)) {
+              localSessionMap.set(rs.id, rs);
+              downloadedCount++;
+            }
           }
-          if (data.planConfig && data.planConfig.plans && data.planConfig.plans.A && data.planConfig.plans.B) {
-            plans = data.planConfig.plans;
+          sessions = Array.from(localSessionMap.values());
+
+          const localSetIds = new Set(allSets.map((st) => st.id));
+          const localSetSessionIds = new Set(allSets.map((st) => st.session_id));
+          for (const rst of remoteSets) {
+            if (deletedSet.has(rst.session_id)) continue;
+            if (!localSetIds.has(rst.id) && !localSetSessionIds.has(rst.session_id)) {
+              allSets.push(rst);
+              localSetIds.add(rst.id);
+            }
+          }
+
+          // 5. Bidirectional planConfig sync (local dirty wins; otherwise newer timestamp wins)
+          const remoteCfg = data.planConfig;
+          const remotePlansValid = Boolean(remoteCfg?.plans?.A && remoteCfg?.plans?.B);
+          const remoteUpdatedAt = Number(remoteCfg?.updatedAt || 0);
+
+          if (planDirty || !remotePlansValid || (planUpdatedAt > 0 && remoteUpdatedAt === 0)) {
+            if (!planUpdatedAt) planUpdatedAt = Date.now();
+            await postPlanConfigPayload(uid);
+            planDirty = false;
+          } else if (remotePlansValid && (planUpdatedAt === 0 || remoteUpdatedAt > planUpdatedAt)) {
+            plans = remoteCfg.plans;
             hydratePlanDefaults();
-            if (data.planConfig.theme) theme = data.planConfig.theme;
-            if (data.planConfig.accent) accent = data.planConfig.accent;
+            if (remoteCfg.theme) theme = remoteCfg.theme;
+            if (remoteCfg.accent) accent = remoteCfg.accent;
+            planUpdatedAt = remoteUpdatedAt || Date.now();
+            planDirty = false;
             applyThemeAndAccent();
           }
+
           saveLocalCache();
-          setSyncStatus('online', currentUsername ? currentUsername : 'D1 OK');
-          if (!silent) showToast('Synchronisé avec Cloudflare D1');
+          if (failedUploads > 0) {
+            setSyncStatus('offline', `${failedUploads} en attente`);
+          } else {
+            setSyncStatus('online', currentUsername ? currentUsername : 'D1 OK');
+          }
+
+          if (uploadedCount > 0 || downloadedCount > 0) {
+            showToast(`Synchro D1 : ${uploadedCount} envoyée(s), ${downloadedCount} reçue(s)`);
+          } else if (!silent) {
+            showToast('À jour avec Cloudflare D1');
+          }
           renderAll();
         } catch (err) {
           console.warn('D1 sync unavailable:', err);
           setSyncStatus('offline', 'Hors-ligne');
-          if (!silent) showToast('Mode hors-ligne (sauvegarde locale active)');
+          if (!silent) showToast('Mode hors-ligne (données locales conservées)');
+        } finally {
+          isSyncing = false;
         }
       }
 
       async function pushPlanConfigToCloud() {
-        saveLocalCache();
+        markPlanDirty();
         const uid = getEffectiveUserId();
         setSyncStatus('syncing', 'Envoi...');
         try {
-          const res = await fetch('/api/workouts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
-            body: JSON.stringify({
-              planConfig: { plans, theme, accent }
-            })
-          });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
+          await postPlanConfigPayload(uid);
+          planDirty = false;
+          saveLocalCache();
           setSyncStatus('online', currentUsername ? currentUsername : 'D1 OK');
         } catch (err) {
           console.warn('Plan config D1 sync skipped:', err);
-          setSyncStatus('offline', 'Hors-ligne');
+          setSyncStatus('offline', 'En attente');
         }
       }
 
@@ -2259,17 +2371,12 @@
         const uid = getEffectiveUserId();
         setSyncStatus('syncing', 'Sauvegarde...');
         try {
-          const res = await fetch('/api/workouts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
-            body: JSON.stringify({ session, sets })
-          });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
+          await postSessionPayload(uid, session, sets);
           setSyncStatus('online', currentUsername ? currentUsername : 'D1 OK');
           return true;
         } catch (err) {
           console.warn('Session D1 push failed:', err);
-          setSyncStatus('offline', 'Local');
+          setSyncStatus('offline', 'En attente');
           return false;
         }
       }
@@ -4418,7 +4525,7 @@
         $('btnRestSkip').addEventListener('click', stopRestTimer);
         $('btnFinishWorkout').addEventListener('click', openFinishModal);
 
-        // Lock-screen / app-switch resync
+        // Lock-screen / app-switch resync & automatic background D1 sync
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
             if (activeWorkout) {
@@ -4426,7 +4533,13 @@
               if (restEndTime) tickRestTimer();
               if (activeTimedSet) tickTimedSet();
             }
+            if (navigator.onLine && Date.now() - lastSyncAttemptAt > 60000) {
+              syncWithCloud(true);
+            }
           }
+        });
+        window.addEventListener('online', () => {
+          syncWithCloud(true);
         });
 
         // Finish Modal
@@ -4579,16 +4692,20 @@
           if (!confirm('Supprimer définitivement cette séance ?')) return;
           sessions = sessions.filter((s) => s.id !== sid);
           allSets = allSets.filter((st) => st.session_id !== sid);
+          if (!pendingDeletes.includes(sid)) pendingDeletes.push(sid);
           saveLocalCache();
           renderHistoryView();
           try {
-            await fetch(`/api/workouts?session_id=${encodeURIComponent(sid)}`, {
+            const res = await fetch(`/api/workouts?session_id=${encodeURIComponent(sid)}`, {
               method: 'DELETE',
               headers: { 'X-User-Id': getEffectiveUserId() }
             });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            pendingDeletes = pendingDeletes.filter((id) => id !== sid);
+            saveLocalCache();
             showToast('Séance supprimée');
           } catch (_) {
-            showToast('Supprimée localement');
+            showToast('Supprimée localement (synchro D1 en attente)');
           }
         });
 
@@ -4603,9 +4720,9 @@
           currentUsername = $('inputUsername').value.trim();
           localStorage.setItem(KEY_ACTIVE_USER, currentUsername);
           $('modalAccount').classList.add('hidden');
-          syncFromCloud(false);
+          syncWithCloud(false);
         });
-        $('btnForceSync').addEventListener('click', () => syncFromCloud(false));
+        $('btnForceSync').addEventListener('click', () => syncWithCloud(false));
 
         // Export / Copy / Import
         $('btnCopySummary').addEventListener('click', async () => {
@@ -4642,13 +4759,31 @@
           reader.onload = async () => {
             try {
               const data = JSON.parse(String(reader.result));
-              if (data.plans?.A && data.plans?.B) plans = data.plans;
-              if (Array.isArray(data.sessions)) sessions = data.sessions;
-              if (Array.isArray(data.allSets)) allSets = data.allSets;
+              if (data.plans?.A && data.plans?.B) {
+                plans = data.plans;
+                hydratePlanDefaults();
+                markPlanDirty();
+              }
+              if (Array.isArray(data.sessions)) {
+                const map = new Map(sessions.map((s) => [s.id, s]));
+                data.sessions.forEach((s) => {
+                  if (s && s.id && !map.has(s.id)) map.set(s.id, s);
+                });
+                sessions = Array.from(map.values());
+              }
+              if (Array.isArray(data.allSets)) {
+                const setIds = new Set(allSets.map((st) => st.id));
+                data.allSets.forEach((st) => {
+                  if (st && st.id && !setIds.has(st.id)) {
+                    allSets.push(st);
+                    setIds.add(st.id);
+                  }
+                });
+              }
               saveLocalCache();
-              await pushPlanConfigToCloud();
               renderAll();
-              showToast('Sauvegarde importée');
+              await syncWithCloud(false);
+              showToast('Sauvegarde fusionnée et synchronisée');
             } catch (_) {
               showToast('Fichier JSON invalide');
             }
@@ -4694,7 +4829,7 @@
           }
         }
         renderAll();
-        syncFromCloud(true);
+        syncWithCloud(true);
 
         if ('serviceWorker' in navigator) {
           navigator.serviceWorker.register('/mon-carnet-muscu/sw.js').catch((err) => {
