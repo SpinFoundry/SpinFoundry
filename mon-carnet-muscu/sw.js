@@ -1,7 +1,9 @@
-const CACHE_NAME = 'mon-carnet-muscu-v9';
+const CACHE_NAME = 'mon-carnet-muscu-v10';
 const SHELL_ASSETS = [
   '/mon-carnet-muscu/',
   '/mon-carnet-muscu/index.html',
+  '/mon-carnet-muscu/app.css',
+  '/mon-carnet-muscu/app.js',
   '/mon-carnet-muscu/manifest.json',
   '/mon-carnet-muscu/icon.svg',
   '/assets/styles.css'
@@ -31,6 +33,29 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Network-First for HTML & app shell (app.js / app.css) so PWA updates apply on first online open
+  const isAppShell = event.request.mode === 'navigate'
+    || url.pathname.endsWith('/mon-carnet-muscu/')
+    || url.pathname.endsWith('/mon-carnet-muscu/index.html')
+    || url.pathname.endsWith('/mon-carnet-muscu/app.js')
+    || url.pathname.endsWith('/mon-carnet-muscu/app.css');
+
+  if (isAppShell) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request).then((c) => c || caches.match('/mon-carnet-muscu/')))
+    );
+    return;
+  }
+
+  // Stale-While-Revalidate for static icons, manifest, and shared styles
   event.respondWith(
     caches.match(event.request).then((cached) => {
       const networkFetch = fetch(event.request)
