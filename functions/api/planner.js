@@ -9,7 +9,7 @@ function jsonResponse(data, status = 200) {
     headers: {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
       'Cache-Control': 'no-cache'
     }
@@ -62,6 +62,7 @@ export async function onRequestPost(context) {
           meal_id = excluded.meal_id,
           is_locked = excluded.is_locked,
           updated_at = CURRENT_TIMESTAMP
+        WHERE weekly_plans.user_id = excluded.user_id
       `).bind(
         planId,
         userId,

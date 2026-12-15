@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS meals (
   tags TEXT DEFAULT '',
   recipe_url TEXT DEFAULT '',
   photo TEXT DEFAULT '',
+  ingredients TEXT DEFAULT '',
+  steps TEXT DEFAULT '',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );

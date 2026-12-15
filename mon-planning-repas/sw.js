@@ -1,9 +1,14 @@
-const CACHE_NAME = 'mon-planning-repas-v1';
+const CACHE_NAME = 'mon-planning-repas-v2';
 const SHELL_ASSETS = [
   '/mon-planning-repas/',
   '/mon-planning-repas/index.html',
+  '/mon-planning-repas/app.css',
+  '/mon-planning-repas/app.js',
   '/mon-planning-repas/manifest.json',
   '/mon-planning-repas/icon.svg',
+  '/mon-planning-repas/icon-180.png',
+  '/mon-planning-repas/icon-192.png',
+  '/mon-planning-repas/icon-512.png',
   '/assets/styles.css'
 ];
 
@@ -31,10 +36,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-First for HTML & app shell so updates apply on first online open
+  // Network-First for HTML & app shell so PWA updates apply on first online open
   const isAppShell = event.request.mode === 'navigate'
     || url.pathname.endsWith('/mon-planning-repas/')
-    || url.pathname.endsWith('/mon-planning-repas/index.html');
+    || url.pathname.endsWith('/mon-planning-repas/index.html')
+    || url.pathname.endsWith('/mon-planning-repas/app.js')
+    || url.pathname.endsWith('/mon-planning-repas/app.css');
 
   if (isAppShell) {
     event.respondWith(

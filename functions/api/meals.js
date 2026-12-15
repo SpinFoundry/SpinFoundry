@@ -16,6 +16,62 @@ function jsonResponse(data, status = 200) {
   });
 }
 
+function sanitizeUrl(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  return /^https?:\/\//i.test(s) ? s : '';
+}
+
+function sanitizePhoto(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(s) || /^https?:\/\//i.test(s)) {
+    return s;
+  }
+  return '';
+}
+
+function serializeListField(val) {
+  if (Array.isArray(val)) {
+    const clean = val.map((item) => String(item || '').trim()).filter(Boolean);
+    return clean.length > 0 ? JSON.stringify(clean) : '';
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return '';
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        const clean = parsed.map((item) => String(item || '').trim()).filter(Boolean);
+        return clean.length > 0 ? JSON.stringify(clean) : '';
+      }
+    } catch (_) {}
+    const lines = trimmed.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    return lines.length > 0 ? JSON.stringify(lines) : '';
+  }
+  return '';
+}
+
+let mealColumnsEnsured = false;
+
+async function ensureMealColumns(db) {
+  if (mealColumnsEnsured) return;
+  try {
+    const { results } = await db.prepare('PRAGMA table_info(meals)').all();
+    const cols = new Set((results || []).map((r) => r.name));
+    if (cols.size === 0) return;
+    if (!cols.has('ingredients')) {
+      await db.prepare("ALTER TABLE meals ADD COLUMN ingredients TEXT DEFAULT ''").run();
+    }
+    if (!cols.has('steps')) {
+      await db.prepare("ALTER TABLE meals ADD COLUMN steps TEXT DEFAULT ''").run();
+    }
+    mealColumnsEnsured = true;
+  } catch (_) {
+    // Table may not exist yet; let the caller surface the SQL error
+  }
+}
+
 export async function onRequestOptions() {
   return jsonResponse({ ok: true });
 }
@@ -28,8 +84,9 @@ export async function onRequestGet(context) {
 
   const userId = getUserId(context.request);
   try {
+    await ensureMealColumns(db);
     const { results } = await db
-      .prepare("SELECT * FROM meals WHERE user_id = ? ORDER BY created_at DESC")
+      .prepare('SELECT * FROM meals WHERE user_id = ? ORDER BY created_at DESC')
       .bind(userId)
       .all();
     return jsonResponse({ meals: results || [] });
@@ -46,6 +103,7 @@ export async function onRequestPost(context) {
 
   const userId = getUserId(context.request);
   try {
+    await ensureMealColumns(db);
     const body = await context.request.json();
     const meals = Array.isArray(body.meals) ? body.meals : (body.meal ? [body.meal] : []);
 
@@ -53,10 +111,10 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'No meals provided' }, 400);
     }
 
-    const statements = meals.map(m => {
+    const statements = meals.map((m) => {
       return db.prepare(`
-        INSERT INTO meals (id, user_id, name, type, season, calorie_level, prep_time, category, tags, recipe_url, photo, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO meals (id, user_id, name, type, season, calorie_level, prep_time, category, tags, recipe_url, photo, ingredients, steps, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           type = excluded.type,
@@ -67,19 +125,24 @@ export async function onRequestPost(context) {
           tags = excluded.tags,
           recipe_url = excluded.recipe_url,
           photo = excluded.photo,
+          ingredients = excluded.ingredients,
+          steps = excluded.steps,
           updated_at = CURRENT_TIMESTAMP
+        WHERE meals.user_id = excluded.user_id
       `).bind(
-        m.id,
+        String(m.id || ''),
         userId,
-        m.name || 'Sans titre',
-        m.type || 'veggie',
-        m.season || 'all',
-        m.calorieLevel || m.calorie_level || 'medium',
-        m.prepTime || m.prep_time || 'medium',
-        m.category || 'main',
-        m.tags || '',
-        m.recipeUrl || m.recipe_url || '',
-        m.photo || ''
+        String(m.name || 'Sans titre').trim() || 'Sans titre',
+        String(m.type || 'veggie'),
+        String(m.season || 'all'),
+        String(m.calorieLevel || m.calorie_level || 'medium'),
+        String(m.prepTime || m.prep_time || 'medium'),
+        String(m.category || 'main'),
+        String(m.tags || ''),
+        sanitizeUrl(m.recipeUrl || m.recipe_url),
+        sanitizePhoto(m.photo),
+        serializeListField(m.ingredients),
+        serializeListField(m.steps)
       );
     });
 
@@ -107,10 +170,10 @@ export async function onRequestDelete(context) {
 
   try {
     if (all) {
-      await db.prepare("DELETE FROM meals WHERE user_id = ?").bind(userId).run();
+      await db.prepare('DELETE FROM meals WHERE user_id = ?').bind(userId).run();
       return jsonResponse({ success: true, clearedAll: true });
     } else {
-      await db.prepare("DELETE FROM meals WHERE id = ? AND user_id = ?").bind(id, userId).run();
+      await db.prepare('DELETE FROM meals WHERE id = ? AND user_id = ?').bind(id, userId).run();
       return jsonResponse({ success: true, deletedId: id });
     }
   } catch (err) {
