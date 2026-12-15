@@ -500,7 +500,7 @@
         </div>
       </div>
 
-      <!-- AI Worker Configuration Card -->
+      <!-- AI Provider & DeepSeek Configuration Card -->
       <div class="mpr-card p-5 space-y-3">
         <div class="flex items-center justify-between flex-wrap gap-2">
           <div class="flex items-center gap-2.5">
@@ -508,28 +508,65 @@
               ✨
             </div>
             <div>
-              <h2 class="text-sm font-bold text-slate-900">Worker IA (Llama 3.1 8B Instruct)</h2>
-              <p class="text-xs text-slate-500">Service Cloudflare Workers AI pour les suggestions intelligentes.</p>
+              <h2 class="text-sm font-bold text-slate-900">Intelligence Artificielle (Idées de recettes)</h2>
+              <p class="text-xs text-slate-500">Utilisez votre propre clé API DeepSeek (obfusquée localement) ou le Worker Cloudflare.</p>
             </div>
           </div>
           <span id="badgeAiStatus" class="text-xs font-mono font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">
-            Défaut
+            Worker IA
           </span>
         </div>
 
-        <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-          <label for="inputAiWorkerUrl" class="block text-xs font-mono font-semibold uppercase text-slate-700">URL du Worker IA</label>
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <input type="url" id="inputAiWorkerUrl" placeholder="https://steep-poetry-3150.spinfoundry.workers.dev" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 focus:border-purple-600 focus:outline-none text-xs font-mono bg-white">
-            <div class="flex items-center gap-2">
-              <button type="button" id="btnSaveAiWorkerUrl" class="btn-tap px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold tracking-wider uppercase shadow-sm">
-                Enregistrer
-              </button>
-              <button type="button" id="btnTestAiWorker" class="btn-tap px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-mono font-medium">
-                Tester
-              </button>
+        <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+          <div>
+            <label for="selectAiProvider" class="block text-xs font-mono font-semibold uppercase text-slate-700 mb-1">Fournisseur actif</label>
+            <select id="selectAiProvider" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-800 focus:border-purple-600 focus:outline-none">
+              <option value="deepseek">🔑 DeepSeek API (deepseek-chat — clé personnelle)</option>
+              <option value="worker">☁️ Worker Cloudflare AI (Llama 3.1 8B)</option>
+            </select>
+          </div>
+
+          <!-- DeepSeek API Key Section -->
+          <div id="aiDeepSeekSection" class="space-y-2 pt-2 border-t border-slate-200">
+            <div class="flex items-center justify-between flex-wrap gap-1">
+              <label for="inputDeepSeekKey" class="block text-xs font-mono font-semibold uppercase text-slate-700">Clé API DeepSeek</label>
+              <span id="lblDeepSeekKeyMask" class="text-[11px] font-mono text-slate-500">Aucune clé enregistrée</span>
+            </div>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input type="password" id="inputDeepSeekKey" autocomplete="off" spellcheck="false" placeholder="sk-..." class="flex-1 px-3 py-2 rounded-xl border border-slate-200 focus:border-purple-600 focus:outline-none text-xs font-mono bg-white">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <button type="button" id="btnSaveDeepSeekKey" class="btn-tap px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold tracking-wider uppercase shadow-sm">
+                  Enregistrer
+                </button>
+                <button type="button" id="btnTestDeepSeekKey" class="btn-tap px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-mono font-medium">
+                  Tester
+                </button>
+                <button type="button" id="btnClearDeepSeekKey" class="hidden btn-tap px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-mono font-medium" title="Supprimer la clé enregistrée">
+                  Supprimer
+                </button>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-relaxed">
+              🔒 <strong>Protection locale :</strong> Votre clé est obfusquée dans le stockage local du navigateur (jamais enregistrée dans D1 ni incluse dans les exports ZIP/CSV) et masquée après sauvegarde.
+            </p>
+          </div>
+
+          <!-- Cloudflare Worker URL Section -->
+          <div id="aiWorkerSection" class="space-y-2 pt-2 border-t border-slate-200">
+            <label for="inputAiWorkerUrl" class="block text-xs font-mono font-semibold uppercase text-slate-700">URL du Worker IA</label>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input type="url" id="inputAiWorkerUrl" placeholder="https://steep-poetry-3150.spinfoundry.workers.dev" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 focus:border-purple-600 focus:outline-none text-xs font-mono bg-white">
+              <div class="flex items-center gap-2">
+                <button type="button" id="btnSaveAiWorkerUrl" class="btn-tap px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold tracking-wider uppercase shadow-sm">
+                  Enregistrer
+                </button>
+                <button type="button" id="btnTestAiWorker" class="btn-tap px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-mono font-medium">
+                  Tester
+                </button>
+              </div>
             </div>
           </div>
+
           <div id="aiWorkerTestResult" class="hidden text-[11px] font-mono p-2 rounded-lg"></div>
         </div>
       </div>
@@ -606,7 +643,7 @@
         <div>
           <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
             <span>✨ Suggestions Culinaires IA</span>
-            <span class="text-xs font-mono font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">Llama 3.1</span>
+            <span id="badgeAiModelName" class="text-xs font-mono font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">Llama 3.1</span>
           </h1>
           <p class="text-xs text-slate-500 mt-0.5">
             Des idées de repas équilibrées et créatives, inspirées par vos recettes existantes.

@@ -209,6 +209,8 @@
 
   const KEY_ACTIVE_USER = 'spinfoundry_mpr_active_user_v2';
   const KEY_AI_WORKER_URL = 'spinfoundry_mpr_ai_worker_url';
+  const KEY_AI_PROVIDER = 'spinfoundry_mpr_ai_provider';
+  const KEY_DEEPSEEK_OBF = 'spinfoundry_mpr_ds_k';
   const DEFAULT_AI_WORKER_URL = 'https://steep-poetry-3150.spinfoundry.workers.dev';
   const DEFAULT_SETTINGS = {
     dietProportions: { veggie: 40, meat: 30, fish: 20, seafood: 10 },
@@ -2645,8 +2647,71 @@
   }
 
   /* ═════════════════════════════════════════════
-     17. AI MEAL SUGGESTION CONTROLLER (LLAMA 3.1)
+     17. AI MEAL SUGGESTION CONTROLLER (DEEPSEEK & WORKER)
      ═════════════════════════════════════════════ */
+  function getObfuscationSalt() {
+    return `${window.location.origin}::SpinFoundry_MPR_Secret_v1`;
+  }
+
+  function obfuscateSecret(plain) {
+    const raw = String(plain || '').trim();
+    if (!raw) return '';
+    const bytes = new TextEncoder().encode(raw);
+    const salt = new TextEncoder().encode(getObfuscationSalt());
+    const out = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) {
+      out[i] = bytes[i] ^ salt[i % salt.length] ^ ((i * 31) & 0xff);
+    }
+    let bin = '';
+    for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
+    return 'obf1:' + btoa(bin);
+  }
+
+  function deobfuscateSecret(stored) {
+    const s = String(stored || '').trim();
+    if (!s || !s.startsWith('obf1:')) return '';
+    try {
+      const bin = atob(s.slice(5));
+      const salt = new TextEncoder().encode(getObfuscationSalt());
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        out[i] = bin.charCodeAt(i) ^ salt[i % salt.length] ^ ((i * 31) & 0xff);
+      }
+      return new TextDecoder().decode(out);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function getDeepSeekKey() {
+    return deobfuscateSecret(localStorage.getItem(KEY_DEEPSEEK_OBF) || '');
+  }
+
+  function setDeepSeekKey(key) {
+    const clean = String(key || '').trim();
+    if (clean) {
+      localStorage.setItem(KEY_DEEPSEEK_OBF, obfuscateSecret(clean));
+    } else {
+      localStorage.removeItem(KEY_DEEPSEEK_OBF);
+    }
+  }
+
+  function maskApiKey(key) {
+    if (!key) return '';
+    if (key.length <= 8) return '••••••••';
+    return `${key.slice(0, 4)}••••••${key.slice(-4)}`;
+  }
+
+  function getAiProvider() {
+    const stored = localStorage.getItem(KEY_AI_PROVIDER);
+    if (stored === 'deepseek' || stored === 'worker') return stored;
+    return getDeepSeekKey() ? 'deepseek' : 'worker';
+  }
+
+  function setAiProvider(provider) {
+    localStorage.setItem(KEY_AI_PROVIDER, provider === 'deepseek' ? 'deepseek' : 'worker');
+  }
+
   function getAiWorkerUrl() {
     const stored = localStorage.getItem(KEY_AI_WORKER_URL);
     return (stored && stored.trim()) ? stored.trim() : DEFAULT_AI_WORKER_URL;
@@ -2664,6 +2729,29 @@
       lblCount.textContent = `${count} recette${count > 1 ? 's' : ''}`;
     }
 
+    const provider = getAiProvider();
+    const dsKey = getDeepSeekKey();
+
+    const selectProvider = document.getElementById('selectAiProvider');
+    if (selectProvider) selectProvider.value = provider;
+
+    const dsSection = document.getElementById('aiDeepSeekSection');
+    const wkSection = document.getElementById('aiWorkerSection');
+    if (dsSection) dsSection.classList.toggle('hidden', provider !== 'deepseek');
+    if (wkSection) wkSection.classList.toggle('hidden', provider !== 'worker');
+
+    const lblMask = document.getElementById('lblDeepSeekKeyMask');
+    const btnClearDs = document.getElementById('btnClearDeepSeekKey');
+    const inputDs = document.getElementById('inputDeepSeekKey');
+    if (lblMask) {
+      lblMask.textContent = dsKey ? `Clé active : ${maskApiKey(dsKey)}` : 'Aucune clé enregistrée';
+      lblMask.className = dsKey ? 'text-[11px] font-mono text-emerald-700 font-semibold' : 'text-[11px] font-mono text-slate-500';
+    }
+    if (btnClearDs) btnClearDs.classList.toggle('hidden', !dsKey);
+    if (inputDs) {
+      inputDs.placeholder = dsKey ? `${maskApiKey(dsKey)} (laisser vide pour conserver)` : 'sk-...';
+    }
+
     const inputUrl = document.getElementById('inputAiWorkerUrl');
     if (inputUrl && !inputUrl.value) {
       inputUrl.value = getAiWorkerUrl();
@@ -2671,11 +2759,23 @@
 
     const badgeStatus = document.getElementById('badgeAiStatus');
     if (badgeStatus) {
-      const isCustom = Boolean(localStorage.getItem(KEY_AI_WORKER_URL));
-      badgeStatus.textContent = isCustom ? 'Personnalisé' : 'Défaut';
-      badgeStatus.className = isCustom
-        ? 'text-xs font-mono font-medium px-2.5 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200'
-        : 'text-xs font-mono font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-600';
+      if (provider === 'deepseek') {
+        badgeStatus.textContent = dsKey ? 'DeepSeek Actif' : 'DeepSeek (clé requise)';
+        badgeStatus.className = dsKey
+          ? 'text-xs font-mono font-medium px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200'
+          : 'text-xs font-mono font-medium px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200';
+      } else {
+        const isCustom = Boolean(localStorage.getItem(KEY_AI_WORKER_URL));
+        badgeStatus.textContent = isCustom ? 'Worker Personnalisé' : 'Worker Défaut';
+        badgeStatus.className = isCustom
+          ? 'text-xs font-mono font-medium px-2.5 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-200'
+          : 'text-xs font-mono font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-600';
+      }
+    }
+
+    const badgeModel = document.getElementById('badgeAiModelName');
+    if (badgeModel) {
+      badgeModel.textContent = provider === 'deepseek' ? 'DeepSeek' : 'Llama 3.1';
     }
   }
 
@@ -2732,6 +2832,87 @@ Le JSON doit respecter scrupuleusement la structure suivante :
   "ingredients": ["200g de courgettes en rondelles", "1 gousse d'ail émincée"],
   "steps": ["Faire revenir l'ail dans l'huile d'olive.", "Ajouter les courgettes et cuire 10 minutes."]
 }`;
+  }
+
+  async function callDeepSeekApi(promptText, { apiKeyOverride = '', jsonMode = true, timeoutMs = 35000 } = {}) {
+    const apiKey = (apiKeyOverride || getDeepSeekKey()).trim();
+    if (!apiKey) {
+      throw new Error('Clé API DeepSeek manquante. Renseignez-la dans Paramètres > Intelligence Artificielle.');
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      // Primary path: Cloudflare Pages Function proxy /api/ai (avoids CORS, never logs key)
+      let response = await fetch('/api/ai', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-DeepSeek-Key': apiKey
+        },
+        body: JSON.stringify({ prompt: promptText, model: 'deepseek-chat', jsonMode }),
+        signal: controller.signal
+      });
+
+      // Fallback to direct DeepSeek endpoint if /api/ai is unavailable (e.g. static local server)
+      if (response.status === 404) {
+        const directPayload = {
+          model: 'deepseek-chat',
+          messages: [
+            {
+              role: 'system',
+              content: jsonMode
+                ? 'Tu es un chef cuisinier gastronomique et nutritionniste bienveillant. Réponds exclusivement en JSON valide.'
+                : 'Tu es un assistant concis.'
+            },
+            { role: 'user', content: promptText }
+          ],
+          temperature: 0.7,
+          max_tokens: 1200
+        };
+        if (jsonMode) directPayload.response_format = { type: 'json_object' };
+
+        response = await fetch('https://api.deepseek.com/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`
+          },
+          body: JSON.stringify(directPayload),
+          signal: controller.signal
+        });
+      }
+
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        const errText = await response.text();
+        let msg = `HTTP ${response.status}`;
+        try {
+          const parsed = JSON.parse(errText);
+          msg = parsed?.error?.message || parsed?.error || parsed?.message || msg;
+        } catch (_) {}
+        throw new Error(`DeepSeek API : ${msg}`);
+      }
+
+      const data = await response.json();
+      if (data?.choices?.[0]?.message?.content) {
+        return { response: data.choices[0].message.content };
+      }
+      return data;
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err.name === 'AbortError') {
+        throw new Error("Délai d'attente dépassé (35s). L'API DeepSeek n'a pas répondu à temps.");
+      }
+      throw err;
+    }
+  }
+
+  async function fetchAiSuggestionFromDeepSeek(promptText) {
+    const rawData = await callDeepSeekApi(promptText, { jsonMode: true, timeoutMs: 35000 });
+    return parseAiResponsePayload(rawData);
   }
 
   async function fetchAiSuggestionFromWorker(promptText) {
@@ -2825,16 +3006,23 @@ Le JSON doit respecter scrupuleusement la structure suivante :
     const placeholder = document.getElementById('aiPlaceholderState');
     const inputPrompt = document.getElementById('inputAiPrompt');
 
+    const provider = getAiProvider();
     if (errorBanner) errorBanner.classList.add('hidden');
     if (btn) btn.disabled = true;
     if (spinner) spinner.classList.remove('hidden');
     if (icon) icon.classList.add('hidden');
-    if (txt) txt.textContent = 'Création de la recette avec Llama 3.1...';
+    if (txt) {
+      txt.textContent = provider === 'deepseek'
+        ? 'Création de la recette avec DeepSeek...'
+        : 'Création de la recette avec Llama 3.1...';
+    }
 
     try {
       const userPrompt = inputPrompt ? inputPrompt.value.trim() : '';
       const promptText = buildAiPrompt(activeAiCourse, activeAiDiet, userPrompt);
-      const recipe = await fetchAiSuggestionFromWorker(promptText);
+      const recipe = provider === 'deepseek'
+        ? await fetchAiSuggestionFromDeepSeek(promptText)
+        : await fetchAiSuggestionFromWorker(promptText);
 
       currentAiSuggestion = recipe;
       renderAiSuggestionResult(recipe);
@@ -3541,7 +3729,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
     document.getElementById('btnGoToAiSettings').addEventListener('click', () => {
       window.location.hash = 'settings';
       setTimeout(() => {
-        const input = document.getElementById('inputAiWorkerUrl');
+        const targetId = getAiProvider() === 'deepseek' ? 'inputDeepSeekKey' : 'inputAiWorkerUrl';
+        const input = document.getElementById(targetId);
         if (input) {
           input.scrollIntoView({ behavior: 'smooth', block: 'center' });
           input.focus();
@@ -3564,6 +3753,73 @@ CREATE TABLE IF NOT EXISTS user_settings (
         btn.classList.add('active');
         document.getElementById('inputAiPlanSlot').value = btn.dataset.slot;
       });
+    });
+
+    // Settings AI Provider & DeepSeek API Key
+    const selectAiProvider = document.getElementById('selectAiProvider');
+    if (selectAiProvider) {
+      selectAiProvider.addEventListener('change', () => {
+        setAiProvider(selectAiProvider.value);
+        updateAiUI();
+        const resDiv = document.getElementById('aiWorkerTestResult');
+        if (resDiv) resDiv.classList.add('hidden');
+      });
+    }
+
+    const inputDeepSeekKey = document.getElementById('inputDeepSeekKey');
+    document.getElementById('btnSaveDeepSeekKey').addEventListener('click', () => {
+      const val = inputDeepSeekKey ? inputDeepSeekKey.value.trim() : '';
+      if (!val) {
+        showToast('Saisissez une clé API DeepSeek (sk-...) à enregistrer.', 'warn');
+        if (inputDeepSeekKey) inputDeepSeekKey.focus();
+        return;
+      }
+      setDeepSeekKey(val);
+      setAiProvider('deepseek');
+      // Clear DOM input immediately so the key is never exposed in DOM state
+      inputDeepSeekKey.value = '';
+      updateAiUI();
+      showToast('Clé DeepSeek enregistrée et obfusquée localement !', 'success');
+    });
+
+    document.getElementById('btnClearDeepSeekKey').addEventListener('click', async () => {
+      const ok = await openConfirmDialog({
+        title: 'Supprimer la clé DeepSeek',
+        message: 'Effacer votre clé API DeepSeek du stockage local de cet appareil ?',
+        okLabel: 'Supprimer',
+        danger: true
+      });
+      if (!ok) return;
+      setDeepSeekKey('');
+      if (inputDeepSeekKey) inputDeepSeekKey.value = '';
+      updateAiUI();
+      showToast('Clé DeepSeek supprimée.', 'info');
+    });
+
+    document.getElementById('btnTestDeepSeekKey').addEventListener('click', async () => {
+      const resDiv = document.getElementById('aiWorkerTestResult');
+      const typedKey = inputDeepSeekKey ? inputDeepSeekKey.value.trim() : '';
+      const keyToTest = typedKey || getDeepSeekKey();
+      if (!keyToTest) {
+        showToast('Saisissez ou enregistrez d\'abord une clé API DeepSeek.', 'warn');
+        return;
+      }
+      resDiv.classList.remove('hidden');
+      resDiv.className = 'text-[11px] font-mono p-2.5 rounded-xl border bg-slate-50 border-slate-200 text-slate-600';
+      resDiv.textContent = 'Test de connexion à DeepSeek API en cours...';
+
+      try {
+        await callDeepSeekApi('Réponds uniquement par OK.', {
+          apiKeyOverride: keyToTest,
+          jsonMode: false,
+          timeoutMs: 15000
+        });
+        resDiv.className = 'text-[11px] font-mono p-2.5 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-800';
+        resDiv.textContent = '✅ Clé DeepSeek valide et connectée avec succès.';
+      } catch (err) {
+        resDiv.className = 'text-[11px] font-mono p-2.5 rounded-xl border bg-rose-50 border-rose-200 text-rose-800';
+        resDiv.textContent = `❌ Échec du test DeepSeek : ${err.message}`;
+      }
     });
 
     // Settings AI Worker URL
