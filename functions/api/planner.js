@@ -1,7 +1,5 @@
 // Cloudflare Pages Function: /api/planner
-function getUserId(request) {
-  return request.headers.get('X-User-Id') || 'anonymous_default';
-}
+import { getRequestUserId, verifyHouseholdPin } from '../_shared/pin-auth.js';
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -10,7 +8,7 @@ function jsonResponse(data, status = 200) {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
+      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id, X-Household-Pin',
       'Cache-Control': 'no-cache'
     }
   });
@@ -26,10 +24,15 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
   }
 
-  const userId = getUserId(context.request);
+  const userId = getRequestUserId(context.request);
   try {
+    const auth = await verifyHouseholdPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+    }
+
     const { results } = await db
-      .prepare("SELECT * FROM weekly_plans WHERE user_id = ? ORDER BY day_index ASC, slot ASC")
+      .prepare('SELECT * FROM weekly_plans WHERE user_id = ? ORDER BY day_index ASC, slot ASC')
       .bind(userId)
       .all();
     return jsonResponse({ plans: results || [] });
@@ -44,8 +47,13 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
   }
 
-  const userId = getUserId(context.request);
+  const userId = getRequestUserId(context.request);
   try {
+    const auth = await verifyHouseholdPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+    }
+
     const body = await context.request.json();
     const plans = Array.isArray(body.plans) ? body.plans : [];
 
@@ -53,7 +61,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'No plans provided' }, 400);
     }
 
-    const statements = plans.map(p => {
+    const statements = plans.map((p) => {
       const planId = `${userId}_${p.dayIndex ?? p.day_index}_${p.slot}`;
       return db.prepare(`
         INSERT INTO weekly_plans (id, user_id, day_index, slot, meal_id, is_locked, updated_at)
@@ -86,9 +94,14 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
   }
 
-  const userId = getUserId(context.request);
+  const userId = getRequestUserId(context.request);
   try {
-    await db.prepare("DELETE FROM weekly_plans WHERE user_id = ?").bind(userId).run();
+    const auth = await verifyHouseholdPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+    }
+
+    await db.prepare('DELETE FROM weekly_plans WHERE user_id = ?').bind(userId).run();
     return jsonResponse({ success: true, clearedAll: true });
   } catch (err) {
     return jsonResponse({ error: err.message }, 500);

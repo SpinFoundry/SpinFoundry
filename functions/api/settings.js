@@ -1,7 +1,5 @@
 // Cloudflare Pages Function: /api/settings
-function getUserId(request) {
-  return request.headers.get('X-User-Id') || 'anonymous_default';
-}
+import { getRequestUserId, verifyHouseholdPin } from '../_shared/pin-auth.js';
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -10,7 +8,7 @@ function jsonResponse(data, status = 200) {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
+      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id, X-Household-Pin',
       'Cache-Control': 'no-cache'
     }
   });
@@ -26,8 +24,13 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment (context.env.DB is missing)' }, 503);
   }
 
-  const userId = getUserId(context.request);
+  const userId = getRequestUserId(context.request);
   try {
+    const auth = await verifyHouseholdPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+    }
+
     const row = await db
       .prepare('SELECT * FROM user_settings WHERE user_id = ?')
       .bind(userId)
@@ -42,11 +45,11 @@ export async function onRequestGet(context) {
 
     try {
       if (row.diet_proportions) dietProportions = JSON.parse(row.diet_proportions);
-    } catch (e) {}
+    } catch (_) {}
 
     try {
       if (row.excluded_tags) excludedTags = JSON.parse(row.excluded_tags);
-    } catch (e) {}
+    } catch (_) {}
 
     return jsonResponse({
       settings: {
@@ -65,8 +68,13 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment (context.env.DB is missing)' }, 503);
   }
 
-  const userId = getUserId(context.request);
+  const userId = getRequestUserId(context.request);
   try {
+    const auth = await verifyHouseholdPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+    }
+
     const body = await context.request.json();
     const dietStr = JSON.stringify(body.dietProportions || { veggie: 40, meat: 30, fish: 20, seafood: 10 });
     const tagsStr = JSON.stringify(Array.isArray(body.excludedTags) ? body.excludedTags : []);

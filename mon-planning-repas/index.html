@@ -429,13 +429,21 @@
         </div>
 
         <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-          <div class="flex flex-col sm:flex-row sm:items-end gap-2">
-            <div class="flex-1">
-              <label for="inputUsernameSettings" class="block text-[11px] font-mono font-semibold uppercase text-slate-600 mb-1">Votre identifiant / pseudo :</label>
-              <input type="text" id="inputUsernameSettings" placeholder="Ex: famille_dupont_94x" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono focus:border-slate-900 focus:outline-none bg-white">
+          <div class="mpr-grid-2">
+            <div>
+              <label for="inputUsernameSettings" class="block text-[11px] font-mono font-semibold uppercase text-slate-600 mb-1">Identifiant du foyer :</label>
+              <input type="text" id="inputUsernameSettings" placeholder="famille" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono focus:border-slate-900 focus:outline-none bg-white">
             </div>
+            <div>
+              <label for="inputPinSettings" class="block text-[11px] font-mono font-semibold uppercase text-slate-600 mb-1">Code PIN du foyer :</label>
+              <input type="password" id="inputPinSettings" inputmode="numeric" autocomplete="off" placeholder="Code PIN (4 chiffres)" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono focus:border-slate-900 focus:outline-none bg-white">
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span id="lblLastSyncTime" class="text-[11px] font-mono text-slate-500">Synchro auto active (toutes les 30s + au retour sur l'app)</span>
             <div class="flex items-center gap-2 flex-wrap">
-              <button type="button" id="btnGenPrivateUserSettings" class="btn-tap px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-mono text-xs" title="Générer un identifiant unique difficile à deviner">
+              <button type="button" id="btnGenPrivateUserSettings" class="btn-tap px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-mono text-xs" title="Générer un identifiant unique">
                 🎲 Pseudo privé
               </button>
               <button type="button" id="btnLoginUsernameSettings" class="btn-tap px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-mono text-xs font-semibold">
@@ -446,8 +454,9 @@
               </button>
             </div>
           </div>
+
           <p class="text-[11px] text-slate-500 leading-relaxed">
-            💡 <strong>Confidentialité :</strong> L'accès se fait uniquement par pseudo (sans mot de passe). Choisissez un pseudo unique ou utilisez <strong>🎲 Pseudo privé</strong> pour éviter qu'un autre utilisateur ne devine votre espace. En mode hors-ligne, un miroir local garde vos données accessibles.
+            🔒 <strong>Base partagée sécurisée :</strong> Partagez le même identifiant (par défaut <code>famille</code>) et le code PIN sur vos mobiles. Le PIN est hashé en SHA-256 avant envoi et mémorisé localement. Les ajouts d'un téléphone apparaissent automatiquement sur l'autre.
           </p>
         </div>
       </div>
@@ -606,6 +615,32 @@
             </button>
             <input type="file" id="fileInputZip" accept=".zip,application/zip" class="hidden">
           </div>
+        </div>
+      </div>
+
+      <!-- Corbeille & Snapshots Anti-Suppression -->
+      <div class="mpr-card p-5 space-y-4">
+        <div class="flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+              <span>🗑️ Corbeille (Protection anti-suppression)</span>
+              <span id="badgeTrashCount" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[11px]">0</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">Les recettes supprimées sont conservées en corbeille et restaurables en 1 clic.</p>
+          </div>
+          <button type="button" id="btnOpenTrashModal" class="btn-tap px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-mono font-semibold text-slate-700">
+            ♻️ Ouvrir la corbeille
+          </button>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">⏪ Snapshot local automatique</h2>
+            <p id="lblAutoSnapshotMeta" class="text-xs text-slate-500 mt-0.5">Aucun snapshot automatique enregistré pour l'instant.</p>
+          </div>
+          <button type="button" id="btnRestoreAutoSnapshot" class="hidden btn-tap px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-mono text-slate-700">
+            Restaurer le snapshot
+          </button>
         </div>
       </div>
 
@@ -1112,18 +1147,28 @@
       </div>
 
       <p class="text-xs text-slate-600 leading-relaxed">
-        Entrez un <strong>identifiant / pseudo</strong> pour synchroniser vos recettes et plannings sur Cloudflare D1. Laissez vide pour revenir en mode invité local.
+        Connectez votre appareil à votre <strong>base partagée du foyer</strong> (par défaut <code>famille</code>) avec votre <strong>code PIN</strong>.
       </p>
 
-      <div class="space-y-1.5">
-        <label for="inputUsernameModal" class="block text-xs font-mono font-semibold uppercase text-slate-700">Nom d'utilisateur (pseudo)</label>
-        <div class="flex items-center gap-2">
-          <input type="text" id="inputUsernameModal" placeholder="Ex: famille_dupont_94x" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 focus:border-slate-900 focus:outline-none text-sm font-mono bg-white">
-          <button type="button" id="btnGenPrivateUserModal" class="btn-tap px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-mono text-slate-700 shrink-0" title="Générer un identifiant unique">
-            🎲 Privé
-          </button>
+      <div id="pinModalAlert" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-mono">
+        🔒 Code PIN requis ou incorrect pour accéder à ce foyer.
+      </div>
+
+      <div class="space-y-2.5">
+        <div class="space-y-1">
+          <label for="inputUsernameModal" class="block text-xs font-mono font-semibold uppercase text-slate-700">Identifiant du foyer</label>
+          <div class="flex items-center gap-2">
+            <input type="text" id="inputUsernameModal" placeholder="famille" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 focus:border-slate-900 focus:outline-none text-sm font-mono bg-white">
+            <button type="button" id="btnGenPrivateUserModal" class="btn-tap px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-mono text-slate-700 shrink-0" title="Générer un identifiant unique">
+              🎲 Privé
+            </button>
+          </div>
         </div>
-        <span class="text-[11px] text-slate-400 block">Sans mot de passe : préférez un pseudo unique non devinable.</span>
+        <div class="space-y-1">
+          <label for="inputPinModal" class="block text-xs font-mono font-semibold uppercase text-slate-700">Code PIN du foyer</label>
+          <input type="password" id="inputPinModal" inputmode="numeric" autocomplete="off" placeholder="Entrez le code PIN (ex: 4 chiffres)" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-slate-900 focus:outline-none text-sm font-mono bg-white">
+          <span class="text-[11px] text-slate-400 block">Mémorisé localement (hashé SHA-256) sur votre téléphone.</span>
+        </div>
       </div>
 
       <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
@@ -1159,12 +1204,42 @@
         <button type="button" id="btnConfirmClose" class="text-slate-400 hover:text-slate-700 text-xl leading-none" aria-label="Fermer">&times;</button>
       </div>
       <p id="confirmModalMessage" class="text-xs text-slate-600 leading-relaxed"></p>
+      <div id="confirmInputWrap" class="hidden space-y-1">
+        <label id="confirmInputHint" for="confirmModalInput" class="block text-[11px] font-mono font-semibold text-rose-700"></label>
+        <input type="text" id="confirmModalInput" autocomplete="off" class="w-full px-3 py-2 rounded-xl border border-slate-200 focus:border-rose-600 focus:outline-none text-xs font-mono">
+      </div>
       <div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
         <button type="button" id="btnConfirmCancel" class="btn-tap px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-mono text-slate-600 hover:bg-slate-50">
           Annuler
         </button>
         <button type="button" id="btnConfirmOk" class="btn-tap px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold uppercase shadow-sm">
           Confirmer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═════════════════════════════════════════════
+       MODAL: TRASH (CORBEILLE RESTAURABLE)
+       ═════════════════════════════════════════════ -->
+  <div id="modalTrash" class="hidden modal-overlay" role="dialog" aria-modal="true" aria-labelledby="trashModalTitle">
+    <div class="modal-box space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="trashModalTitle" class="text-base font-extrabold text-slate-900 font-mono">🗑️ Corbeille</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Restaurez n'importe quelle recette supprimée par erreur.</p>
+        </div>
+        <button type="button" id="btnCloseTrashModal" class="text-slate-400 hover:text-slate-700 p-1 text-xl leading-none" aria-label="Fermer">&times;</button>
+      </div>
+
+      <div id="trashListBody" class="space-y-2 max-h-96 overflow-y-auto pr-1"></div>
+
+      <div class="pt-3 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
+        <button type="button" id="btnTrashEmptyPermanent" class="btn-tap px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-mono">
+          Vider définitivement
+        </button>
+        <button type="button" id="btnTrashRestoreAll" class="btn-tap px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold uppercase">
+          ♻️ Tout restaurer
         </button>
       </div>
     </div>

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS meals (
   photo TEXT DEFAULT '',
   ingredients TEXT DEFAULT '',
   steps TEXT DEFAULT '',
+  deleted_at DATETIME DEFAULT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -40,6 +41,12 @@ CREATE TABLE IF NOT EXISTS user_settings (
   calorie_prefs TEXT,
   prep_prefs TEXT,
   excluded_tags TEXT,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS household_pins (
+  user_id TEXT PRIMARY KEY,
+  pin_hash TEXT NOT NULL,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

@@ -207,7 +207,10 @@
 
   const DAYS_FR = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 
+  const DEFAULT_HOUSEHOLD_USERNAME = 'famille';
   const KEY_ACTIVE_USER = 'spinfoundry_mpr_active_user_v2';
+  const KEY_PIN_PREFIX = 'spinfoundry_mpr_pin_';
+  const KEY_SNAPSHOT_PREFIX = 'spinfoundry_mpr_snapshot_';
   const KEY_AI_WORKER_URL = 'spinfoundry_mpr_ai_worker_url';
   const KEY_AI_PROVIDER = 'spinfoundry_mpr_ai_provider';
   const KEY_DEEPSEEK_OBF = 'spinfoundry_mpr_ds_k';
@@ -223,12 +226,21 @@
   /* ═════════════════════════════════════════════
      2. STATE & HELPERS
      ═════════════════════════════════════════════ */
-  let currentUsername = localStorage.getItem(KEY_ACTIVE_USER) || '';
+  const rawStoredUser = localStorage.getItem(KEY_ACTIVE_USER);
+  let currentUsername = rawStoredUser === null
+    ? DEFAULT_HOUSEHOLD_USERNAME
+    : (rawStoredUser === '__guest__' ? '' : rawStoredUser);
   let meals = [];
+  let localTrash = [];
+  let remoteTrashCount = 0;
   let weeklyPlans = [];
   let settings = cloneDefaultSettings();
   let shopChecked = {};
   let pendingSync = false;
+  let pendingOps = { upserts: {}, softDeletes: [], restores: [], plannerDirty: false, settingsDirty: false };
+  let lastRemoteFingerprint = '';
+  let lastSyncAt = null;
+  let syncIntervalId = null;
 
   // Catalog filters
   let activeFilter = 'all';
@@ -348,8 +360,59 @@
       recipeUrl: sanitizeUrl(m.recipeUrl || m.recipe_url),
       photo: sanitizePhoto(m.photo),
       ingredients: parseListField(m.ingredients),
-      steps: parseListField(m.steps)
+      steps: parseListField(m.steps),
+      updatedAt: String(m.updatedAt || m.updated_at || new Date().toISOString())
     };
+  }
+
+  async function hashHouseholdPin(pin) {
+    const raw = 'mpr_pin_v1:' + String(pin || '').trim();
+    const data = new TextEncoder().encode(raw);
+    if (window.crypto && window.crypto.subtle) {
+      const digest = await window.crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    // Fallback if crypto.subtle is unavailable (non-HTTPS dev)
+    throw new Error('WebCrypto SHA-256 requis (ouvrez le site en HTTPS).');
+  }
+
+  function getStoredPinHash(uid = getEffectiveUserId()) {
+    if (!uid) return '';
+    return deobfuscateSecret(localStorage.getItem(KEY_PIN_PREFIX + uid) || '');
+  }
+
+  function setStoredPinHash(pinHash, uid = getEffectiveUserId()) {
+    if (!uid) return;
+    if (pinHash) {
+      localStorage.setItem(KEY_PIN_PREFIX + uid, obfuscateSecret(pinHash));
+    } else {
+      localStorage.removeItem(KEY_PIN_PREFIX + uid);
+    }
+  }
+
+  function getAuthHeaders(extra = {}) {
+    const uid = getEffectiveUserId();
+    const pinHash = getStoredPinHash(uid);
+    const headers = { ...extra };
+    if (uid) headers['X-User-Id'] = uid;
+    if (pinHash) headers['X-Household-Pin'] = pinHash;
+    return headers;
+  }
+
+  function promptHouseholdPin(errorMsg = '') {
+    const modal = document.getElementById('modalUserAccount');
+    const alertBox = document.getElementById('pinModalAlert');
+    const inputPin = document.getElementById('inputPinModal');
+    updateUserUI();
+    if (alertBox) {
+      alertBox.textContent = '🔒 ' + (errorMsg || `Code PIN requis pour accéder au foyer @${currentUsername || DEFAULT_HOUSEHOLD_USERNAME}.`);
+      alertBox.classList.remove('hidden');
+    }
+    if (modal) modal.classList.remove('hidden');
+    if (inputPin) {
+      inputPin.value = '';
+      inputPin.focus();
+    }
   }
 
   function normalizePlan(p) {
@@ -395,14 +458,19 @@
   }
 
   let confirmResolver = null;
+  let confirmRequiredWord = '';
 
-  function openConfirmDialog({ title = 'Confirmation', message = '', okLabel = 'Confirmer', danger = false }) {
+  function openConfirmDialog({ title = 'Confirmation', message = '', okLabel = 'Confirmer', danger = false, requireWord = '' }) {
     return new Promise((resolve) => {
       confirmResolver = resolve;
+      confirmRequiredWord = String(requireWord || '').trim().toUpperCase();
       const modal = document.getElementById('modalConfirm');
       const titleEl = document.getElementById('confirmModalTitle');
       const msgEl = document.getElementById('confirmModalMessage');
       const okBtn = document.getElementById('btnConfirmOk');
+      const inputWrap = document.getElementById('confirmInputWrap');
+      const inputHint = document.getElementById('confirmInputHint');
+      const inputEl = document.getElementById('confirmModalInput');
 
       if (titleEl) titleEl.textContent = title;
       if (msgEl) msgEl.textContent = message;
@@ -411,12 +479,33 @@
         okBtn.className = danger
           ? 'btn-tap px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-mono font-bold uppercase shadow-sm'
           : 'btn-tap px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold uppercase shadow-sm';
+        okBtn.disabled = Boolean(confirmRequiredWord);
+      }
+      if (inputWrap && inputEl && inputHint) {
+        if (confirmRequiredWord) {
+          inputWrap.classList.remove('hidden');
+          inputHint.textContent = `Tapez « ${confirmRequiredWord} » pour confirmer :`;
+          inputEl.value = '';
+          inputEl.placeholder = confirmRequiredWord;
+        } else {
+          inputWrap.classList.add('hidden');
+          inputEl.value = '';
+        }
       }
       if (modal) modal.classList.remove('hidden');
+      if (confirmRequiredWord && inputEl) inputEl.focus();
     });
   }
 
   function resolveConfirmDialog(value) {
+    if (value && confirmRequiredWord) {
+      const inputEl = document.getElementById('confirmModalInput');
+      if (!inputEl || inputEl.value.trim().toUpperCase() !== confirmRequiredWord) {
+        showToast(`Veuillez taper ${confirmRequiredWord} pour confirmer.`, 'warn');
+        return;
+      }
+    }
+    confirmRequiredWord = '';
     const modal = document.getElementById('modalConfirm');
     if (modal) modal.classList.add('hidden');
     if (confirmResolver) {
@@ -427,29 +516,114 @@
   }
 
   /* ═════════════════════════════════════════════
-     4. LOCAL OFFLINE CACHE MIRROR
+     4. LOCAL OFFLINE CACHE MIRROR & AUTO-SNAPSHOTS
      ═════════════════════════════════════════════ */
+  function createAutoSnapshot(reason = 'Sauvegarde auto') {
+    if (meals.length === 0) return;
+    try {
+      const key = KEY_SNAPSHOT_PREFIX + (getEffectiveUserId() || 'guest');
+      const snap = {
+        reason,
+        createdAt: new Date().toISOString(),
+        meals: meals.map((m) => ({ ...m, photo: '' })),
+        weeklyPlans,
+        settings
+      };
+      localStorage.setItem(key, JSON.stringify(snap));
+      updateSnapshotUI();
+    } catch (_) {}
+  }
+
+  function updateSnapshotUI() {
+    const lbl = document.getElementById('lblAutoSnapshotMeta');
+    const btn = document.getElementById('btnRestoreAutoSnapshot');
+    if (!lbl || !btn) return;
+    try {
+      const raw = localStorage.getItem(KEY_SNAPSHOT_PREFIX + (getEffectiveUserId() || 'guest'));
+      if (!raw) {
+        lbl.textContent = "Aucun snapshot automatique enregistré pour l'instant.";
+        btn.classList.add('hidden');
+        return;
+      }
+      const snap = JSON.parse(raw);
+      const dt = new Date(snap.createdAt);
+      const formatted = isNaN(dt.getTime()) ? snap.createdAt : dt.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+      lbl.textContent = `${snap.reason || 'Snapshot'} (${formatted}) — ${(snap.meals || []).length} recette(s).`;
+      btn.classList.remove('hidden');
+    } catch (_) {
+      btn.classList.add('hidden');
+    }
+  }
+
+  async function restoreAutoSnapshot() {
+    try {
+      const raw = localStorage.getItem(KEY_SNAPSHOT_PREFIX + (getEffectiveUserId() || 'guest'));
+      if (!raw) return;
+      const snap = JSON.parse(raw);
+      const ok = await openConfirmDialog({
+        title: 'Restaurer le snapshot automatique',
+        message: `Fusionner les ${(snap.meals || []).length} recette(s) du snapshot avec votre carnet actuel ?`,
+        okLabel: 'Restaurer'
+      });
+      if (!ok) return;
+
+      const addedOrUpdated = [];
+      (snap.meals || []).forEach((sm) => {
+        const norm = normalizeMeal({ ...sm, updatedAt: new Date().toISOString() });
+        const existing = meals.find((m) => m.id === norm.id || m.name.toLowerCase() === norm.name.toLowerCase());
+        if (!existing) {
+          meals.push(norm);
+          addedOrUpdated.push(norm);
+        }
+      });
+
+      if (addedOrUpdated.length > 0) {
+        await persistAllMealsRemote(addedOrUpdated);
+      }
+      renderMeals();
+      renderPlanning();
+      updateAiUI();
+      showToast(`Snapshot restauré (${addedOrUpdated.length} recette(s) récupérée(s)) !`, 'success');
+    } catch (err) {
+      showToast('Erreur restauration snapshot : ' + err.message, 'error');
+    }
+  }
+
+  function hasPendingOps() {
+    return pendingSync
+      || Object.keys(pendingOps.upserts || {}).length > 0
+      || (pendingOps.softDeletes || []).length > 0
+      || (pendingOps.restores || []).length > 0
+      || Boolean(pendingOps.plannerDirty)
+      || Boolean(pendingOps.settingsDirty);
+  }
+
   function saveLocalCache() {
     try {
       const payload = {
         meals,
+        localTrash,
+        remoteTrashCount,
         weeklyPlans,
         settings,
         shopChecked,
-        pendingSync,
+        pendingSync: hasPendingOps(),
+        pendingOps,
         updatedAt: Date.now()
       };
       localStorage.setItem(getCacheKey(), JSON.stringify(payload));
     } catch (err) {
-      // If quota exceeded (e.g., many base64 photos), retry without photos in cache
       try {
         const slimMeals = meals.map((m) => ({ ...m, photo: '' }));
         localStorage.setItem(getCacheKey(), JSON.stringify({
           meals: slimMeals,
+          localTrash,
+          remoteTrashCount,
           weeklyPlans,
           settings,
           shopChecked,
-          pendingSync,
+          pendingSync: hasPendingOps(),
+          pendingOps,
           updatedAt: Date.now()
         }));
       } catch (_) {}
@@ -464,6 +638,12 @@
       if (Array.isArray(parsed.meals)) {
         meals = parsed.meals.map(normalizeMeal);
       }
+      if (Array.isArray(parsed.localTrash)) {
+        localTrash = parsed.localTrash;
+      }
+      if (typeof parsed.remoteTrashCount === 'number') {
+        remoteTrashCount = parsed.remoteTrashCount;
+      }
       if (Array.isArray(parsed.weeklyPlans)) {
         weeklyPlans = ensureFull14Slots(parsed.weeklyPlans);
       } else {
@@ -475,7 +655,16 @@
       if (parsed.shopChecked && typeof parsed.shopChecked === 'object') {
         shopChecked = parsed.shopChecked;
       }
-      pendingSync = Boolean(parsed.pendingSync);
+      if (parsed.pendingOps && typeof parsed.pendingOps === 'object') {
+        pendingOps = {
+          upserts: parsed.pendingOps.upserts || {},
+          softDeletes: Array.isArray(parsed.pendingOps.softDeletes) ? parsed.pendingOps.softDeletes : [],
+          restores: Array.isArray(parsed.pendingOps.restores) ? parsed.pendingOps.restores : [],
+          plannerDirty: Boolean(parsed.pendingOps.plannerDirty),
+          settingsDirty: Boolean(parsed.pendingOps.settingsDirty)
+        };
+      }
+      pendingSync = Boolean(parsed.pendingSync) || hasPendingOps();
       return true;
     } catch (_) {
       return false;
@@ -595,25 +784,52 @@
     return 'chef_' + suffix;
   }
 
-  async function loginWithUsername(newUsername) {
+  function updateTrashBadge() {
+    const el = document.getElementById('badgeTrashCount');
+    if (!el) return;
+    const count = getEffectiveUserId() ? remoteTrashCount : localTrash.length;
+    el.textContent = String(count);
+  }
+
+  function updateLastSyncUI() {
+    const el = document.getElementById('lblLastSyncTime');
+    if (!el) return;
+    if (!currentUsername) {
+      el.textContent = 'Mode invité local (connectez @famille pour la synchro multi-téléphones)';
+      return;
+    }
+    if (lastSyncAt) {
+      const t = lastSyncAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      el.textContent = `Dernière synchro : ${t} · auto (30s + retour app)`;
+    } else {
+      el.textContent = 'Synchro auto active (toutes les 30s + au retour sur l\'app)';
+    }
+  }
+
+  async function loginWithUsername(newUsername, rawPin = '') {
     const trimmed = (newUsername || '').trim();
     if (!trimmed) {
       if (currentUsername) {
         const ok = await openConfirmDialog({
           title: 'Déconnexion',
-          message: 'Passer en mode invité local ? Vos données Cloud resteront intactes sur Cloudflare D1.',
+          message: 'Passer en mode invité local ? Vos données Cloud resteront protégées sur Cloudflare D1.',
           okLabel: 'Se déconnecter'
         });
         if (!ok) return;
         currentUsername = '';
-        localStorage.removeItem(KEY_ACTIVE_USER);
+        localStorage.setItem(KEY_ACTIVE_USER, '__guest__');
+        lastRemoteFingerprint = '';
+        lastSyncAt = null;
         updateUserUI();
+        updateLastSyncUI();
         if (!loadLocalCache()) {
           initEmptyState();
           meals = SEED_MEALS.map((m) => normalizeMeal({ ...m, id: generateMealId('seed') }));
           saveLocalCache();
         }
         updateSettingsUI();
+        updateTrashBadge();
+        updateSnapshotUI();
         renderMeals();
         renderPlanning();
         updateAiUI();
@@ -625,23 +841,68 @@
 
     const cleanName = trimmed.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
     if (!cleanName) {
-      showToast('Pseudo invalide (utilisez lettres, chiffres, - ou _).', 'warn');
+      showToast('Identifiant invalide (utilisez lettres, chiffres, - ou _).', 'warn');
       return;
+    }
+
+    const targetUid = 'usr_' + cleanName;
+    let pinHashToUse = getStoredPinHash(targetUid);
+    if (rawPin && rawPin.trim()) {
+      try {
+        pinHashToUse = await hashHouseholdPin(rawPin.trim());
+      } catch (err) {
+        showToast(err.message, 'error');
+        return;
+      }
+    }
+
+    // Verify PIN with server if online
+    if (navigator.onLine) {
+      try {
+        const headers = { 'Content-Type': 'application/json', 'X-User-Id': targetUid };
+        if (pinHashToUse) headers['X-Household-Pin'] = pinHashToUse;
+        const res = await fetch('/api/pin', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ action: 'verify' })
+        });
+        if (res.status === 401) {
+          const data = await res.json().catch(() => ({}));
+          currentUsername = cleanName;
+          localStorage.setItem(KEY_ACTIVE_USER, currentUsername);
+          updateUserUI();
+          promptHouseholdPin(data.error || 'Code PIN foyer requis ou incorrect.');
+          showToast(data.error || 'Code PIN incorrect.', 'error');
+          return;
+        }
+        if (res.ok && pinHashToUse) {
+          setStoredPinHash(pinHashToUse, targetUid);
+        }
+      } catch (_) {}
+    } else if (pinHashToUse) {
+      setStoredPinHash(pinHashToUse, targetUid);
     }
 
     currentUsername = cleanName;
     localStorage.setItem(KEY_ACTIVE_USER, currentUsername);
+    lastRemoteFingerprint = '';
+    const alertBox = document.getElementById('pinModalAlert');
+    if (alertBox) alertBox.classList.add('hidden');
     updateUserUI();
+    updateSnapshotUI();
 
     const hadCache = loadLocalCache();
     if (hadCache) {
       updateSettingsUI();
+      updateTrashBadge();
       renderMeals();
       renderPlanning();
     }
 
-    await fetchUserDataFromD1();
-    showToast(`Connecté en tant que @${currentUsername}`, 'success');
+    const synced = await fetchUserDataFromD1();
+    if (synced) {
+      showToast(`Connecté au foyer @${currentUsername} !`, 'success');
+    }
   }
 
   async function checkD1Status() {
@@ -729,6 +990,29 @@
     }
   }
 
+  async function checkForRemoteUpdates({ notify = false } = {}) {
+    const uid = getEffectiveUserId();
+    if (!uid || !navigator.onLine || isFetchingD1) return;
+    try {
+      const res = await fetch('/api/meals?checkOnly=true', { headers: getAuthHeaders() });
+      if (res.status === 401) return;
+      if (!res.ok) return;
+      const meta = await res.json();
+      const fp = `${meta.activeCount}|${meta.trashCount}|${meta.mealsLastUpdated}|${meta.plansLastUpdated}|${meta.settingsLastUpdated}`;
+      remoteTrashCount = Number(meta.trashCount || 0);
+      updateTrashBadge();
+
+      if (lastRemoteFingerprint && fp !== lastRemoteFingerprint) {
+        const ok = await fetchUserDataFromD1({ silent: true });
+        if (ok && notify) {
+          showToast('🔄 Base du foyer synchronisée !', 'info', 2500);
+        }
+      } else if (!lastRemoteFingerprint) {
+        lastRemoteFingerprint = fp;
+      }
+    } catch (_) {}
+  }
+
   async function fetchUserDataFromD1({ silent = false } = {}) {
     const uid = getEffectiveUserId();
     if (!uid || isFetchingD1) return false;
@@ -742,25 +1026,33 @@
     if (overlay && !silent) overlay.classList.remove('hidden');
 
     try {
-      // If local offline changes exist, push them first so they are not overwritten
-      if (pendingSync) {
-        const pushed = await pushAllLocalToD1();
+      if (hasPendingOps()) {
+        const pushed = await replayPendingOpsToD1();
         if (pushed) {
           pendingSync = false;
+          pendingOps = { upserts: {}, softDeletes: [], restores: [], plannerDirty: false, settingsDirty: false };
           saveLocalCache();
           updateOfflineBanner();
         }
       }
 
+      const headers = getAuthHeaders();
       const [resMeals, resPlans, resSettings] = await Promise.all([
-        fetch('/api/meals', { headers: { 'X-User-Id': uid } }),
-        fetch('/api/planner', { headers: { 'X-User-Id': uid } }),
-        fetch('/api/settings', { headers: { 'X-User-Id': uid } })
+        fetch('/api/meals', { headers }),
+        fetch('/api/planner', { headers }),
+        fetch('/api/settings', { headers })
       ]);
+
+      if (resMeals.status === 401 || resPlans.status === 401 || resSettings.status === 401) {
+        const errData = await resMeals.json().catch(() => ({}));
+        promptHouseholdPin(errData.error || 'Code PIN foyer requis.');
+        return false;
+      }
 
       if (resMeals.ok) {
         const data = await resMeals.json();
         meals = Array.isArray(data.meals) ? data.meals.map(normalizeMeal) : [];
+        remoteTrashCount = Number(data.trashCount || 0);
       }
 
       if (resPlans.ok) {
@@ -778,6 +1070,18 @@
         }
       }
 
+      // Refresh fingerprint after pull
+      try {
+        const metaRes = await fetch('/api/meals?checkOnly=true', { headers });
+        if (metaRes.ok) {
+          const meta = await metaRes.json();
+          lastRemoteFingerprint = `${meta.activeCount}|${meta.trashCount}|${meta.mealsLastUpdated}|${meta.plansLastUpdated}|${meta.settingsLastUpdated}`;
+        }
+      } catch (_) {}
+
+      lastSyncAt = new Date();
+      updateLastSyncUI();
+      updateTrashBadge();
       saveLocalCache();
       renderMeals();
       renderPlanning();
@@ -794,28 +1098,71 @@
     }
   }
 
-  async function pushAllLocalToD1() {
+  async function replayPendingOpsToD1() {
     const uid = getEffectiveUserId();
     if (!uid || !navigator.onLine) return false;
     try {
-      let ok = true;
-      if (meals.length > 0) {
-        ok = (await persistAllMealsRemote(meals, { showOverlay: false })) && ok;
+      const headersJson = getAuthHeaders({ 'Content-Type': 'application/json' });
+      const headers = getAuthHeaders();
+
+      const upsertList = Object.values(pendingOps.upserts || {});
+      if (upsertList.length > 0) {
+        const CHUNK_SIZE = 15;
+        for (let i = 0; i < upsertList.length; i += CHUNK_SIZE) {
+          const res = await fetch('/api/meals', {
+            method: 'POST',
+            headers: headersJson,
+            body: JSON.stringify({ meals: upsertList.slice(i, i + CHUNK_SIZE) })
+          });
+          if (!res.ok) return false;
+        }
       }
-      ok = (await persistPlannerRemote()) && ok;
-      ok = (await persistSettingsRemote()) && ok;
-      return ok;
+
+      for (const delId of (pendingOps.softDeletes || [])) {
+        const res = await fetch(`/api/meals?id=${encodeURIComponent(delId)}`, { method: 'DELETE', headers });
+        if (!res.ok) return false;
+      }
+
+      for (const restId of (pendingOps.restores || [])) {
+        const res = await fetch('/api/meals', {
+          method: 'POST',
+          headers: headersJson,
+          body: JSON.stringify({ restoreId: restId })
+        });
+        if (!res.ok) return false;
+      }
+
+      if (pendingOps.plannerDirty) {
+        const res = await fetch('/api/planner', {
+          method: 'POST',
+          headers: headersJson,
+          body: JSON.stringify({ plans: weeklyPlans })
+        });
+        if (!res.ok) return false;
+      }
+
+      if (pendingOps.settingsDirty) {
+        const res = await fetch('/api/settings', {
+          method: 'POST',
+          headers: headersJson,
+          body: JSON.stringify(settings)
+        });
+        if (!res.ok) return false;
+      }
+      return true;
     } catch (_) {
       return false;
     }
   }
 
   async function persistMealRemote(meal) {
+    meal.updatedAt = new Date().toISOString();
     saveLocalCache();
     const uid = getEffectiveUserId();
-    if (!uid) return true; // Guest mode saved in local cache
+    if (!uid) return true;
 
     if (!navigator.onLine) {
+      pendingOps.upserts[meal.id] = meal;
       pendingSync = true;
       saveLocalCache();
       updateOfflineBanner();
@@ -825,15 +1172,21 @@
     try {
       const res = await fetch('/api/meals', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ meal })
       });
+      if (res.status === 401) {
+        promptHouseholdPin('Code PIN requis pour enregistrer dans le foyer.');
+        return false;
+      }
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || `HTTP ${res.status}`);
       }
+      checkForRemoteUpdates();
       return true;
     } catch (e) {
+      pendingOps.upserts[meal.id] = meal;
       pendingSync = true;
       saveLocalCache();
       updateOfflineBanner();
@@ -843,11 +1196,14 @@
   }
 
   async function persistAllMealsRemote(mealsList, { showOverlay = true } = {}) {
+    const now = new Date().toISOString();
+    mealsList.forEach((m) => { m.updatedAt = m.updatedAt || now; });
     saveLocalCache();
     const uid = getEffectiveUserId();
     if (!uid) return true;
 
     if (!navigator.onLine) {
+      mealsList.forEach((m) => { pendingOps.upserts[m.id] = m; });
       pendingSync = true;
       saveLocalCache();
       updateOfflineBanner();
@@ -858,22 +1214,25 @@
     if (overlay && showOverlay) overlay.classList.remove('hidden');
 
     try {
-      // Chunk batches (15 meals per request) to stay well within Cloudflare D1 payload limits
       const CHUNK_SIZE = 15;
       for (let i = 0; i < mealsList.length; i += CHUNK_SIZE) {
         const chunk = mealsList.slice(i, i + CHUNK_SIZE);
         const res = await fetch('/api/meals', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ meals: chunk })
         });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+        if (res.status === 401) {
+          promptHouseholdPin('Code PIN requis pour synchroniser.');
+          return false;
         }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
       }
+      checkForRemoteUpdates();
       return true;
     } catch (e) {
       console.error('persistAllMealsRemote error:', e);
+      mealsList.forEach((m) => { pendingOps.upserts[m.id] = m; });
       pendingSync = true;
       saveLocalCache();
       updateOfflineBanner();
@@ -889,6 +1248,8 @@
     if (!uid) return true;
 
     if (!navigator.onLine) {
+      delete pendingOps.upserts[id];
+      if (!pendingOps.softDeletes.includes(id)) pendingOps.softDeletes.push(id);
       pendingSync = true;
       saveLocalCache();
       updateOfflineBanner();
@@ -898,12 +1259,23 @@
     try {
       const res = await fetch(`/api/meals?id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: { 'X-User-Id': uid }
+        headers: getAuthHeaders()
       });
+      if (res.status === 401) {
+        promptHouseholdPin('Code PIN requis pour supprimer.');
+        return false;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      remoteTrashCount++;
+      updateTrashBadge();
+      checkForRemoteUpdates();
       return true;
     } catch (e) {
-      showToast('Erreur suppression D1 : ' + e.message, 'warn');
+      if (!pendingOps.softDeletes.includes(id)) pendingOps.softDeletes.push(id);
+      pendingSync = true;
+      saveLocalCache();
+      updateOfflineBanner();
+      showToast('Mis en corbeille localement (sync en attente).', 'warn');
       return false;
     }
   }
@@ -914,6 +1286,7 @@
     if (!uid) return true;
 
     if (!navigator.onLine) {
+      pendingOps.plannerDirty = true;
       pendingSync = true;
       saveLocalCache();
       updateOfflineBanner();
@@ -923,12 +1296,18 @@
     try {
       const res = await fetch('/api/planner', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ plans: weeklyPlans })
       });
+      if (res.status === 401) {
+        promptHouseholdPin('Code PIN requis pour enregistrer le planning.');
+        return false;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      checkForRemoteUpdates();
       return true;
     } catch (e) {
+      pendingOps.plannerDirty = true;
       pendingSync = true;
       saveLocalCache();
       updateOfflineBanner();
@@ -942,6 +1321,7 @@
     if (!uid) return true;
 
     if (!navigator.onLine) {
+      pendingOps.settingsDirty = true;
       pendingSync = true;
       saveLocalCache();
       updateOfflineBanner();
@@ -951,11 +1331,16 @@
     try {
       const res = await fetch('/api/settings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(settings)
       });
+      if (res.status === 401) {
+        promptHouseholdPin('Code PIN requis pour enregistrer les paramètres.');
+        return false;
+      }
       return res.ok;
     } catch (e) {
+      pendingOps.settingsDirty = true;
       pendingSync = true;
       saveLocalCache();
       updateOfflineBanner();
@@ -971,10 +1356,16 @@
     const overlay = document.getElementById('cloudLoadingOverlay');
     if (overlay) overlay.classList.remove('hidden');
     try {
-      await Promise.all([
-        fetch('/api/meals?all=true', { method: 'DELETE', headers: { 'X-User-Id': uid } }),
-        fetch('/api/planner', { method: 'DELETE', headers: { 'X-User-Id': uid } })
+      const headers = getAuthHeaders();
+      const [r1, r2] = await Promise.all([
+        fetch('/api/meals?all=true', { method: 'DELETE', headers }),
+        fetch('/api/planner', { method: 'DELETE', headers })
       ]);
+      if (r1.status === 401 || r2.status === 401) {
+        promptHouseholdPin('Code PIN requis.');
+        return false;
+      }
+      checkForRemoteUpdates();
       return true;
     } catch (e) {
       console.error('deleteAllDataRemote error:', e);
@@ -982,6 +1373,188 @@
     } finally {
       if (overlay) overlay.classList.add('hidden');
     }
+  }
+
+  /* ── TRASH (CORBEILLE RESTAURABLE) ── */
+  async function openTrashModal() {
+    const body = document.getElementById('trashListBody');
+    const modal = document.getElementById('modalTrash');
+    if (!body || !modal) return;
+
+    body.innerHTML = '<p class="text-xs text-slate-400 text-center py-6 font-mono">Chargement de la corbeille...</p>';
+    modal.classList.remove('hidden');
+
+    let items = [];
+    const uid = getEffectiveUserId();
+    if (uid && navigator.onLine) {
+      try {
+        const res = await fetch('/api/meals?trash=true', { headers: getAuthHeaders() });
+        if (res.status === 401) {
+          modal.classList.add('hidden');
+          promptHouseholdPin('Code PIN requis pour ouvrir la corbeille.');
+          return;
+        }
+        if (res.ok) {
+          const data = await res.json();
+          items = Array.isArray(data.trashedMeals) ? data.trashedMeals : [];
+          remoteTrashCount = items.length;
+          updateTrashBadge();
+        }
+      } catch (_) {}
+    } else {
+      items = localTrash;
+    }
+
+    renderTrashList(items);
+  }
+
+  function renderTrashList(items) {
+    const body = document.getElementById('trashListBody');
+    if (!body) return;
+    body.innerHTML = '';
+
+    if (!items || items.length === 0) {
+      body.innerHTML = '<p class="text-xs text-slate-400 text-center py-8">La corbeille est vide. Aucune recette supprimée.</p>';
+      return;
+    }
+
+    items.forEach((item) => {
+      const diet = getDietInfo(item.type);
+      const delDate = item.deleted_at || item.deletedAt || '';
+      const row = document.createElement('div');
+      row.className = 'flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50';
+      row.innerHTML = `
+        <div class="min-w-0 flex-1">
+          <div class="text-xs font-bold text-slate-800 truncate">${diet.icon} ${escapeHtml(item.name)}</div>
+          <div class="text-[10px] font-mono text-slate-400">${delDate ? 'Supprimé le ' + escapeHtml(delDate.slice(0, 16).replace('T', ' ')) : 'En corbeille'}</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" class="btn-restore-trash btn-tap px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-mono font-bold hover:opacity-90">
+            ♻️ Restaurer
+          </button>
+          <button type="button" class="btn-perm-delete-trash btn-tap px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-mono hover:bg-rose-100" title="Supprimer définitivement">
+            ✕
+          </button>
+        </div>
+      `;
+
+      row.querySelector('.btn-restore-trash').addEventListener('click', () => restoreMealFromTrash(item.id, item.name));
+      row.querySelector('.btn-perm-delete-trash').addEventListener('click', () => permanentlyDeleteTrashItem(item.id, item.name));
+      body.appendChild(row);
+    });
+  }
+
+  async function restoreMealFromTrash(id, name) {
+    const uid = getEffectiveUserId();
+    if (uid && navigator.onLine) {
+      try {
+        const res = await fetch('/api/meals', {
+          method: 'POST',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ restoreId: id })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await fetchUserDataFromD1({ silent: true });
+        openTrashModal();
+        showToast(`« ${name} » restauré dans votre carnet !`, 'success');
+      } catch (err) {
+        showToast('Erreur restauration : ' + err.message, 'error');
+      }
+    } else {
+      const idx = localTrash.findIndex((m) => m.id === id);
+      if (idx !== -1) {
+        const [restored] = localTrash.splice(idx, 1);
+        delete restored.deletedAt;
+        meals.unshift(normalizeMeal(restored));
+        if (uid && !pendingOps.restores.includes(id)) {
+          pendingOps.restores.push(id);
+          pendingSync = true;
+        }
+        saveLocalCache();
+        updateTrashBadge();
+        renderMeals();
+        openTrashModal();
+        showToast(`« ${name} » restauré !`, 'success');
+      }
+    }
+  }
+
+  async function permanentlyDeleteTrashItem(id, name) {
+    const ok = await openConfirmDialog({
+      title: 'Suppression définitive',
+      message: `Supprimer définitivement « ${name} » ? Cette action est irréversible.`,
+      okLabel: 'Supprimer',
+      danger: true
+    });
+    if (!ok) return;
+
+    const uid = getEffectiveUserId();
+    if (uid && navigator.onLine) {
+      await fetch(`/api/meals?id=${encodeURIComponent(id)}&permanent=true`, {
+        method: 'DELETE',
+        headers: getAuthHeaders()
+      });
+    } else {
+      localTrash = localTrash.filter((m) => m.id !== id);
+      saveLocalCache();
+    }
+    openTrashModal();
+    showToast(`« ${name} » supprimé définitivement.`, 'info');
+  }
+
+  async function restoreAllFromTrash() {
+    const uid = getEffectiveUserId();
+    if (uid && navigator.onLine) {
+      try {
+        const res = await fetch('/api/meals', {
+          method: 'POST',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ restoreAll: true })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await fetchUserDataFromD1({ silent: true });
+        document.getElementById('modalTrash').classList.add('hidden');
+        showToast('Toutes les recettes de la corbeille ont été restaurées !', 'success');
+      } catch (err) {
+        showToast('Erreur restauration : ' + err.message, 'error');
+      }
+    } else {
+      localTrash.forEach((m) => {
+        delete m.deletedAt;
+        meals.unshift(normalizeMeal(m));
+      });
+      localTrash = [];
+      saveLocalCache();
+      updateTrashBadge();
+      renderMeals();
+      document.getElementById('modalTrash').classList.add('hidden');
+      showToast('Corbeille restaurée !', 'success');
+    }
+  }
+
+  async function emptyTrashPermanently() {
+    const ok = await openConfirmDialog({
+      title: 'Vider la corbeille',
+      message: 'Supprimer définitivement toutes les recettes présentes dans la corbeille ? Action irréversible.',
+      okLabel: 'Vider',
+      danger: true
+    });
+    if (!ok) return;
+
+    const uid = getEffectiveUserId();
+    if (uid && navigator.onLine) {
+      await fetch('/api/meals?trash=all&permanent=true', {
+        method: 'DELETE',
+        headers: getAuthHeaders()
+      });
+      remoteTrashCount = 0;
+    } else {
+      localTrash = [];
+      saveLocalCache();
+    }
+    updateTrashBadge();
+    renderTrashList([]);
+    showToast('Corbeille vidée définitivement.', 'info');
   }
 
   /* ═════════════════════════════════════════════
@@ -1289,13 +1862,17 @@
 
   async function confirmDeleteMeal(id, name) {
     const ok = await openConfirmDialog({
-      title: 'Supprimer la recette',
-      message: `Voulez-vous vraiment supprimer « ${name} » de votre carnet ?`,
-      okLabel: 'Supprimer',
+      title: 'Mettre à la corbeille',
+      message: `Déplacer « ${name} » dans la corbeille ? Vous pourrez la restaurer à tout moment depuis Paramètres > Corbeille.`,
+      okLabel: 'Mettre en corbeille',
       danger: true
     });
     if (!ok) return;
 
+    const target = meals.find((m) => m.id === id);
+    if (target) {
+      localTrash.unshift({ ...target, deletedAt: new Date().toISOString() });
+    }
     meals = meals.filter((m) => m.id !== id);
     let planModified = false;
     weeklyPlans.forEach((p) => {
@@ -1307,10 +1884,11 @@
 
     await deleteMealRemote(id);
     if (planModified) await persistPlannerRemote();
+    updateTrashBadge();
     renderMeals();
     renderPlanning();
     updateAiUI();
-    showToast(`« ${name} » supprimé.`, 'info');
+    showToast(`« ${name} » déplacé dans la corbeille (restaurable).`, 'info', 3500);
   }
 
   /* ═════════════════════════════════════════════
@@ -2343,6 +2921,7 @@
       return;
     }
 
+    createAutoSnapshot('Avant import CSV');
     let importedCount = 0;
     const touchedMeals = [];
 
@@ -2607,40 +3186,61 @@
       }
 
       const parsed = JSON.parse(jsonContent);
+      createAutoSnapshot('Avant restauration ZIP');
+
+      // Non-destructive MERGE by default: never deletes existing household recipes!
       const idMap = new Map();
+      const touchedMeals = [];
 
       if (Array.isArray(parsed.meals)) {
-        // Re-namespace IDs so restoring someone else's archive never collides in D1
-        meals = parsed.meals.map((m) => {
-          const norm = normalizeMeal(m);
-          const freshId = generateMealId('zip');
-          idMap.set(norm.id, freshId);
-          return { ...norm, id: freshId };
+        parsed.meals.forEach((m) => {
+          const norm = normalizeMeal({ ...m, updatedAt: new Date().toISOString() });
+          const existing = meals.find((ex) => ex.name.toLowerCase() === norm.name.toLowerCase());
+          if (existing) {
+            idMap.set(norm.id, existing.id);
+            const merged = normalizeMeal({
+              ...existing,
+              ...norm,
+              id: existing.id,
+              photo: norm.photo || existing.photo,
+              ingredients: norm.ingredients.length > 0 ? norm.ingredients : existing.ingredients,
+              steps: norm.steps.length > 0 ? norm.steps : existing.steps
+            });
+            Object.assign(existing, merged);
+            touchedMeals.push(existing);
+          } else {
+            const freshId = generateMealId('zip');
+            idMap.set(norm.id, freshId);
+            const created = { ...norm, id: freshId };
+            meals.push(created);
+            touchedMeals.push(created);
+          }
         });
       }
 
       if (Array.isArray(parsed.weeklyPlans)) {
-        weeklyPlans = ensureFull14Slots(parsed.weeklyPlans.map((p) => {
+        // Fill empty slots from ZIP without wiping locked slots
+        parsed.weeklyPlans.forEach((p) => {
           const norm = normalizePlan(p);
-          return {
-            ...norm,
-            mealId: norm.mealId && idMap.has(norm.mealId) ? idMap.get(norm.mealId) : norm.mealId
-          };
-        }));
+          const slotObj = weeklyPlans.find((s) => s.dayIndex === norm.dayIndex && s.slot === norm.slot);
+          if (slotObj && !slotObj.isLocked && !slotObj.mealId && norm.mealId) {
+            slotObj.mealId = idMap.get(norm.mealId) || norm.mealId;
+          }
+        });
       }
 
       if (parsed.settings) {
-        settings = mergeSettings(parsed.settings);
+        settings = mergeSettings({ ...settings, ...parsed.settings });
       }
 
       updateSettingsUI();
-      if (meals.length > 0) await persistAllMealsRemote(meals);
+      if (touchedMeals.length > 0) await persistAllMealsRemote(touchedMeals);
       await persistPlannerRemote();
       await persistSettingsRemote();
       renderMeals();
       renderPlanning();
       updateAiUI();
-      showToast(`Sauvegarde ZIP restaurée (${meals.length} recettes) !`, 'success');
+      showToast(`Archive ZIP fusionnée (${touchedMeals.length} recette(s) ajoutée(s)/mise(s) à jour) !`, 'success', 4000);
     } catch (err) {
       showToast('Erreur lecture ZIP : ' + err.message, 'error', 4000);
     }
@@ -3133,6 +3733,7 @@ Le JSON doit respecter scrupuleusement la structure suivante :
       { id: 'modalMealEditor', close: closeMealEditor },
       { id: 'modalRecipeView', close: closeRecipeView },
       { id: 'modalUserAccount', close: () => document.getElementById('modalUserAccount').classList.add('hidden') },
+      { id: 'modalTrash', close: () => document.getElementById('modalTrash').classList.add('hidden') },
       { id: 'modalD1SetupGuide', close: () => document.getElementById('modalD1SetupGuide').classList.add('hidden') }
     ];
     for (const m of modals) {
@@ -3165,10 +3766,41 @@ Le JSON doit respecter scrupuleusement la structure suivante :
       });
     });
 
-    // Confirm Dialog buttons
+    // Confirm Dialog buttons & typed word guard
     document.getElementById('btnConfirmOk').addEventListener('click', () => resolveConfirmDialog(true));
     document.getElementById('btnConfirmCancel').addEventListener('click', () => resolveConfirmDialog(false));
     document.getElementById('btnConfirmClose').addEventListener('click', () => resolveConfirmDialog(false));
+    const confirmInput = document.getElementById('confirmModalInput');
+    if (confirmInput) {
+      confirmInput.addEventListener('input', () => {
+        const okBtn = document.getElementById('btnConfirmOk');
+        if (okBtn && confirmRequiredWord) {
+          okBtn.disabled = confirmInput.value.trim().toUpperCase() !== confirmRequiredWord;
+        }
+      });
+      confirmInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') resolveConfirmDialog(true);
+      });
+    }
+
+    // Auto-sync when switching back to PWA or focusing window
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkForRemoteUpdates({ notify: true });
+      }
+    });
+    window.addEventListener('focus', () => {
+      checkForRemoteUpdates({ notify: true });
+    });
+
+    // Trash & Auto-Snapshot Controls
+    document.getElementById('btnOpenTrashModal').addEventListener('click', openTrashModal);
+    document.getElementById('btnCloseTrashModal').addEventListener('click', () => {
+      document.getElementById('modalTrash').classList.add('hidden');
+    });
+    document.getElementById('btnTrashRestoreAll').addEventListener('click', restoreAllFromTrash);
+    document.getElementById('btnTrashEmptyPermanent').addEventListener('click', emptyTrashPermanently);
+    document.getElementById('btnRestoreAutoSnapshot').addEventListener('click', restoreAutoSnapshot);
 
     // Online / Offline detection
     window.addEventListener('online', async () => {
@@ -3524,15 +4156,19 @@ Le JSON doit respecter scrupuleusement la structure suivante :
       restoreFromZip(file);
     });
 
-    // Account Modal & Settings Account Controls
+    // Account Modal & Settings Account Controls (with Household PIN)
     const modalAccount = document.getElementById('modalUserAccount');
     const inputModal = document.getElementById('inputUsernameModal');
+    const inputPinModal = document.getElementById('inputPinModal');
     const closeAccountModal = () => modalAccount.classList.add('hidden');
 
     document.getElementById('btnAccountHeader').addEventListener('click', () => {
       updateUserUI();
+      if (inputPinModal) inputPinModal.value = '';
+      const alertBox = document.getElementById('pinModalAlert');
+      if (alertBox) alertBox.classList.add('hidden');
       modalAccount.classList.remove('hidden');
-      inputModal.focus();
+      (currentUsername && !getStoredPinHash() && inputPinModal ? inputPinModal : inputModal).focus();
     });
     document.getElementById('btnCloseAccountModal').addEventListener('click', closeAccountModal);
     document.getElementById('btnCancelAccountModal').addEventListener('click', closeAccountModal);
@@ -3543,29 +4179,31 @@ Le JSON doit respecter scrupuleusement la structure suivante :
     document.getElementById('btnGenPrivateUserModal').addEventListener('click', () => {
       inputModal.value = generatePrivateUsername();
     });
-    document.getElementById('btnConfirmLoginModal').addEventListener('click', () => {
+    const submitModalLogin = () => {
       const val = inputModal.value.trim();
+      const pin = inputPinModal ? inputPinModal.value.trim() : '';
+      if (inputPinModal) inputPinModal.value = '';
       closeAccountModal();
-      loginWithUsername(val);
-    });
-    inputModal.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        const val = inputModal.value.trim();
-        closeAccountModal();
-        loginWithUsername(val);
-      }
-    });
+      loginWithUsername(val, pin);
+    };
+    document.getElementById('btnConfirmLoginModal').addEventListener('click', submitModalLogin);
+    inputModal.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitModalLogin(); });
+    if (inputPinModal) inputPinModal.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitModalLogin(); });
 
     const inputSettingsUser = document.getElementById('inputUsernameSettings');
+    const inputPinSettings = document.getElementById('inputPinSettings');
     document.getElementById('btnGenPrivateUserSettings').addEventListener('click', () => {
       inputSettingsUser.value = generatePrivateUsername();
     });
-    document.getElementById('btnLoginUsernameSettings').addEventListener('click', () => {
-      loginWithUsername(inputSettingsUser.value.trim());
-    });
-    inputSettingsUser.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') loginWithUsername(inputSettingsUser.value.trim());
-    });
+    const submitSettingsLogin = () => {
+      const u = inputSettingsUser.value.trim();
+      const p = inputPinSettings ? inputPinSettings.value.trim() : '';
+      if (inputPinSettings) inputPinSettings.value = '';
+      loginWithUsername(u, p);
+    };
+    document.getElementById('btnLoginUsernameSettings').addEventListener('click', submitSettingsLogin);
+    inputSettingsUser.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitSettingsLogin(); });
+    if (inputPinSettings) inputPinSettings.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitSettingsLogin(); });
 
     const btnSyncNow = document.getElementById('btnSyncNowSettings');
     btnSyncNow.addEventListener('click', async () => {
@@ -3620,20 +4258,24 @@ Le JSON doit respecter scrupuleusement la structure suivante :
     document.getElementById('btnResetAllData').addEventListener('click', async () => {
       const ok = await openConfirmDialog({
         title: 'Réinitialiser toutes les données',
-        message: 'ATTENTION : toutes vos recettes et votre planning seront définitivement effacés. Continuer ?',
-        okLabel: 'Tout effacer',
-        danger: true
+        message: 'Toutes vos recettes seront déplacées dans la corbeille (restaurables) et votre planning vidé. Un snapshot local sera créé avant.',
+        okLabel: 'Réinitialiser',
+        danger: true,
+        requireWord: 'EFFACER'
       });
       if (!ok) return;
 
+      createAutoSnapshot('Avant réinitialisation');
+      localTrash = [...meals.map((m) => ({ ...m, deletedAt: new Date().toISOString() })), ...localTrash];
       meals = [];
       initEmptyWeeklyPlans();
       shopChecked = {};
       await deleteAllDataRemote();
+      updateTrashBadge();
       renderMeals();
       renderPlanning();
       updateAiUI();
-      showToast('Toutes les données ont été réinitialisées.', 'info');
+      showToast('Données réinitialisées (recettes récupérables dans la corbeille).', 'info', 4000);
     });
 
     // D1 Setup Guide Modal
@@ -3878,16 +4520,27 @@ CREATE TABLE IF NOT EXISTS user_settings (
     }
 
     updateSettingsUI();
+    updateTrashBadge();
+    updateSnapshotUI();
+    updateLastSyncUI();
     renderMeals();
     renderPlanning();
     updateAiUI();
     updateOfflineBanner();
 
-    // Single check + single fetch (eliminates previous double fetch)
+    // Single check + single fetch
     const d1Ok = await checkD1Status();
     if (d1Ok && currentUsername) {
       await fetchUserDataFromD1({ silent: hadCache });
     }
+
+    // Lightweight 30s background poll while app is in foreground so both phones stay in sync
+    if (syncIntervalId) clearInterval(syncIntervalId);
+    syncIntervalId = setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine && currentUsername) {
+        checkForRemoteUpdates({ notify: true });
+      }
+    }, 30000);
 
     // Deep links
     const params = new URLSearchParams(window.location.search);

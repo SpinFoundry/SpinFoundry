@@ -1,7 +1,5 @@
 // Cloudflare Pages Function: /api/meals
-function getUserId(request) {
-  return request.headers.get('X-User-Id') || 'anonymous_default';
-}
+import { getRequestUserId, verifyHouseholdPin } from '../_shared/pin-auth.js';
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -10,7 +8,7 @@ function jsonResponse(data, status = 200) {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
+      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id, X-Household-Pin',
       'Cache-Control': 'no-cache'
     }
   });
@@ -66,9 +64,12 @@ async function ensureMealColumns(db) {
     if (!cols.has('steps')) {
       await db.prepare("ALTER TABLE meals ADD COLUMN steps TEXT DEFAULT ''").run();
     }
+    if (!cols.has('deleted_at')) {
+      await db.prepare('ALTER TABLE meals ADD COLUMN deleted_at DATETIME DEFAULT NULL').run();
+    }
     mealColumnsEnsured = true;
   } catch (_) {
-    // Table may not exist yet; let the caller surface the SQL error
+    // Table may not exist yet; let the main query surface the error
   }
 }
 
@@ -82,14 +83,62 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
   }
 
-  const userId = getUserId(context.request);
+  const userId = getRequestUserId(context.request);
   try {
+    const auth = await verifyHouseholdPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+    }
+
     await ensureMealColumns(db);
-    const { results } = await db
-      .prepare('SELECT * FROM meals WHERE user_id = ? ORDER BY created_at DESC')
-      .bind(userId)
-      .all();
-    return jsonResponse({ meals: results || [] });
+    const url = new URL(context.request.url);
+
+    // Lightweight sync fingerprint for fast 30s background polling
+    if (url.searchParams.get('checkOnly') === 'true') {
+      const [mealMeta, planMeta, settingsMeta] = await Promise.all([
+        db.prepare(`
+          SELECT
+            SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END) AS active_count,
+            SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trash_count,
+            MAX(updated_at) AS last_updated
+          FROM meals WHERE user_id = ?
+        `).bind(userId).first(),
+        db.prepare('SELECT MAX(updated_at) AS last_updated FROM weekly_plans WHERE user_id = ?').bind(userId).first(),
+        db.prepare('SELECT updated_at AS last_updated FROM user_settings WHERE user_id = ?').bind(userId).first()
+      ]);
+
+      return jsonResponse({
+        activeCount: Number(mealMeta?.active_count || 0),
+        trashCount: Number(mealMeta?.trash_count || 0),
+        mealsLastUpdated: mealMeta?.last_updated || '',
+        plansLastUpdated: planMeta?.last_updated || '',
+        settingsLastUpdated: settingsMeta?.last_updated || ''
+      });
+    }
+
+    // Fetch trashed meals on demand
+    if (url.searchParams.get('trash') === 'true') {
+      const { results } = await db
+        .prepare('SELECT id, name, type, category, deleted_at, updated_at FROM meals WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC')
+        .bind(userId)
+        .all();
+      return jsonResponse({ trashedMeals: results || [] });
+    }
+
+    // Default: active meals + trash count
+    const [{ results }, trashRow] = await Promise.all([
+      db.prepare('SELECT * FROM meals WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC')
+        .bind(userId)
+        .all(),
+      db.prepare('SELECT COUNT(*) AS cnt FROM meals WHERE user_id = ? AND deleted_at IS NOT NULL')
+        .bind(userId)
+        .first()
+    ]);
+
+    return jsonResponse({
+      meals: results || [],
+      trashCount: Number(trashRow?.cnt || 0)
+    });
   } catch (err) {
     return jsonResponse({ error: err.message }, 500);
   }
@@ -101,20 +150,49 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
   }
 
-  const userId = getUserId(context.request);
+  const userId = getRequestUserId(context.request);
   try {
+    const auth = await verifyHouseholdPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+    }
+
     await ensureMealColumns(db);
     const body = await context.request.json();
-    const meals = Array.isArray(body.meals) ? body.meals : (body.meal ? [body.meal] : []);
 
+    // Restore single meal from Trash
+    if (body.restoreId) {
+      await db.prepare(`
+        UPDATE meals
+        SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND user_id = ?
+      `).bind(String(body.restoreId), userId).run();
+      return jsonResponse({ success: true, restoredId: String(body.restoreId) });
+    }
+
+    // Restore all meals from Trash
+    if (body.restoreAll === true) {
+      await db.prepare(`
+        UPDATE meals
+        SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = ? AND deleted_at IS NOT NULL
+      `).bind(userId).run();
+      return jsonResponse({ success: true, restoredAll: true });
+    }
+
+    const meals = Array.isArray(body.meals) ? body.meals : (body.meal ? [body.meal] : []);
     if (meals.length === 0) {
       return jsonResponse({ error: 'No meals provided' }, 400);
     }
 
     const statements = meals.map((m) => {
+      const updatedAt = typeof m.updatedAt === 'string' && m.updatedAt.trim()
+        ? m.updatedAt.trim()
+        : new Date().toISOString();
+
       return db.prepare(`
-        INSERT INTO meals (id, user_id, name, type, season, calorie_level, prep_time, category, tags, recipe_url, photo, ingredients, steps, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO meals (id, user_id, name, type, season, calorie_level, prep_time, category, tags, recipe_url, photo, ingredients, steps, deleted_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           type = excluded.type,
@@ -127,8 +205,10 @@ export async function onRequestPost(context) {
           photo = excluded.photo,
           ingredients = excluded.ingredients,
           steps = excluded.steps,
-          updated_at = CURRENT_TIMESTAMP
+          deleted_at = NULL,
+          updated_at = excluded.updated_at
         WHERE meals.user_id = excluded.user_id
+          AND (meals.updated_at IS NULL OR excluded.updated_at >= meals.updated_at)
       `).bind(
         String(m.id || ''),
         userId,
@@ -142,7 +222,8 @@ export async function onRequestPost(context) {
         sanitizeUrl(m.recipeUrl || m.recipe_url),
         sanitizePhoto(m.photo),
         serializeListField(m.ingredients),
-        serializeListField(m.steps)
+        serializeListField(m.steps),
+        updatedAt
       );
     });
 
@@ -159,23 +240,51 @@ export async function onRequestDelete(context) {
     return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
   }
 
-  const userId = getUserId(context.request);
-  const url = new URL(context.request.url);
-  const id = url.searchParams.get('id');
-  const all = url.searchParams.get('all') === 'true';
-
-  if (!id && !all) {
-    return jsonResponse({ error: 'Missing meal id or all=true parameter' }, 400);
-  }
-
+  const userId = getRequestUserId(context.request);
   try {
-    if (all) {
-      await db.prepare('DELETE FROM meals WHERE user_id = ?').bind(userId).run();
-      return jsonResponse({ success: true, clearedAll: true });
-    } else {
-      await db.prepare('DELETE FROM meals WHERE id = ? AND user_id = ?').bind(id, userId).run();
-      return jsonResponse({ success: true, deletedId: id });
+    const auth = await verifyHouseholdPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
     }
+
+    await ensureMealColumns(db);
+    const url = new URL(context.request.url);
+    const id = url.searchParams.get('id');
+    const all = url.searchParams.get('all') === 'true';
+    const trashAll = url.searchParams.get('trash') === 'all';
+    const permanent = url.searchParams.get('permanent') === 'true';
+
+    if (!id && !all && !trashAll) {
+      return jsonResponse({ error: 'Missing meal id, all=true, or trash=all parameter' }, 400);
+    }
+
+    if (trashAll && permanent) {
+      await db.prepare('DELETE FROM meals WHERE user_id = ? AND deleted_at IS NOT NULL').bind(userId).run();
+      return jsonResponse({ success: true, emptiedTrash: true });
+    }
+
+    if (all) {
+      // Soft-delete all active meals so accidental resets can be restored from Trash
+      await db.prepare(`
+        UPDATE meals
+        SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = ? AND deleted_at IS NULL
+      `).bind(userId).run();
+      return jsonResponse({ success: true, softDeletedAll: true });
+    }
+
+    if (permanent) {
+      await db.prepare('DELETE FROM meals WHERE id = ? AND user_id = ?').bind(id, userId).run();
+      return jsonResponse({ success: true, permanentlyDeletedId: id });
+    }
+
+    // Default: Soft-delete single meal
+    await db.prepare(`
+      UPDATE meals
+      SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND user_id = ?
+    `).bind(id, userId).run();
+    return jsonResponse({ success: true, softDeletedId: id });
   } catch (err) {
     return jsonResponse({ error: err.message }, 500);
   }
