@@ -1,0 +1,26 @@
+{
+  "name": "MonPlanningRepas",
+  "short_name": "PlanningRepas",
+  "description": "Organisez vos recettes favorites, planifiez automatiquement vos menus hebdomadaires équilibrés et synchronisez vos données.",
+  "start_url": "/mon-planning-repas/",
+  "scope": "/mon-planning-repas/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F8F9FA",
+  "theme_color": "#ffffff",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/mon-planning-repas/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/mon-planning-repas/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

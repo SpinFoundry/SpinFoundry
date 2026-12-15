@@ -2,11 +2,21 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>MonPlanningRepas | Organisation & Planificateur de Menus Hebdomadaire</title>
   <meta name="description" content="Organisez vos recettes favorites, planifiez automatiquement vos menus hebdomadaires équilibrés et sauvegardez vos données en base SQL Cloudflare Pages.">
   <meta name="keywords" content="planning repas, menu de la semaine, meal planner, planificateur de repas, organisation culinaire, recettes, batch cooking, courses, cloudflare d1">
   <link rel="canonical" href="https://spinfoundry.pages.dev/mon-planning-repas/">
+
+  <!-- PWA -->
+  <link rel="manifest" href="/mon-planning-repas/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/mon-planning-repas/icon.svg">
+  <link rel="apple-touch-icon" href="/mon-planning-repas/icon.svg">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="PlanningRepas">
 
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://spinfoundry.pages.dev/mon-planning-repas/">
@@ -616,6 +626,11 @@
 
       <!-- Cloudflare D1 SQL Status Badge, User Account & CSV Action -->
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button type="button" id="btnInstallPwa" class="hidden btn-tap inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono badge-nutrition hover:opacity-90 transition-colors" title="Installer l'application sur cet appareil">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          <span class="text-[11px]">Installer</span>
+        </button>
+
         <button type="button" id="btnAccountHeader" class="btn-tap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono border border-slate-200 bg-white hover:bg-slate-50 text-slate-700" title="Gérer votre compte utilisateur / Connexion">
           <span class="w-2 h-2 rounded-full bg-slate-400" id="headerUserDot"></span>
           <span id="lblHeaderUser" class="text-[11px]">👤 Connexion</span>
@@ -4310,6 +4325,39 @@ CREATE TABLE IF NOT EXISTS user_settings (
     }
 
     init();
+
+    // ═════════════════════════════════════════════
+    // 15. PWA INSTALLATION & SERVICE WORKER
+    // ═════════════════════════════════════════════
+    let deferredInstallPrompt = null;
+    const btnInstallPwa = document.getElementById('btnInstallPwa');
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (btnInstallPwa) btnInstallPwa.classList.remove('hidden');
+    });
+
+    if (btnInstallPwa) {
+      btnInstallPwa.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        btnInstallPwa.classList.add('hidden');
+      });
+    }
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      if (btnInstallPwa) btnInstallPwa.classList.add('hidden');
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/mon-planning-repas/sw.js', { scope: '/mon-planning-repas/' }).catch((err) => {
+        console.warn('ServiceWorker registration failed:', err);
+      });
+    }
 
   })();
   </script>
