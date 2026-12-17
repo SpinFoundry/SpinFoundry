@@ -12,7 +12,7 @@ import {
   buildInventoryData,
   formatInventoryText,
   generateFullExportZip,
-} from './export-engine.js';
+} from './export-engine.js?v=20261217';
 
 const STORAGE_KEY = 'spinfoundry_polyptyque-modulaire';
 const IDB_NAME = 'spinfoundry_polyptyque_db';
@@ -1336,7 +1336,14 @@ function drawImageEntry(c, entry, el) {
 }
 
 function renderCanvas() {
+  const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
+  const targetW = Math.max(1, Math.round(rect.width * dpr));
+  const targetH = Math.max(1, Math.round(rect.height * dpr));
+  if (rect.width > 0 && rect.height > 0 && (canvas.width !== targetW || canvas.height !== targetH)) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
   const cw = canvas.width / dpr;
   const ch = canvas.height / dpr;
 
@@ -1726,12 +1733,13 @@ function getTileActionButtons(tile) {
   const z = ui.view.zoom;
   const wPx = tile.w * z;
   const hPx = tile.h * z;
-  const btnPx = 17;
-  const marginPx = 4;
+  const minSidePx = Math.min(wPx, hPx);
   let delRect = null;
   let rotRect = null;
 
-  if (wPx >= 28 && hPx >= 24) {
+  if (wPx >= 26 && hPx >= 22) {
+    const btnPx = Math.min(16, Math.max(10, minSidePx * 0.24));
+    const marginPx = Math.min(4, Math.max(2, minSidePx * 0.06));
     const s = btnPx / z;
     const m = marginPx / z;
     delRect = {
@@ -1740,7 +1748,7 @@ function getTileActionButtons(tile) {
       w: s,
       h: s,
     };
-    if (tile.w !== tile.h && wPx >= 56) {
+    if (tile.w !== tile.h && wPx >= 52) {
       rotRect = {
         x: delRect.x - s - (3 / z),
         y: delRect.y,
@@ -2653,28 +2661,28 @@ function wireEvents() {
   document.getElementById('btnPurePreview').addEventListener('click', () => togglePurePreview());
   document.getElementById('btnExitPurePreview').addEventListener('click', () => togglePurePreview(false));
 
-  // Canvas actions
-  document.getElementById('btnSelectAll').addEventListener('click', selectAllTiles);
-  document.getElementById('btnDuplicateTile').addEventListener('click', duplicateSelectedTiles);
-  document.getElementById('btnRotateTile').addEventListener('click', rotateSelectedTiles);
-  document.getElementById('btnDeleteTile').addEventListener('click', deleteSelectedTiles);
-  document.getElementById('btnSubdivide').addEventListener('click', subdivideSelectedTile);
-  document.getElementById('btnMerge').addEventListener('click', mergeSelectedTiles);
-  document.getElementById('btnUndo').addEventListener('click', undo);
-  document.getElementById('btnRedo').addEventListener('click', redo);
+  // Canvas actions (defensive optional chaining against stale HTML cache)
+  document.getElementById('btnSelectAll')?.addEventListener('click', selectAllTiles);
+  document.getElementById('btnDuplicateTile')?.addEventListener('click', duplicateSelectedTiles);
+  document.getElementById('btnRotateTile')?.addEventListener('click', rotateSelectedTiles);
+  document.getElementById('btnDeleteTile')?.addEventListener('click', deleteSelectedTiles);
+  document.getElementById('btnSubdivide')?.addEventListener('click', subdivideSelectedTile);
+  document.getElementById('btnMerge')?.addEventListener('click', mergeSelectedTiles);
+  document.getElementById('btnUndo')?.addEventListener('click', undo);
+  document.getElementById('btnRedo')?.addEventListener('click', redo);
 
   // Quick alignment & layout tools
-  document.getElementById('btnAlignLeft').addEventListener('click', () => alignSelectedTiles('left'));
-  document.getElementById('btnAlignCenterH').addEventListener('click', () => alignSelectedTiles('centerH'));
-  document.getElementById('btnAlignRight').addEventListener('click', () => alignSelectedTiles('right'));
-  document.getElementById('btnAlignTop').addEventListener('click', () => alignSelectedTiles('top'));
-  document.getElementById('btnAlignCenterV').addEventListener('click', () => alignSelectedTiles('centerV'));
-  document.getElementById('btnAlignBottom').addEventListener('click', () => alignSelectedTiles('bottom'));
-  document.getElementById('btnCenterInFrame').addEventListener('click', centerTilesInFrame);
-  document.getElementById('btnPackRow').addEventListener('click', () => packSelectedTiles('row'));
-  document.getElementById('btnPackCol').addEventListener('click', () => packSelectedTiles('col'));
-  document.getElementById('btnDistH').addEventListener('click', () => distributeSelectedTiles('h'));
-  document.getElementById('btnDistV').addEventListener('click', () => distributeSelectedTiles('v'));
+  document.getElementById('btnAlignLeft')?.addEventListener('click', () => alignSelectedTiles('left'));
+  document.getElementById('btnAlignCenterH')?.addEventListener('click', () => alignSelectedTiles('centerH'));
+  document.getElementById('btnAlignRight')?.addEventListener('click', () => alignSelectedTiles('right'));
+  document.getElementById('btnAlignTop')?.addEventListener('click', () => alignSelectedTiles('top'));
+  document.getElementById('btnAlignCenterV')?.addEventListener('click', () => alignSelectedTiles('centerV'));
+  document.getElementById('btnAlignBottom')?.addEventListener('click', () => alignSelectedTiles('bottom'));
+  document.getElementById('btnCenterInFrame')?.addEventListener('click', centerTilesInFrame);
+  document.getElementById('btnPackRow')?.addEventListener('click', () => packSelectedTiles('row'));
+  document.getElementById('btnPackCol')?.addEventListener('click', () => packSelectedTiles('col'));
+  document.getElementById('btnDistH')?.addEventListener('click', () => distributeSelectedTiles('h'));
+  document.getElementById('btnDistV')?.addEventListener('click', () => distributeSelectedTiles('v'));
 
   document.getElementById('selectFillStrategy').addEventListener('change', (e) => {
     state.fillStrategy = e.target.value;
