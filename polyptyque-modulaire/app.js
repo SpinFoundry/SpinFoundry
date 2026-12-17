@@ -66,6 +66,8 @@ let ui = {
   purePreview: false,
   selectedIds: new Set(),
   activeImageId: null,
+  hoveredTileId: null,
+  hoveredAction: null, // { action: 'delete'|'rotate', tileId }
   view: {
     offsetX: 120, // screen px of world (0,0)
     offsetY: 80,
@@ -724,6 +726,34 @@ function mergeSelectedTiles() {
 /*  Tile Actions (Rotate, Delete, Duplicate, Clear)                           */
 /* -------------------------------------------------------------------------- */
 
+function rotateSingleTile(tileId) {
+  const t = state.tiles.find(tile => tile.id === tileId);
+  if (!t || t.w === t.h) {
+    showToast('Ce panneau est carré (rotation sans effet).', 'warn');
+    return false;
+  }
+  const nw = t.h;
+  const nh = t.w;
+  const attempts = [
+    { x: t.x, y: t.y },
+    { x: round1(t.x + (t.w - nw) / 2), y: round1(t.y + (t.h - nh) / 2) },
+  ];
+  for (const pos of attempts) {
+    if (!hasCollision({ x: pos.x, y: pos.y, w: nw, h: nh }, new Set([t.id]))) {
+      t.x = pos.x;
+      t.y = pos.y;
+      t.w = nw;
+      t.h = nh;
+      pushHistory();
+      persistState();
+      syncAllUI();
+      return true;
+    }
+  }
+  showToast('Rotation impossible : manque de place autour de la tuile.', 'warn');
+  return false;
+}
+
 function rotateSelectedTiles() {
   if (!ui.selectedIds.size) return;
   let rotated = 0;
@@ -757,13 +787,92 @@ function rotateSelectedTiles() {
   }
 }
 
-function deleteSelectedTiles() {
-  if (!ui.selectedIds.size) return;
-  state.tiles = state.tiles.filter(t => !ui.selectedIds.has(t.id));
-  ui.selectedIds.clear();
+function deleteTileById(tileId) {
+  const before = state.tiles.length;
+  state.tiles = state.tiles.filter(t => t.id !== tileId);
+  if (state.tiles.length === before) return;
+  ui.selectedIds.delete(tileId);
+  if (ui.hoveredTileId === tileId) ui.hoveredTileId = null;
+  if (ui.hoveredAction?.tileId === tileId) ui.hoveredAction = null;
   pushHistory();
   persistState();
   syncAllUI();
+}
+
+function deleteSelectedTiles() {
+  if (!ui.selectedIds.size) return;
+  const count = ui.selectedIds.size;
+  state.tiles = state.tiles.filter(t => !ui.selectedIds.has(t.id));
+  ui.selectedIds.clear();
+  ui.hoveredTileId = null;
+  ui.hoveredAction = null;
+  pushHistory();
+  persistState();
+  syncAllUI();
+  if (count > 1) {
+    showToast(`${count} tuiles supprimées (Ctrl+Z pour annuler).`, 'ok');
+  }
+}
+
+function selectAllTiles() {
+  if (!state.tiles.length) return;
+  ui.selectedIds = new Set(state.tiles.map(t => t.id));
+  syncSelectionToolbar();
+  renderCanvas();
+}
+
+function duplicateSelectedTiles() {
+  const selected = state.tiles.filter(t => ui.selectedIds.has(t.id));
+  if (!selected.length) return;
+
+  const gap = state.project.gap;
+  const created = [];
+  for (const src of selected) {
+    const cat = state.catalog.find(c => formatKey(c.w, c.h) === formatKey(src.w, src.h));
+    if (cat && !canUseCatalogItem(cat, 1)) {
+      showToast(`Stock maximal atteint pour ${src.w}×${src.h} mm.`, 'warn');
+      continue;
+    }
+    // Prefer placing directly adjacent right or below, otherwise auto-place
+    const candidates = [
+      { x: round1(src.x + src.w + gap), y: src.y },
+      { x: src.x, y: round1(src.y + src.h + gap) },
+      { x: round1(src.x - src.w - gap), y: src.y },
+      { x: src.x, y: round1(src.y - src.h - gap) },
+    ];
+    let pos = candidates.find(p => !hasCollision({ x: p.x, y: p.y, w: src.w, h: src.h }));
+    if (!pos) pos = findAutoPlacement(src.w, src.h);
+
+    const copy = {
+      id: nextUid('tile'),
+      catalogId: src.catalogId,
+      w: src.w,
+      h: src.h,
+      x: pos.x,
+      y: pos.y,
+      imageId: src.imageId || null,
+    };
+    state.tiles.push(copy);
+    created.push(copy);
+  }
+
+  if (created.length > 0) {
+    ui.selectedIds = new Set(created.map(t => t.id));
+    pushHistory();
+    persistState();
+    syncAllUI();
+    showToast(`${created.length} tuile${created.length > 1 ? 's' : ''} dupliquée${created.length > 1 ? 's' : ''}.`, 'ok');
+  }
+}
+
+function nudgeSelectedTiles(dx, dy) {
+  const selected = state.tiles.filter(t => ui.selectedIds.has(t.id));
+  if (!selected.length) return;
+  const proposed = new Map();
+  for (const t of selected) {
+    proposed.set(t.id, { x: t.x + dx, y: t.y + dy });
+  }
+  applyTileLayoutProposal(proposed);
 }
 
 function addTileFromCatalog(catId) {
@@ -1407,6 +1516,64 @@ function renderCanvas() {
         ctx.textBaseline = 'top';
         ctx.fillText(label, bx + padX + dotSpace, by + padY);
       }
+
+      // Quick corner action buttons (× delete on every tile, ↻ rotate on hovered/selected rectangular tiles)
+      if (ui.mode === 'tiles') {
+        const btns = getTileActionButtons(tile);
+        if (btns.delRect) {
+          const r = btns.delRect;
+          const isDelHover = ui.hoveredAction?.action === 'delete' && ui.hoveredAction?.tileId === tile.id;
+          ctx.save();
+          ctx.fillStyle = isDelHover ? '#DC2626' : 'rgba(255, 255, 255, 0.88)';
+          ctx.strokeStyle = isDelHover ? '#B91C1C' : 'rgba(15, 23, 42, 0.25)';
+          ctx.lineWidth = 1 / ui.view.zoom;
+          ctx.beginPath();
+          if (ctx.roundRect) {
+            ctx.roundRect(r.x, r.y, r.w, r.h, 3.5 / ui.view.zoom);
+          } else {
+            ctx.rect(r.x, r.y, r.w, r.h);
+          }
+          ctx.fill();
+          ctx.stroke();
+
+          // Crisp × glyph drawn as vector lines
+          const pad = r.w * 0.28;
+          ctx.strokeStyle = isDelHover ? '#FFFFFF' : '#334155';
+          ctx.lineWidth = 1.6 / ui.view.zoom;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(r.x + pad, r.y + pad);
+          ctx.lineTo(r.x + r.w - pad, r.y + r.h - pad);
+          ctx.moveTo(r.x + r.w - pad, r.y + pad);
+          ctx.lineTo(r.x + pad, r.y + r.h - pad);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (btns.rotRect && (isSelected || ui.hoveredTileId === tile.id)) {
+          const r = btns.rotRect;
+          const isRotHover = ui.hoveredAction?.action === 'rotate' && ui.hoveredAction?.tileId === tile.id;
+          ctx.save();
+          ctx.fillStyle = isRotHover ? '#0F172A' : 'rgba(255, 255, 255, 0.88)';
+          ctx.strokeStyle = isRotHover ? '#0F172A' : 'rgba(15, 23, 42, 0.25)';
+          ctx.lineWidth = 1 / ui.view.zoom;
+          ctx.beginPath();
+          if (ctx.roundRect) {
+            ctx.roundRect(r.x, r.y, r.w, r.h, 3.5 / ui.view.zoom);
+          } else {
+            ctx.rect(r.x, r.y, r.w, r.h);
+          }
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = isRotHover ? '#FFFFFF' : '#334155';
+          ctx.font = `700 ${11 / ui.view.zoom}px system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('↻', r.x + r.w / 2, r.y + r.h / 2 + 0.5 / ui.view.zoom);
+          ctx.restore();
+        }
+      }
     }
   }
 
@@ -1555,6 +1722,55 @@ function renderCanvas() {
 /*  Pointer & Keyboard Interaction on Canvas                                  */
 /* -------------------------------------------------------------------------- */
 
+function getTileActionButtons(tile) {
+  const z = ui.view.zoom;
+  const wPx = tile.w * z;
+  const hPx = tile.h * z;
+  const btnPx = 17;
+  const marginPx = 4;
+  let delRect = null;
+  let rotRect = null;
+
+  if (wPx >= 28 && hPx >= 24) {
+    const s = btnPx / z;
+    const m = marginPx / z;
+    delRect = {
+      x: tile.x + tile.w - s - m,
+      y: tile.y + m,
+      w: s,
+      h: s,
+    };
+    if (tile.w !== tile.h && wPx >= 56) {
+      rotRect = {
+        x: delRect.x - s - (3 / z),
+        y: delRect.y,
+        w: s,
+        h: s,
+      };
+    }
+  }
+  return { delRect, rotRect };
+}
+
+function pointInRect(px, py, r) {
+  return r && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+function hitTestTileAction(wx, wy) {
+  if (ui.purePreview || ui.mode !== 'tiles') return null;
+  for (let i = state.tiles.length - 1; i >= 0; i--) {
+    const t = state.tiles[i];
+    const btns = getTileActionButtons(t);
+    if (pointInRect(wx, wy, btns.delRect)) {
+      return { action: 'delete', tile: t };
+    }
+    if ((ui.selectedIds.has(t.id) || ui.hoveredTileId === t.id) && pointInRect(wx, wy, btns.rotRect)) {
+      return { action: 'rotate', tile: t };
+    }
+  }
+  return null;
+}
+
 function hitTestTile(wx, wy) {
   for (let i = state.tiles.length - 1; i >= 0; i--) {
     const t = state.tiles[i];
@@ -1566,15 +1782,17 @@ function hitTestTile(wx, wy) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  // Move keyboard focus to canvas so Suppr/R/Ctrl+A/Arrows always target tiles, never a stale <input>
+  canvas.focus({ preventScroll: true });
+
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left;
   const sy = e.clientY - rect.top;
   const world = screenToWorld(sx, sy);
 
-  canvas.setPointerCapture(e.pointerId);
-
   // Middle click, Space+drag, or Pure Preview -> pan viewport
   if (e.button === 1 || ui.spacePressed || ui.purePreview) {
+    canvas.setPointerCapture(e.pointerId);
     ui.drag = {
       type: 'pan-view',
       startScreenX: sx,
@@ -1591,6 +1809,7 @@ canvas.addEventListener('pointerdown', (e) => {
       showToast('Importez d\'abord une image pour la caler.', 'warn');
       return;
     }
+    canvas.setPointerCapture(e.pointerId);
     ui.drag = {
       type: 'pan-image',
       imageId: activeEntry.id,
@@ -1602,10 +1821,23 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // Mode Tuiles
+  // Mode Tuiles: check quick corner buttons (× delete / ↻ rotate) first!
+  const actionHit = hitTestTileAction(world.x, world.y);
+  if (actionHit) {
+    if (actionHit.action === 'delete') {
+      deleteTileById(actionHit.tile.id);
+    } else if (actionHit.action === 'rotate') {
+      rotateSingleTile(actionHit.tile.id);
+    }
+    return;
+  }
+
+  canvas.setPointerCapture(e.pointerId);
+
   const hit = hitTestTile(world.x, world.y);
+  const additive = e.shiftKey || e.ctrlKey || e.metaKey;
   if (hit) {
-    if (e.shiftKey) {
+    if (additive) {
       if (ui.selectedIds.has(hit.id)) ui.selectedIds.delete(hit.id);
       else ui.selectedIds.add(hit.id);
     } else if (!ui.selectedIds.has(hit.id)) {
@@ -1627,10 +1859,11 @@ canvas.addEventListener('pointerdown', (e) => {
       invalid: false,
       moved: false,
     };
+    canvas.style.cursor = 'grabbing';
     syncSelectionToolbar();
     renderCanvas();
   } else {
-    if (!e.shiftKey) ui.selectedIds.clear();
+    if (!additive) ui.selectedIds.clear();
     ui.drag = {
       type: 'marquee',
       startWorld: world,
@@ -1641,12 +1874,46 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 
+canvas.addEventListener('dblclick', (e) => {
+  if (ui.purePreview || ui.mode !== 'tiles') return;
+  const rect = canvas.getBoundingClientRect();
+  const world = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+  if (hitTestTileAction(world.x, world.y)) return;
+  const hit = hitTestTile(world.x, world.y);
+  if (hit) {
+    rotateSingleTile(hit.id);
+  }
+});
+
 canvas.addEventListener('pointermove', (e) => {
-  if (!ui.drag) return;
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left;
   const sy = e.clientY - rect.top;
   const world = screenToWorld(sx, sy);
+
+  if (!ui.drag) {
+    if (!ui.purePreview && ui.mode === 'tiles' && !ui.spacePressed) {
+      const actionHit = hitTestTileAction(world.x, world.y);
+      const tileHit = hitTestTile(world.x, world.y);
+      const newHoverTile = tileHit ? tileHit.id : null;
+      const newAction = actionHit ? { action: actionHit.action, tileId: actionHit.tile.id } : null;
+
+      const changed =
+        newHoverTile !== ui.hoveredTileId ||
+        newAction?.action !== ui.hoveredAction?.action ||
+        newAction?.tileId !== ui.hoveredAction?.tileId;
+
+      ui.hoveredTileId = newHoverTile;
+      ui.hoveredAction = newAction;
+
+      if (newAction) canvas.style.cursor = 'pointer';
+      else if (newHoverTile) canvas.style.cursor = 'grab';
+      else canvas.style.cursor = 'default';
+
+      if (changed) renderCanvas();
+    }
+    return;
+  }
 
   if (ui.drag.type === 'pan-view') {
     ui.view.offsetX = ui.drag.origOffsetX + (sx - ui.drag.startScreenX);
@@ -1733,6 +2000,7 @@ canvas.addEventListener('pointerup', (e) => {
     }
     syncSelectionToolbar();
   } else if (drag.type === 'move-tiles') {
+    canvas.style.cursor = 'grab';
     if (drag.invalid) {
       // Revert to last valid positions
       for (const [id, orig] of drag.origPositions.entries()) {
@@ -1747,6 +2015,14 @@ canvas.addEventListener('pointerup', (e) => {
     }
   }
   renderCanvas();
+});
+
+canvas.addEventListener('pointerleave', () => {
+  if (ui.hoveredTileId || ui.hoveredAction) {
+    ui.hoveredTileId = null;
+    ui.hoveredAction = null;
+    renderCanvas();
+  }
 });
 
 canvas.addEventListener('wheel', (e) => {
@@ -1825,7 +2101,31 @@ window.addEventListener('keydown', (e) => {
   }
   if (ui.purePreview) return;
 
-  if (e.key.toLowerCase() === 'r') {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+    e.preventDefault();
+    selectAllTiles();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+    e.preventDefault();
+    duplicateSelectedTiles();
+    return;
+  }
+
+  const nudgeStep = e.shiftKey ? 5 : 1;
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    nudgeSelectedTiles(-nudgeStep, 0);
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    nudgeSelectedTiles(nudgeStep, 0);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    nudgeSelectedTiles(0, -nudgeStep);
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    nudgeSelectedTiles(0, nudgeStep);
+  } else if (e.key.toLowerCase() === 'r') {
     e.preventDefault();
     rotateSelectedTiles();
   } else if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -1918,20 +2218,46 @@ function renderCatalogList() {
     const used = getUsedCountForCatalogItem(cat);
     const hasLimit = cat.maxStock !== null && cat.maxStock !== '' && Number(cat.maxStock) > 0;
     const exhausted = hasLimit && used >= Number(cat.maxStock);
+    const isRect = cat.w !== cat.h;
+    const maxSide = Math.max(cat.w, cat.h);
+    const iconW = Math.max(8, Math.round((cat.w / maxSide) * 16));
+    const iconH = Math.max(8, Math.round((cat.h / maxSide) * 16));
 
     const row = document.createElement('div');
-    row.className = 'flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 transition-colors';
+    row.className = 'flex items-center justify-between gap-1.5 p-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 transition-colors';
 
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.disabled = exhausted;
     addBtn.className = `flex-1 text-left flex items-center gap-2 min-w-0 ${exhausted ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`;
     addBtn.innerHTML = `
-      <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-slate-100 text-slate-700 text-xs font-bold shrink-0">+</span>
+      <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-slate-100 text-slate-700 shrink-0">
+        <span style="display:inline-block;width:${iconW}px;height:${iconH}px;border:1.5px solid #334155;border-radius:1.5px;background:#fff;"></span>
+      </span>
       <span class="font-mono text-xs font-semibold text-slate-900 truncate">${cat.w} × ${cat.h} mm</span>
     `;
     addBtn.title = 'Cliquer pour placer cette tuile sur le plan de travail';
     addBtn.addEventListener('click', () => addTileFromCatalog(cat.id));
+
+    if (isRect) {
+      const orientBtn = document.createElement('button');
+      orientBtn.type = 'button';
+      orientBtn.className = 'w-6 h-6 inline-flex items-center justify-center rounded border border-slate-200 bg-slate-50 hover:bg-slate-200 text-slate-700 text-xs font-bold shrink-0 transition-colors';
+      orientBtn.textContent = '↻';
+      orientBtn.title = cat.w < cat.h
+        ? `Passer en paysage (${cat.h} × ${cat.w} mm)`
+        : `Passer en portrait (${cat.h} × ${cat.w} mm)`;
+      orientBtn.addEventListener('click', () => {
+        const tmp = cat.w;
+        cat.w = cat.h;
+        cat.h = tmp;
+        persistState();
+        renderCatalogList();
+      });
+      row.append(addBtn, orientBtn);
+    } else {
+      row.append(addBtn);
+    }
 
     const stockInput = document.createElement('input');
     stockInput.type = 'number';
@@ -1965,7 +2291,7 @@ function renderCatalogList() {
       renderCatalogList();
     });
 
-    row.append(addBtn, badge, stockInput, delBtn);
+    row.append(badge, stockInput, delBtn);
     container.appendChild(row);
   }
 }
@@ -1984,6 +2310,8 @@ function syncSelectionToolbar() {
     const el = document.getElementById(id);
     if (el) el.disabled = dis;
   };
+  setDis('btnSelectAll', state.tiles.length === 0);
+  setDis('btnDuplicateTile', n === 0);
   setDis('btnRotateTile', n === 0);
   setDis('btnDeleteTile', n === 0);
   setDis('btnSubdivide', n !== 1);
@@ -2326,6 +2654,8 @@ function wireEvents() {
   document.getElementById('btnExitPurePreview').addEventListener('click', () => togglePurePreview(false));
 
   // Canvas actions
+  document.getElementById('btnSelectAll').addEventListener('click', selectAllTiles);
+  document.getElementById('btnDuplicateTile').addEventListener('click', duplicateSelectedTiles);
   document.getElementById('btnRotateTile').addEventListener('click', rotateSelectedTiles);
   document.getElementById('btnDeleteTile').addEventListener('click', deleteSelectedTiles);
   document.getElementById('btnSubdivide').addEventListener('click', subdivideSelectedTile);

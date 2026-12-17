@@ -230,10 +230,12 @@
           Calepinage magnétique au millimètre, projection optique « fenêtre à carreaux » et gabarits 1:1 prêts à imprimer.
         </p>
       </div>
-      <div class="flex items-center gap-2 text-[11px] font-mono text-slate-500">
-        <span class="px-2 py-1 bg-white border border-slate-200 rounded">R : Pivoter</span>
+      <div class="flex items-center flex-wrap gap-1.5 text-[11px] font-mono text-slate-500">
+        <span class="px-2 py-1 bg-white border border-slate-200 rounded">R / 2×clic : Pivoter</span>
+        <span class="px-2 py-1 bg-white border border-slate-200 rounded">Ctrl+A : Tout sél.</span>
+        <span class="px-2 py-1 bg-white border border-slate-200 rounded">Ctrl+D : Dupliquer</span>
+        <span class="px-2 py-1 bg-white border border-slate-200 rounded">←↑→↓ : ±1 mm</span>
         <span class="px-2 py-1 bg-white border border-slate-200 rounded">Suppr : Retirer</span>
-        <span class="px-2 py-1 bg-white border border-slate-200 rounded">Espace : Déplacer vue</span>
         <span class="px-2 py-1 bg-white border border-slate-200 rounded">P : Aperçu pur</span>
       </div>
     </div>
@@ -388,7 +390,13 @@
               ↷
             </button>
             <span class="w-px h-5 bg-slate-200 mx-0.5"></span>
-            <button id="btnRotateTile" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Pivoter 90° (R)">
+            <button id="btnSelectAll" type="button" class="px-2 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Tout sélectionner (Ctrl+A)">
+              Tout sél.
+            </button>
+            <button id="btnDuplicateTile" type="button" disabled class="px-2 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Dupliquer la sélection (Ctrl+D)">
+              Dupliquer
+            </button>
+            <button id="btnRotateTile" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Pivoter 90° (R ou double-clic)">
               ↻ 90°
             </button>
             <button id="btnSubdivide" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Remplacer la tuile sélectionnée par des tuiles plus petites">
@@ -397,7 +405,7 @@
             <button id="btnMerge" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40" title="Fusionner la sélection en une tuile plus grande">
               Fusionner
             </button>
-            <button id="btnDeleteTile" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 text-red-600 rounded-lg hover:bg-red-50 disabled:opacity-40" title="Supprimer (Suppr)">
+            <button id="btnDeleteTile" type="button" disabled class="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 text-red-600 rounded-lg hover:bg-red-50 disabled:opacity-40" title="Supprimer la sélection (Suppr)">
               Suppr.
             </button>
           </div>
@@ -431,7 +439,7 @@
 
         <!-- Interactive Canvas Container -->
         <div class="relative bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-          <canvas id="workspaceCanvas" class="block w-full h-[560px] lg:h-[640px]"></canvas>
+          <canvas id="workspaceCanvas" tabindex="0" class="block w-full h-[560px] lg:h-[640px] focus:outline-none"></canvas>
 
           <!-- Pure Preview Exit Overlay -->
           <div id="purePreviewExit" class="hidden absolute top-4 right-4 z-10">
