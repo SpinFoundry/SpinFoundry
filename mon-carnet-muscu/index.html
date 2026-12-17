@@ -99,6 +99,27 @@
           </div>
         </div>
 
+        <!-- Séance Spéciale Maison -->
+        <div class="og-card maison-launch-card">
+          <div class="og-card-header" style="margin-bottom:8px;">
+            <div>
+              <span class="og-badge og-badge-maison">🏠 Séance Spéciale Maison</span>
+              <h2 class="og-h2" style="margin-top:6px;">Mobilité, Épaules &amp; Décompression</h2>
+              <p class="og-muted" style="margin:3px 0 0;font-size:12px;">
+                Élastique, KB 6 kg, mur &amp; sol • Enchaînement auto des exos timés + guidage vocal
+              </p>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top:10px;">
+            <button type="button" class="og-btn og-btn-maison" id="btnStartM" style="padding:11px;">
+              <span>🏠 Complète (~35 min)</span>
+            </button>
+            <button type="button" class="og-btn" id="btnStartMRush" style="padding:11px;">
+              <span>⚡ Rush (~20 min)</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Quick Last Session Summary -->
         <div class="og-card" id="lastSessionCard"></div>
 
@@ -133,10 +154,12 @@
         <div class="workout-hero">
           <div class="flex-between">
             <div style="min-width:0;">
-              <div class="flex-row">
+              <div class="flex-row flex-wrap" style="gap:6px;">
                 <span class="og-badge og-badge-accent" id="activePlanBadge">SÉANCE A</span>
                 <span class="og-badge mono tabular" id="activeClock">00:00</span>
                 <button type="button" class="og-btn og-btn-xs" id="btnWakeLock" title="Garder l'écran allumé">☀️ Écran</button>
+                <button type="button" class="og-btn og-btn-xs" id="btnTtsToggle" title="Annonces vocales (Text-to-Speech)">🔊 Voix ON</button>
+                <button type="button" class="og-btn og-btn-xs hidden" id="btnToggleRush" title="Basculer entre Complète et Rush">⚡ Rush</button>
               </div>
               <h2 class="og-h2" style="margin-top:6px;" id="activePlanTitle">Séance A</h2>
             </div>
@@ -173,20 +196,21 @@
     </section>
 
     <!-- ═══════════════════════════════════════════════
-         VIEW 2 : PROGRAMME (ÉDITEUR A / B)
+         VIEW 2 : PROGRAMME (ÉDITEUR A / B / MAISON)
          ═══════════════════════════════════════════════ -->
     <section id="view-plan" class="hidden">
       <div class="flex-between" style="margin-bottom:10px;">
         <div>
-          <h1 class="og-h1">Programme A / B</h1>
+          <h1 class="og-h1">Programme A / B / Maison</h1>
           <p class="og-muted" style="margin:2px 0 0;">Ajustez exercices, fourchettes, repos et réglages machines.</p>
         </div>
         <button type="button" class="og-btn og-btn-sm og-btn-primary" id="btnAddPlanExo">+ Exercice</button>
       </div>
 
-      <div class="seg-bar cols-2">
+      <div class="seg-bar cols-3">
         <button type="button" class="seg-btn active" data-plan-tab="A">Séance A</button>
         <button type="button" class="seg-btn" data-plan-tab="B">Séance B</button>
+        <button type="button" class="seg-btn" data-plan-tab="M">🏠 Maison</button>
       </div>
 
       <div id="planMetaCard" class="og-card"></div>
@@ -268,7 +292,7 @@
         <div class="og-card-header">
           <div>
             <h2 class="og-h2">Régularité (16 semaines)</h2>
-            <div class="og-label-sm">Bleu = Séance A • Vert = Séance B</div>
+            <div class="og-label-sm">Bleu = Séance A • Vert = Séance B • Violet = Maison</div>
           </div>
         </div>
         <div id="statsHeatmap"></div>
@@ -295,6 +319,7 @@
         <button type="button" class="filter-pill active" data-hfilter="all">Toutes</button>
         <button type="button" class="filter-pill" data-hfilter="A">Séance A</button>
         <button type="button" class="filter-pill" data-hfilter="B">Séance B</button>
+        <button type="button" class="filter-pill" data-hfilter="M">🏠 Maison</button>
         <button type="button" class="filter-pill" data-hfilter="pr">🏆 Avec PR</button>
         <button type="button" class="filter-pill" data-hfilter="sauna">Sauna</button>
       </div>
@@ -364,20 +389,22 @@
     </div>
   </nav>
 
-  <!-- Timed Exercise Live Countdown Banner (Planche latérale / Dead hang) -->
+  <!-- Timed Exercise Live Countdown Banner (Auto-chain + Audio + TTS) -->
   <div class="timed-banner hidden" id="timedBanner">
-    <div class="flex-between">
-      <div>
-        <div class="flex-row" style="gap:6px;">
+    <div class="flex-between" style="align-items:flex-start;gap:10px;">
+      <div style="min-width:0;flex:1;">
+        <div class="flex-row flex-wrap" style="gap:6px;">
           <span class="og-badge og-badge-accent" id="timedPhaseBadge">PRÊT</span>
-          <span style="font-size:13px;font-weight:700;" id="timedExoName">Planche latérale</span>
+          <span style="font-size:13px;font-weight:700;" id="timedExoName">Exercice timé</span>
         </div>
-        <div class="og-label-sm" id="timedSubLabel" style="margin-top:2px;">Mise en place...</div>
+        <div class="og-label-sm" id="timedSubLabel" style="margin-top:3px;line-height:1.35;">Mise en place...</div>
+        <div class="og-label-sm hidden" id="timedNextLabel" style="margin-top:3px;color:var(--accent);font-weight:700;"></div>
       </div>
-      <div class="flex-row" style="gap:8px;">
+      <div class="flex-row" style="gap:8px;flex-shrink:0;">
         <div class="timed-clock-big" id="timedClockDisplay">03</div>
-        <div style="display:flex;flex-direction:column;gap:4px;">
-          <button type="button" class="og-btn og-btn-xs og-btn-primary" id="btnTimedSkipPhase">Suivant</button>
+        <div class="timed-actions-col">
+          <button type="button" class="og-btn og-btn-xs" id="btnTimedPause">⏸ Pause</button>
+          <button type="button" class="og-btn og-btn-xs og-btn-primary" id="btnTimedSkipPhase">Suivant ⏭</button>
           <button type="button" class="og-btn og-btn-xs og-btn-danger" id="btnTimedStop">Stop</button>
         </div>
       </div>

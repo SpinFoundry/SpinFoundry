@@ -853,6 +853,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 }
 .heatmap-cell.type-A { background: var(--accent); border-color: var(--accent); }
 .heatmap-cell.type-B { background: var(--ok); border-color: var(--ok); }
+.heatmap-cell.type-M { background: #a855f7; border-color: #a855f7; }
 .heatmap-cell.type-other { background: var(--warn); border-color: var(--warn); }
 
 /* Bottom Navigation Bar (hidden during active workout) */
@@ -1074,4 +1075,47 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 }
 .variant-edit-note {
   grid-column: 1 / -1;
+}
+
+/* Séance Maison Accent & Timed Runner Controls */
+.maison-launch-card {
+  border-left: 3px solid #a855f7;
+}
+.og-badge-maison {
+  background: rgba(168, 85, 247, 0.16);
+  color: #c084fc;
+  border-color: rgba(168, 85, 247, 0.35);
+}
+[data-theme="light"] .og-badge-maison {
+  background: rgba(147, 51, 234, 0.12);
+  color: #7e22ce;
+  border-color: rgba(147, 51, 234, 0.3);
+}
+.og-btn-maison {
+  background: #9333ea;
+  border-color: #9333ea;
+  color: #ffffff;
+}
+.og-btn-maison:hover {
+  background: #7e22ce;
+  border-color: #7e22ce;
+}
+.timed-actions-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 78px;
+}
+.timed-banner.is-transition {
+  border-color: var(--warn);
+}
+.timed-banner.is-transition .timed-clock-big {
+  color: var(--warn);
+}
+.timed-banner.is-paused {
+  border-style: dashed;
+}
+.og-card.timed-running {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }

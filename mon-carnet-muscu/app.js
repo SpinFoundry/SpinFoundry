@@ -9,6 +9,7 @@
   const KEY_ACTIVE_WORKOUT = 'spinfoundry_mcm_active_workout_v2';
   const KEY_THEME = 'spinfoundry_mcm_theme';
   const KEY_ACCENT = 'spinfoundry_mcm_accent';
+  const KEY_TTS = 'spinfoundry_mcm_tts';
 
   const ACCENTS = [
     { id: 'blue', label: 'Bleu', hex: '#3b82f6' },
@@ -313,6 +314,275 @@
           note: 'Relâchement'
         }
       ]
+    },
+    M: {
+      id: 'M',
+      shortName: 'Séance Maison',
+      title: 'Séance Maison — Mobilité, Épaules & Décompression',
+      subtitle: 'Complet ~32–39 min / Rush ~19–23 min • Enchaînement auto & guidage vocal sur les exos timés',
+      warmup: 'Voix & enchaînement automatique actifs sur tous les exercices timés : touchez ▶ sur E1 (ou E2 en mode Rush) et sur #13 pour enchaîner sans toucher l’écran.',
+      exercises: [
+        // 0. Échauffement (~1,5–2 min complet / ~0,5–1 min rush)
+        {
+          id: 'm_e1_hop',
+          name: 'Sautiller sur place (rebonds doux)',
+          block: 'E1',
+          stage: '0. ÉCHAUFFEMENT (~1,5–2 min complet / ~0,5–1 min rush)',
+          priority: 'Option',
+          chain: 'jambes',
+          sets: 1, repMin: 45, repMax: 60, defaultReps: 45, restSec: 0,
+          isAssisted: false, isTimed: true, perSide: false,
+          cue: 'Avant-pied souple, réception silencieuse ; éviter dans les 30–60 min suivant le réveil (pression discale matinale).',
+          note: 'Debout · 45–60 s'
+        },
+        {
+          id: 'm_e2_moulin',
+          name: 'Moulin tibétain',
+          block: 'E2',
+          stage: '0. ÉCHAUFFEMENT (~1,5–2 min complet / ~0,5–1 min rush)',
+          priority: 'Socle',
+          chain: 'epaules',
+          sets: 1, repMin: 30, repMax: 45, defaultReps: 40, restSec: 0,
+          isAssisted: false, isTimed: true, perSide: false,
+          cue: "Pivoter sur la pointe du pied opposé si rotation du buste ; limiter l'amplitude arrière sur l'épaule droite.",
+          note: 'Debout · 30–45 s (modéré)'
+        },
+        // 1. Socle actif (~20–25 min complet / ~11–14 min rush)
+        {
+          id: 'm_01_band_pull_apart',
+          name: 'Band Pull-Apart (paumes vers le haut)',
+          block: '#1',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Socle',
+          chain: 'tirage',
+          sets: 2, repMin: 12, repMax: 15, restSec: 30,
+          isAssisted: false, isTimed: false, perSide: false,
+          cue: 'Pause 1–2 s omoplates serrées, épaules basses.',
+          note: 'Élastique (debout) · 2 × 12–15 lents'
+        },
+        {
+          id: 'm_02_band_dislocates',
+          name: 'Band Dislocates partiels',
+          block: '#2',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Socle',
+          chain: 'epaules',
+          sets: 2, repMin: 10, repMax: 10, restSec: 30,
+          isAssisted: false, isTimed: false, perSide: false,
+          cue: 'Prise large, arrêt au-dessus de la tête, côtes rentrées.',
+          note: 'Élastique (debout) · 2 × 10 lents'
+        },
+        {
+          id: 'm_03_pull_apart_x',
+          name: 'Pull-Apart en diagonale (X)',
+          block: '#3',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Option',
+          chain: 'tirage',
+          sets: 2, repMin: 8, repMax: 10, restSec: 30,
+          isAssisted: false, isTimed: false, perSide: true,
+          cue: "Un bras haut/extérieur, l'autre bas/extérieur ; alterner le sens.",
+          note: 'Élastique (debout) · 2 × 8–10 / diagonale'
+        },
+        {
+          id: 'm_04_bow_thoracic',
+          name: "Tir à l'arc thoracique (suivi du regard)",
+          block: '#4',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Socle',
+          chain: 'tirage',
+          sets: 2, repMin: 8, repMax: 8, restSec: 30,
+          isAssisted: false, isTimed: false, perSide: true,
+          cue: 'Bassin figé, bras avant tendu, suivre le coude arrière des yeux.',
+          note: 'Élastique (chevalier) · 2 × 8 / côté'
+        },
+        {
+          id: 'm_05_kb_halo',
+          name: 'Kettlebell Halo',
+          block: '#5',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Socle',
+          chain: 'epaules',
+          sets: 2, repMin: 6, repMax: 6, defaultWeight: 6, restSec: 30,
+          isAssisted: false, isTimed: false, perSide: true,
+          cue: 'Fessier arrière serré pour verrouiller le bassin sans cambrer.',
+          note: 'KB 6 kg (chevalier) · 2 × 6 tours / sens'
+        },
+        {
+          id: 'm_06_cossack_squat',
+          name: 'Cossack Squat lent',
+          block: '#6',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Option',
+          chain: 'jambes',
+          sets: 2, repMin: 6, repMax: 6, defaultWeight: 6, restSec: 45,
+          isAssisted: false, isTimed: false, perSide: true,
+          cue: 'Pause 1–2 s en bas ; stop avant la bascule du bassin.',
+          note: 'KB 6 kg (debout) · 2 × 6 / côté'
+        },
+        {
+          id: 'm_07_wall_sit',
+          name: 'Chaise contre le mur',
+          block: '#7',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Socle',
+          chain: 'jambes',
+          sets: 2, repMin: 45, repMax: 60, defaultReps: 45, restSec: 30,
+          isAssisted: false, isTimed: true, perSide: false,
+          cue: 'Dos neutre plaqué. (Variante soléaire : montées lentes sur pointes pendant la tenue).',
+          note: 'Mur · 2 × 45–60 s (repos 30 s)'
+        },
+        {
+          id: 'm_08_tibialis_raises',
+          name: 'Tibialis Raises au mur',
+          block: '#8',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Option',
+          chain: 'jambes',
+          sets: 2, repMin: 15, repMax: 20, restSec: 30,
+          isAssisted: false, isTimed: false, perSide: false,
+          cue: 'Talons à ~30–40 cm du mur, pause 1 s pointes relevées.',
+          note: 'Mur · 2 × 15–20 lents'
+        },
+        {
+          id: 'm_09_shin_box',
+          name: 'Shin Box Switches (90/90)',
+          block: '#9',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Socle',
+          chain: 'jambes',
+          sets: 2, repMin: 8, repMax: 8, restSec: 30,
+          isAssisted: false, isTimed: false, perSide: false,
+          cue: 'Bascule fluide rotation interne/externe, buste grand.',
+          note: 'Sol (assis) · 2 × 8 passages lents'
+        },
+        {
+          id: 'm_10_fire_hydrant',
+          name: 'Fire Hydrant lent',
+          block: '#10',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Option',
+          chain: 'jambes',
+          sets: 2, repMin: 6, repMax: 8, restSec: 30,
+          isAssisted: false, isTimed: false, perSide: true,
+          cue: 'Bassin horizontal, amplitude strictement sous le frein ; reculer légèrement le genou mobile si besoin.',
+          note: 'Sol (4 pattes) · 2 × 6–8 / côté (pause 2 s)'
+        },
+        {
+          id: 'm_11_knuckle_raises',
+          name: 'First Knuckle Raises',
+          block: '#11',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Option',
+          chain: 'bras',
+          sets: 2, repMin: 10, repMax: 10, restSec: 30,
+          isAssisted: false, isTimed: false, perSide: false,
+          cue: 'Doigts écartés, coudes tendus, descente freinée ; doser en avançant/reculant les genoux.',
+          note: 'Sol (4 pattes) · 2 × 10 lents'
+        },
+        {
+          id: 'm_12_scapular_pushups',
+          name: 'Scapular Push-ups',
+          block: '#12',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Socle',
+          chain: 'poussee',
+          sets: 2, repMin: 12, repMax: 12, restSec: 30,
+          isAssisted: false, isTimed: false, perSide: false,
+          cue: 'Bras tendus, glissement pur des omoplates.',
+          note: 'Poignées (sol) · 2 × 12 lents'
+        },
+        // 2. Étirements & décompression (~10,5–12 min complet / ~7–8 min rush)
+        {
+          id: 'm_13_chevalier_3t',
+          name: 'Chevalier servant en 3 temps',
+          block: '#13',
+          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+          priority: 'Socle',
+          chain: 'jambes',
+          sets: 1, repMin: 70, repMax: 70, defaultReps: 70, restSec: 0,
+          isAssisted: false, isTimed: true, perSide: true,
+          phases: [
+            { label: 'Neutre', sec: 30, cue: '30 s bassin neutre, sans creuser les lombaires' },
+            { label: 'Rétroversion', sec: 30, cue: '30 s rétroversion du bassin, fessier engagé' },
+            { label: 'Anté / Rétro', sec: 10, cue: '10 s bascules douces antéversion et rétroversion' }
+          ],
+          cue: 'Éviter de creuser les lombaires pendant les 30 s initiales et en fin de bascule.',
+          note: 'Sol (genou) · Par jambe : 30 s neutre + 30 s rétro + 10 s anté/rétro (~2m30)'
+        },
+        {
+          id: 'm_14_cat_cow',
+          name: 'Chat-vache',
+          block: '#14',
+          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+          priority: 'Socle',
+          chain: 'gainage',
+          sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0,
+          isAssisted: false, isTimed: true, perSide: false,
+          cue: "Rester dans les ~70–80 % centraux de l'amplitude (pas de butée forcée sur L5-S1).",
+          note: 'Sol (4 pattes) · 10 cycles lents (~1 min)'
+        },
+        {
+          id: 'm_15_child_pose',
+          name: "Posture de l'enfant",
+          block: '#15',
+          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+          priority: 'Socle',
+          chain: 'gainage',
+          sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0,
+          isAssisted: false, isTimed: true, perSide: false,
+          cue: 'Genoux largement écartés pour limiter la flexion lombaire passive.',
+          note: 'Sol (4 pattes) · ~1 min'
+        },
+        {
+          id: 'm_16_frog_rocking',
+          name: 'Frog Rocking (en sortie de #15)',
+          block: '#16',
+          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+          priority: 'Socle',
+          chain: 'jambes',
+          sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0,
+          isAssisted: false, isTimed: true, perSide: false,
+          cue: "Repars genoux déjà écartés, buste légèrement relevé sur mains ou avant-bras (gros orteils proches au début). Recule le bassin vers les talons sur l'expiration et stoppe avant que L5-S1 ne s'arrondisse.",
+          note: 'Sol (4 pattes) · 8–10 va-et-vient lents (~1 min)'
+        },
+        {
+          id: 'm_17_elephant_walk',
+          name: 'Elephant Walk',
+          block: '#17',
+          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+          priority: 'Option',
+          chain: 'jambes',
+          sets: 2, repMin: 10, repMax: 12, restSec: 20,
+          isAssisted: false, isTimed: false, perSide: true,
+          cue: 'Mains assez hautes pour garder le dos plat ; tendre une jambe à la fois. Stop si picotement électrique (tension sciatique).',
+          note: 'Canapé / chaise (debout) · 2 × 10 alternances (ou 1 × 12 / jambe, ~1m30–2 min)'
+        },
+        {
+          id: 'm_18_thoracic_ext',
+          name: 'Extension thoracique',
+          block: '#18',
+          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+          priority: 'Option',
+          chain: 'epaules',
+          sets: 2, repMin: 6, repMax: 8, restSec: 20,
+          isAssisted: false, isTimed: false, perSide: false,
+          cue: "Fessiers engagés (légère rétroversion) ; coudes serrés et amplitude réduite si l'épaule droite tire.",
+          note: 'Canapé / chaise (à genoux) · 2 × 6–8 cycles respiratoires (~2 min)'
+        },
+        {
+          id: 'm_19_decomp_90_90',
+          name: 'Décompression 90/90',
+          block: '#19',
+          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+          priority: 'Finition',
+          chain: 'gainage',
+          sets: 1, repMin: 120, repMax: 120, defaultReps: 120, restSec: 0,
+          isAssisted: false, isTimed: true, perSide: false,
+          cue: 'Mollets sur le support, hanches et genoux à 90°, respiration lente (4 s inspi / 6 s expi).',
+          note: 'Canapé / chaise (dos au sol) · 2 min (4 s inspi / 6 s expi)'
+        }
+      ]
     }
   };
 
@@ -405,6 +675,8 @@
   let currentUsername = localStorage.getItem(KEY_ACTIVE_USER) || '';
   let theme = localStorage.getItem(KEY_THEME) || 'dark';
   let accent = localStorage.getItem(KEY_ACCENT) || '#3b82f6';
+  let ttsEnabled = localStorage.getItem(KEY_TTS) !== 'false';
+  let cachedFrVoice = null;
 
   let plans = cloneDefaultPlans();
   let sessions = [];
@@ -587,6 +859,18 @@
         else listA.push(copy);
       }
     }
+
+    // Non-destructive injection of Séance Spéciale Maison (Plan M)
+    if (!plans.M || !Array.isArray(plans.M.exercises) || plans.M.exercises.length === 0) {
+      plans.M = JSON.parse(JSON.stringify(DEFAULT_PLANS.M));
+    } else {
+      // Ensure multi-phase metadata stays intact on Chevalier servant en 3 temps
+      const defChevalier = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_13_chevalier_3t');
+      const curChevalier = plans.M.exercises.find((e) => e.id === 'm_13_chevalier_3t');
+      if (defChevalier && curChevalier && !Array.isArray(curChevalier.phases)) {
+        curChevalier.phases = JSON.parse(JSON.stringify(defChevalier.phases));
+      }
+    }
   }
 
   function loadLocalCache() {
@@ -616,11 +900,12 @@
         if (parsed && parsed.id && Array.isArray(parsed.exercises)) {
           activeWorkout = parsed;
           activeWorkout.exercises.forEach((wEx) => {
-            if (!wEx.variants) {
-              const pEx = findPlanExercise(wEx.planExerciseId || wEx.exerciseId);
-              if (pEx && Array.isArray(pEx.variants)) {
-                wEx.variants = JSON.parse(JSON.stringify(pEx.variants));
-              }
+            const pEx = findPlanExercise(wEx.planExerciseId || wEx.exerciseId);
+            if (!wEx.variants && pEx && Array.isArray(pEx.variants)) {
+              wEx.variants = JSON.parse(JSON.stringify(pEx.variants));
+            }
+            if (!wEx.phases && pEx && Array.isArray(pEx.phases)) {
+              wEx.phases = JSON.parse(JSON.stringify(pEx.phases));
             }
           });
         }
@@ -672,6 +957,7 @@
 
   function inferPlanFromName(name) {
     const n = (name || '').toLowerCase();
+    if (n.includes('maison')) return 'M';
     if (n.includes('séance a') || n.includes('seance a')) return 'A';
     if (n.includes('séance b') || n.includes('seance b')) return 'B';
     return null;
@@ -708,7 +994,7 @@
       map.set(entry.id, entry);
     };
 
-    ['A', 'B'].forEach((pKey) => {
+    ['A', 'B', 'M'].forEach((pKey) => {
       (plans[pKey]?.exercises || []).forEach((ex) => {
         if (Array.isArray(ex.variants) && ex.variants.length > 0) {
           ex.variants.forEach((v) => {
@@ -740,7 +1026,7 @@
   }
 
   function findPlanExercise(exerciseId) {
-    for (const pKey of ['A', 'B']) {
+    for (const pKey of ['A', 'B', 'M']) {
       const list = plans[pKey]?.exercises || [];
       for (const ex of list) {
         if (ex.id === exerciseId) return ex;
@@ -792,7 +1078,7 @@
   }
 
   /* ═══════════════════════════════════════════════
-     4. AUDIO BEEP (SINGLETON), HAPTIC & WAKE LOCK
+     4. AUDIO CUES (SINGLETON), TTS, HAPTIC & WAKE LOCK
      ═══════════════════════════════════════════════ */
   function getSharedAudioContext() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -806,25 +1092,109 @@
     return sharedAudioCtx;
   }
 
-  function playShortCueBeep(freq = 660) {
-    try {
-      if (navigator.vibrate) navigator.vibrate(45);
-    } catch (_) {}
+  function playToneSequence(notes, volume = 0.08, type = 'sine') {
     try {
       const ctx = getSharedAudioContext();
       if (!ctx) return;
       const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.11);
+      notes.forEach(([freq, offsetSec, durSec]) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now + offsetSec);
+        gain.gain.setValueAtTime(volume, now + offsetSec);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offsetSec + durSec);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offsetSec);
+        osc.stop(now + offsetSec + durSec + 0.015);
+      });
     } catch (_) {}
+  }
+
+  function playShortCueBeep(freq = 660) {
+    try { if (navigator.vibrate) navigator.vibrate(45); } catch (_) {}
+    playToneSequence([[freq, 0, 0.1]], 0.07, 'sine');
+  }
+
+  function playCountdownTick() {
+    try { if (navigator.vibrate) navigator.vibrate(25); } catch (_) {}
+    playToneSequence([[523.25, 0, 0.075]], 0.07, 'triangle');
+  }
+
+  function playGoBeep() {
+    try { if (navigator.vibrate) navigator.vibrate(80); } catch (_) {}
+    playToneSequence([[659.25, 0, 0.09], [880, 0.09, 0.16]], 0.1, 'sine');
+  }
+
+  function playPhaseSwitchBeep() {
+    try { if (navigator.vibrate) navigator.vibrate([60, 50, 60]); } catch (_) {}
+    playToneSequence([[739.99, 0, 0.1], [987.77, 0.12, 0.15]], 0.09, 'sine');
+  }
+
+  function playExerciseCompleteChime() {
+    try { if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 140]); } catch (_) {}
+    playToneSequence([
+      [880, 0, 0.11],
+      [1046.5, 0.12, 0.11],
+      [1318.51, 0.24, 0.22]
+    ], 0.095, 'sine');
+  }
+
+  function cleanSpeechName(raw) {
+    return String(raw || '')
+      .replace(/\(en sortie de #[0-9]+\)/gi, '')
+      .replace(/#[0-9]+/g, '')
+      .replace(/90\/90/g, '90 90')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function pickFrenchVoice() {
+    if (!('speechSynthesis' in window)) return null;
+    try {
+      const voices = window.speechSynthesis.getVoices() || [];
+      if (!voices.length) return cachedFrVoice;
+      const frVoices = voices.filter((v) => (v.lang || '').toLowerCase().startsWith('fr'));
+      if (!frVoices.length) return null;
+      cachedFrVoice =
+        frVoices.find((v) => (v.lang || '').toLowerCase() === 'fr-fr' && v.localService)
+        || frVoices.find((v) => (v.lang || '').toLowerCase() === 'fr-fr')
+        || frVoices[0];
+      return cachedFrVoice;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function unlockAudioAndSpeech() {
+    getSharedAudioContext();
+    pickFrenchVoice();
+  }
+
+  function speakText(text) {
+    if (!ttsEnabled || !text || !('speechSynthesis' in window)) return;
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(String(text));
+      utter.lang = 'fr-FR';
+      const voice = pickFrenchVoice();
+      if (voice) utter.voice = voice;
+      utter.rate = 1.04;
+      utter.pitch = 1.0;
+      utter.volume = 1.0;
+      synth.speak(utter);
+    } catch (_) {}
+  }
+
+  function updateTtsToggleButton() {
+    const btn = $('btnTtsToggle');
+    if (!btn) return;
+    const supported = 'speechSynthesis' in window;
+    btn.classList.toggle('hidden', !supported);
+    btn.classList.toggle('og-btn-primary', ttsEnabled);
+    btn.textContent = ttsEnabled ? '🔊 Voix ON' : '🔇 Voix OFF';
   }
 
   async function requestWakeLock() {
@@ -1422,11 +1792,17 @@
     );
     const lastSess = sortedSessions[0] || null;
     const lastMeta = parseSessionMeta(lastSess);
-    const nextKey = lastMeta.plan === 'A' ? 'B' : 'A';
+    // Keep A <-> B gym rotation unaffected by Maison (M) sessions
+    const lastGymSess = sortedSessions.find((s) => {
+      const p = parseSessionMeta(s).plan;
+      return p === 'A' || p === 'B';
+    }) || null;
+    const lastGymPlan = lastGymSess ? parseSessionMeta(lastGymSess).plan : null;
+    const nextKey = lastGymPlan === 'A' ? 'B' : 'A';
     const nextPlan = plans[nextKey] || plans.A;
 
-    $('suggestedBadge').textContent = lastSess
-      ? `Prochaine conseillée (après Séance ${lastMeta.plan || '?'})`
+    $('suggestedBadge').textContent = lastGymSess
+      ? `Prochaine conseillée (après Séance ${lastGymPlan})`
       : 'Première séance conseillée';
     $('suggestedTitle').textContent = nextPlan.title;
     $('suggestedSubtitle').textContent = nextPlan.subtitle;
@@ -1461,11 +1837,13 @@
     }
   }
 
-  function startWorkout(planKey) {
+  function startWorkout(planKey, options = {}) {
     const plan = plans[planKey];
     if (!plan) return;
+    const rushMode = Boolean(options.rush);
+    unlockAudioAndSpeech();
 
-    // Always load ALL exercises including Option blocks (user can skip any Option in 1 tap)
+    // Always load ALL exercises including Option blocks (in Rush mode, Options start skipped and remain 1-tap restorable)
     const workoutExercises = plan.exercises.map((ex) => {
       const hasVariants = Array.isArray(ex.variants) && ex.variants.length > 1;
       const activeVar = hasVariants ? ex.variants[0] : null;
@@ -1474,11 +1852,15 @@
       const activeNote = activeVar ? (activeVar.note ?? ex.note ?? '') : (ex.note || '');
       const prev = getPreviousExerciseData(activeId);
       const sets = [];
+      const fallbackWeight = ex.isTimed
+        ? '0'
+        : (ex.defaultWeight !== undefined && ex.defaultWeight !== null ? String(ex.defaultWeight) : '');
+      const fallbackReps = String(ex.defaultReps || ex.repMin || 10);
       for (let i = 0; i < (ex.sets || 3); i++) {
         const prevSet = prev.lastSets[i] || prev.lastSets[prev.lastSets.length - 1] || null;
         sets.push({
-          weight_kg: prevSet ? String(prevSet.weight_kg) : (ex.isTimed ? '0' : ''),
-          reps: prevSet ? String(prevSet.reps) : String(ex.repMin || 10),
+          weight_kg: prevSet ? String(prevSet.weight_kg) : fallbackWeight,
+          reps: prevSet ? String(prevSet.reps) : fallbackReps,
           prevText: prevSet
             ? (ex.isTimed ? `${prevSet.reps}s` : `${prevSet.weight_kg}×${prevSet.reps}`)
             : '—',
@@ -1502,13 +1884,14 @@
         isAssisted: Boolean(ex.isAssisted),
         isTimed: Boolean(ex.isTimed),
         perSide: Boolean(ex.perSide),
+        phases: Array.isArray(ex.phases) ? JSON.parse(JSON.stringify(ex.phases)) : null,
         cue: ex.cue || '',
         note: activeNote,
         variants: hasVariants ? JSON.parse(JSON.stringify(ex.variants)) : null,
         advice: prev.advice,
         progressionApplied: false,
         cueOpen: false,
-        skipped: false,
+        skipped: rushMode && ex.priority === 'Option',
         forceExpanded: false,
         sets
       };
@@ -1517,7 +1900,8 @@
     activeWorkout = {
       id: 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       planKey,
-      name: plan.title,
+      rushMode,
+      name: rushMode ? `${plan.shortName} (Rush)` : plan.title,
       warmup: plan.warmup,
       warmupDone: false,
       restEndTime: 0,
@@ -1529,6 +1913,25 @@
     requestWakeLock();
     renderWorkoutView();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function toggleRushMode() {
+    if (!activeWorkout || activeWorkout.planKey !== 'M') return;
+    activeWorkout.rushMode = !activeWorkout.rushMode;
+    const plan = plans.M || DEFAULT_PLANS.M;
+    activeWorkout.name = activeWorkout.rushMode ? `${plan.shortName} (Rush)` : plan.title;
+    activeWorkout.exercises.forEach((ex) => {
+      if (ex.priority !== 'Option') return;
+      const hasDone = ex.sets.some((s) => s.done);
+      if (activeWorkout.rushMode) {
+        if (!hasDone) ex.skipped = true;
+      } else {
+        ex.skipped = false;
+      }
+    });
+    saveActiveWorkout();
+    renderActiveWorkout();
+    showToast(activeWorkout.rushMode ? 'Mode Rush activé (options masquées)' : 'Mode Complet activé (toutes les options affichées)');
   }
 
   function getActiveExerciseGroups() {
@@ -1645,7 +2048,7 @@
       if (!s.warmup) workCounter++;
       const badgeLabel = s.warmup ? 'W' : String(workCounter);
       const thirdColHtml = ex.isTimed
-        ? `<button type="button" class="timed-start-btn" data-start-timed="${exIdx}:${sIdx}">▶ ${escapeHtml(s.reps || ex.repMin || 30)}s</button>`
+        ? `<button type="button" class="timed-start-btn" data-start-timed="${exIdx}:${sIdx}">▶ ${Array.isArray(ex.phases) && ex.phases.length ? `3 temps (${escapeHtml(s.reps || ex.repMin || 70)}s)` : `${escapeHtml(s.reps || ex.repMin || 30)}s`}</button>`
         : `<input type="number" step="0.5" min="0" inputmode="decimal"
             class="og-input og-input-num"
             placeholder="kg"
@@ -1676,6 +2079,7 @@
       <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:5px;">
         ${!inGroup ? `<span class="og-badge og-badge-accent">${escapeHtml(ex.block || 'BLOC')}</span>` : ''}
         <span class="og-badge chain-${escapeHtml(ex.chain)}">${escapeHtml(CHAIN_LABELS[ex.chain] || ex.chain)}</span>
+        ${ex.isTimed && activeWorkout?.planKey === 'M' ? '<span class="og-badge og-badge-maison">🔁 Auto</span>' : ''}
         ${ex.priority === 'Option' ? '<span class="og-badge og-badge-warn">OPTION · Zappable</span>' : ''}
         ${ex.priority === 'Finition' ? '<span class="og-badge og-badge-ok">Finition</span>' : ''}
         ${ex.cue ? `<button type="button" class="og-btn og-btn-xs og-btn-ghost" data-toggle-cue="${exIdx}" style="padding:2px 6px;font-size:11px;">ⓘ Repère</button>` : ''}
@@ -1744,18 +2148,33 @@
       </div>
     `;
 
+    const isRunningTimed = activeTimedSet && activeTimedSet.exIdx === exIdx;
     if (inGroup) {
-      return `<div class="block-exo-item">${innerHtml}</div>`;
+      return `<div class="block-exo-item" data-exo-idx="${exIdx}">${innerHtml}</div>`;
     }
-    return `<article class="og-card ${ex.priority === 'Option' ? 'is-option' : ''}">${innerHtml}</article>`;
+    return `<article class="og-card ${ex.priority === 'Option' ? 'is-option' : ''} ${isRunningTimed ? 'timed-running' : ''}" data-exo-idx="${exIdx}">${innerHtml}</article>`;
   }
 
   function renderActiveWorkout() {
     if (!activeWorkout) return;
-    $('activePlanBadge').textContent = 'SÉANCE ' + activeWorkout.planKey;
+    const isMaison = activeWorkout.planKey === 'M';
+    const badgeEl = $('activePlanBadge');
+    badgeEl.textContent = isMaison
+      ? (activeWorkout.rushMode ? '⚡ MAISON RUSH' : '🏠 MAISON')
+      : ('SÉANCE ' + activeWorkout.planKey);
+    badgeEl.className = 'og-badge ' + (isMaison ? 'og-badge-maison' : 'og-badge-accent');
+
+    const rushBtn = $('btnToggleRush');
+    if (rushBtn) {
+      rushBtn.classList.toggle('hidden', !isMaison);
+      rushBtn.classList.toggle('og-btn-primary', Boolean(activeWorkout.rushMode));
+      rushBtn.textContent = activeWorkout.rushMode ? '⚡ Rush ON' : '⚡ Rush';
+    }
+    updateTtsToggleButton();
+
     $('activePlanTitle').textContent = activeWorkout.name;
     $('activeWarmupText').textContent = activeWorkout.warmup || '';
-    $('warmupCard').classList.toggle('hidden', Boolean(activeWorkout.warmupDone));
+    $('warmupCard').classList.toggle('hidden', Boolean(activeWorkout.warmupDone) || !activeWorkout.warmup);
 
     updateActiveProgressBar();
 
@@ -1958,73 +2377,297 @@
     }
   }
 
-  /* Built-in Timed Exercise Runner (Planche latérale / Dead hang) */
-  function startTimedSet(exIdx, sIdx) {
+  /* Built-in Timed Exercise Runner with Multi-Phase, Auto-Chain, Audio Signals & TTS */
+  function getNextChainInfo(exIdx, sIdx) {
+    if (!activeWorkout) return { type: 'none' };
+    const ex = activeWorkout.exercises[exIdx];
+    const groups = getActiveExerciseGroups();
+    const grp = groups.find((g) => g.indices.includes(exIdx));
+    const inSuperset = Boolean(grp && grp.indices.length > 1);
+
+    // 1. Next unchecked working set in the same solo timed exercise (e.g. Chaise contre le mur S1 -> S2)
+    if (ex && !inSuperset) {
+      for (let i = sIdx + 1; i < ex.sets.length; i++) {
+        if (!ex.sets[i].done && !ex.sets[i].warmup) {
+          return {
+            type: 'same-exo-set',
+            exIdx,
+            sIdx: i,
+            ex,
+            restSec: Math.max(5, Number(ex.restSec) || 30)
+          };
+        }
+      }
+    }
+
+    // 2. Next non-skipped exercise with an unchecked working set
+    for (let i = exIdx + 1; i < activeWorkout.exercises.length; i++) {
+      const nextEx = activeWorkout.exercises[i];
+      if (!nextEx || nextEx.skipped) continue;
+      const nextSIdx = nextEx.sets.findIndex((st) => !st.done && !st.warmup);
+      if (nextSIdx !== -1) {
+        return {
+          type: nextEx.isTimed ? 'next-timed-exo' : 'next-manual-exo',
+          exIdx: i,
+          sIdx: nextSIdx,
+          ex: nextEx
+        };
+      }
+    }
+
+    return { type: 'workout-done' };
+  }
+
+  function buildTimedSteps(ex, sIdx, durationSec, options = {}) {
+    const steps = [];
+    const spokenName = cleanSpeechName(ex.name);
+    const shortSupport = ex.note ? ex.note.split('·')[0].trim() : '';
+
+    // Initial prep / rest / transition step
+    if (options.autoChain === 'same-exo-rest') {
+      const rSec = Math.max(5, Number(options.restSec) || Number(ex.restSec) || 30);
+      steps.push({
+        kind: 'rest',
+        badge: 'REPOS',
+        sub: `Repos ${rSec} s avant série ${sIdx + 1}/${ex.sets.length} — ${ex.name}`,
+        sec: rSec,
+        speech: `Terminé ! Repos ${rSec} secondes. Prochaine série : ${spokenName}.`,
+        sound: 'complete'
+      });
+    } else if (options.autoChain === 'next-exo') {
+      const tSec = Number(options.transitionSec) || 8;
+      steps.push({
+        kind: 'transition',
+        badge: 'SUIVANT',
+        sub: `Mise en place : ${ex.name}${shortSupport ? ' (' + shortSupport + ')' : ''}`,
+        sec: tSec,
+        speech: `Terminé ! Prochain exercice : ${spokenName}. En place !`,
+        sound: 'complete'
+      });
+    } else {
+      steps.push({
+        kind: 'prep',
+        badge: 'PRÊT',
+        sub: `Mettez-vous en position${shortSupport ? ' — ' + shortSupport : ''}...`,
+        sec: 3,
+        speech: `${spokenName}. En position !`,
+        sound: 'prep'
+      });
+    }
+
+    // Multi-phase exercise (e.g. Chevalier servant en 3 temps: 30s neutre + 30s rétro + 10s anté/rétro)
+    if (Array.isArray(ex.phases) && ex.phases.length > 0) {
+      const totalSides = ex.perSide ? 2 : 1;
+      for (let side = 1; side <= totalSides; side++) {
+        if (side === 2) {
+          steps.push({
+            kind: 'switch',
+            badge: 'CHANGER',
+            sub: 'Changez de jambe, mettez-vous en place...',
+            sec: 6,
+            speech: 'Changez de jambe !',
+            sound: 'switch'
+          });
+        }
+        ex.phases.forEach((p, pIdx) => {
+          const pSec = Math.max(3, Number(p.sec) || 15);
+          const sidePrefix = totalSides > 1 ? `JAMBE ${side} · ` : '';
+          const spokenSide = totalSides > 1 && pIdx === 0 ? `Jambe ${side}, ` : '';
+          steps.push({
+            kind: 'hold',
+            badge: `${sidePrefix}${String(p.label || 'PHASE').toUpperCase()}`,
+            sub: p.cue || p.label || ex.cue || '',
+            sec: pSec,
+            speech: `${pIdx === 0 && side === 1 ? 'C’est parti ! ' : ''}${spokenSide}${p.label}, ${pSec} secondes.`,
+            sound: pIdx === 0 ? 'go' : 'switch'
+          });
+        });
+      }
+      return steps;
+    }
+
+    // Standard perSide timed hold
+    if (ex.perSide) {
+      steps.push({
+        kind: 'hold',
+        badge: 'CÔTÉ 1',
+        sub: ex.cue || 'Alignement et respiration fluide',
+        sec: durationSec,
+        speech: `C’est parti ! Côté 1, ${durationSec} secondes.`,
+        sound: 'go'
+      });
+      steps.push({
+        kind: 'switch',
+        badge: 'CHANGER',
+        sub: 'Passez sur l’autre côté...',
+        sec: 5,
+        speech: 'Changez de côté !',
+        sound: 'switch'
+      });
+      steps.push({
+        kind: 'hold',
+        badge: 'CÔTÉ 2',
+        sub: ex.cue || 'Dernier côté, tenez bon !',
+        sec: durationSec,
+        speech: `Côté 2, c’est parti ! ${durationSec} secondes.`,
+        sound: 'go'
+      });
+      return steps;
+    }
+
+    // Single timed hold
+    steps.push({
+      kind: 'hold',
+      badge: 'EN COURS',
+      sub: ex.cue || 'Respiration fluide et contrôle',
+      sec: durationSec,
+      speech: `C’est parti ! ${durationSec} secondes.`,
+      sound: 'go'
+    });
+    return steps;
+  }
+
+  function triggerStepFeedback(step) {
+    if (!step) return;
+    if (step.sound === 'complete') playExerciseCompleteChime();
+    else if (step.sound === 'go') playGoBeep();
+    else if (step.sound === 'switch') playPhaseSwitchBeep();
+    else playShortCueBeep(520);
+    if (step.speech) speakText(step.speech);
+  }
+
+  function startTimedSet(exIdx, sIdx, options = {}) {
     if (!activeWorkout) return;
     const ex = activeWorkout.exercises[exIdx];
     const s = ex?.sets[sIdx];
     if (!ex || !s) return;
 
-    const durationSec = Math.max(5, parseInt(s.reps, 10) || ex.repMin || 30);
+    unlockAudioAndSpeech();
+    stopRestTimer();
     clearInterval(timedInterval);
 
+    const durationSec = Math.max(5, parseInt(s.reps, 10) || ex.repMin || 30);
+    const steps = buildTimedSteps(ex, sIdx, durationSec, options);
+    const firstStep = steps[0];
     const now = Date.now();
+
     activeTimedSet = {
       exIdx,
       sIdx,
       name: ex.name,
-      durationSec,
-      perSide: Boolean(ex.perSide),
-      phase: 'prep',
+      totalSets: ex.sets.filter((st) => !st.warmup).length,
+      steps,
+      stepIndex: 0,
       phaseStartTime: now,
-      phaseEndTime: now + 3000
+      phaseEndTime: now + firstStep.sec * 1000,
+      paused: false,
+      pausedRemainingMs: 0,
+      lastTickSec: null
     };
-    playShortCueBeep(520);
-    $('timedBanner').classList.remove('hidden');
+
+    const banner = $('timedBanner');
+    banner.classList.remove('hidden', 'is-paused');
+    const pauseBtn = $('btnTimedPause');
+    if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
+
+    triggerStepFeedback(firstStep);
+    renderActiveWorkout();
+    if (options.autoChain === 'next-exo') {
+      const cardEl = document.querySelector(`[data-exo-idx="${exIdx}"]`);
+      if (cardEl) cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
     tickTimedSet();
     timedInterval = setInterval(tickTimedSet, 150);
   }
 
-  function advanceTimedPhase() {
+  function toggleTimedPause() {
     if (!activeTimedSet) return;
-    const now = Date.now();
     const t = activeTimedSet;
-
-    if (t.phase === 'prep') {
-      t.phase = t.perSide ? 'side1' : 'hold';
-      t.phaseStartTime = now;
-      t.phaseEndTime = now + t.durationSec * 1000;
-      playShortCueBeep(880);
-      tickTimedSet();
-      return;
-    }
-    if (t.phase === 'side1') {
-      t.phase = 'switch';
-      t.phaseStartTime = now;
-      t.phaseEndTime = now + 5000;
+    const banner = $('timedBanner');
+    const pauseBtn = $('btnTimedPause');
+    if (!t.paused) {
+      t.paused = true;
+      t.pausedRemainingMs = Math.max(500, t.phaseEndTime - Date.now());
+      banner.classList.add('is-paused');
+      if (pauseBtn) pauseBtn.textContent = '▶ Reprendre';
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+    } else {
+      const now = Date.now();
+      const step = t.steps[t.stepIndex];
+      t.paused = false;
+      t.phaseEndTime = now + t.pausedRemainingMs;
+      t.phaseStartTime = t.phaseEndTime - (step ? step.sec * 1000 : t.pausedRemainingMs);
+      t.pausedRemainingMs = 0;
+      banner.classList.remove('is-paused');
+      if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
       playShortCueBeep(660);
       tickTimedSet();
-      return;
     }
-    if (t.phase === 'switch') {
-      t.phase = 'side2';
+  }
+
+  function advanceTimedPhase() {
+    if (!activeTimedSet) return;
+    const t = activeTimedSet;
+    const now = Date.now();
+
+    if (t.stepIndex + 1 < t.steps.length) {
+      t.stepIndex++;
+      const nextStep = t.steps[t.stepIndex];
+      t.paused = false;
+      t.pausedRemainingMs = 0;
+      t.lastTickSec = null;
       t.phaseStartTime = now;
-      t.phaseEndTime = now + t.durationSec * 1000;
-      playShortCueBeep(880);
+      t.phaseEndTime = now + nextStep.sec * 1000;
+      $('timedBanner').classList.remove('is-paused');
+      const pauseBtn = $('btnTimedPause');
+      if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
+      triggerStepFeedback(nextStep);
       tickTimedSet();
       return;
     }
 
-    // Completed! Auto-check set and trigger smart rest
+    // Current timed set completed! Mark done and decide auto-chain vs stop
     const { exIdx, sIdx } = t;
-    stopTimedSet();
-    playTimerDoneFeedback();
-    if (activeWorkout?.exercises[exIdx]?.sets[sIdx]) {
-      const s = activeWorkout.exercises[exIdx].sets[sIdx];
+    const ex = activeWorkout?.exercises[exIdx];
+    const s = ex?.sets[sIdx];
+    if (s) {
       s.done = true;
       s.completed_at = new Date().toISOString();
+      if (isExerciseCompleted(ex)) ex.forceExpanded = false;
       saveActiveWorkout();
-      renderActiveWorkout();
+    }
+
+    const next = getNextChainInfo(exIdx, sIdx);
+
+    if (next.type === 'same-exo-set') {
+      startTimedSet(next.exIdx, next.sIdx, { autoChain: 'same-exo-rest', restSec: next.restSec });
+      return;
+    }
+
+    if (next.type === 'next-timed-exo') {
+      startTimedSet(next.exIdx, next.sIdx, { autoChain: 'next-exo', transitionSec: 8 });
+      return;
+    }
+
+    // End of timed chain
+    stopTimedSet(false);
+    renderActiveWorkout();
+    playExerciseCompleteChime();
+
+    if (next.type === 'next-manual-exo' && next.ex) {
+      const nextSpoken = cleanSpeechName(next.ex.name);
+      speakText(`Terminé ! Prochain exercice : ${nextSpoken}.`);
+      showToast(`✓ ${ex?.name || 'Terminé'} • Suite → ${next.ex.name}`);
+      handlePostSetChecked(exIdx, sIdx);
+      const nextCard = document.querySelector(`[data-exo-idx="${next.exIdx}"]`);
+      if (nextCard) nextCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (next.type === 'workout-done') {
+      speakText('Séance terminée, bravo !');
+      showToast('Séance terminée ! Touchez Terminer pour enregistrer.');
+    } else {
+      speakText('Terminé !');
       handlePostSetChecked(exIdx, sIdx);
     }
   }
@@ -2032,6 +2675,8 @@
   function tickTimedSet() {
     if (!activeTimedSet) return;
     const t = activeTimedSet;
+    if (t.paused) return;
+
     const now = Date.now();
     const remainingMs = t.phaseEndTime - now;
 
@@ -2040,31 +2685,61 @@
       return;
     }
 
+    const step = t.steps[t.stepIndex];
     const totalMs = Math.max(1000, t.phaseEndTime - t.phaseStartTime);
     const pct = Math.min(100, Math.max(0, Math.round(((totalMs - remainingMs) / totalMs) * 100)));
     const secLeft = Math.ceil(remainingMs / 1000);
 
-    const phaseLabels = {
-      prep: ['PRÊT', 'Mettez-vous en position...'],
-      hold: ['MAINTIEN', 'Respiration fluide et contrôle'],
-      side1: ['CÔTÉ 1', 'Alignement strict épaules-bassin-chevilles'],
-      switch: ['CHANGER', 'Passez sur l’autre côté...'],
-      side2: ['CÔTÉ 2', 'Dernier côté, tenez bon !']
-    };
-    const [badge, sub] = phaseLabels[t.phase] || ['EN COURS', ''];
+    // 3-2-1 audio countdown ticks (once per second)
+    if (secLeft <= 3 && secLeft >= 1 && t.lastTickSec !== secLeft) {
+      t.lastTickSec = secLeft;
+      playCountdownTick();
+    }
 
-    $('timedPhaseBadge').textContent = badge;
-    $('timedExoName').textContent = `${t.name} (S${t.sIdx + 1})`;
-    $('timedSubLabel').textContent = sub;
-    $('timedClockDisplay').textContent = String(secLeft).padStart(2, '0');
+    const banner = $('timedBanner');
+    const isTrans = step.kind === 'prep' || step.kind === 'transition' || step.kind === 'rest' || step.kind === 'switch';
+    banner.classList.toggle('is-transition', isTrans);
+
+    $('timedPhaseBadge').textContent = step.badge || 'EN COURS';
+    $('timedExoName').textContent = t.totalSets > 1
+      ? `${t.name} (S${t.sIdx + 1}/${t.totalSets})`
+      : t.name;
+    $('timedSubLabel').textContent = step.sub || '';
+    $('timedClockDisplay').textContent = secLeft >= 60 ? formatDuration(secLeft) : String(secLeft).padStart(2, '0');
     $('timedProgressFill').style.width = pct + '%';
+
+    // Show next-up auto-chain preview
+    const nextEl = $('timedNextLabel');
+    if (nextEl) {
+      const nextInfo = getNextChainInfo(t.exIdx, t.sIdx);
+      let nextTxt = '';
+      if (nextInfo.type === 'same-exo-set') {
+        nextTxt = `🔁 Suite auto : Série ${nextInfo.sIdx + 1}/${t.totalSets} (repos ${nextInfo.restSec}s)`;
+      } else if (nextInfo.type === 'next-timed-exo') {
+        nextTxt = `🔁 Suite auto : ${nextInfo.ex.name}`;
+      } else if (nextInfo.type === 'next-manual-exo') {
+        nextTxt = `⏭ Ensuite : ${nextInfo.ex.name}`;
+      } else if (nextInfo.type === 'workout-done') {
+        nextTxt = '🏁 Dernier exercice de la séance';
+      }
+      nextEl.textContent = nextTxt;
+      nextEl.classList.toggle('hidden', !nextTxt);
+    }
   }
 
-  function stopTimedSet() {
+  function stopTimedSet(cancelSpeech = true) {
     clearInterval(timedInterval);
     timedInterval = null;
     activeTimedSet = null;
-    $('timedBanner').classList.add('hidden');
+    const banner = $('timedBanner');
+    if (banner) {
+      banner.classList.add('hidden');
+      banner.classList.remove('is-transition', 'is-paused');
+    }
+    if (cancelSpeech && 'speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+    document.querySelectorAll('.og-card.timed-running').forEach((el) => el.classList.remove('timed-running'));
   }
 
   function openFinishModal() {
@@ -2234,16 +2909,17 @@
   function getLibraryCatalog() {
     const map = new Map();
     PRESET_EXERCISE_LIBRARY.forEach((p) => map.set(p.id, { ...p, source: 'Bibliothèque' }));
-    ['A', 'B'].forEach((pKey) => {
+    ['A', 'B', 'M'].forEach((pKey) => {
+      const srcLabel = pKey === 'M' ? 'Maison' : `Séance ${pKey}`;
       (plans[pKey]?.exercises || []).forEach((ex) => {
         if (Array.isArray(ex.variants) && ex.variants.length > 0) {
           ex.variants.forEach((v) => {
             if (!map.has(v.id)) {
-              map.set(v.id, { ...ex, id: v.id, name: v.name, note: v.note ?? ex.note, source: `Séance ${pKey}` });
+              map.set(v.id, { ...ex, id: v.id, name: v.name, note: v.note ?? ex.note, source: srcLabel });
             }
           });
         } else if (!map.has(ex.id)) {
-          map.set(ex.id, { ...ex, source: `Séance ${pKey}` });
+          map.set(ex.id, { ...ex, source: srcLabel });
         }
       });
     });
@@ -2260,7 +2936,7 @@
       <optgroup label="Bibliothèque d’exercices">
         ${libItems.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
       </optgroup>
-      <optgroup label="Exercices du programme A / B">
+      <optgroup label="Exercices du programme A / B / Maison">
         ${planItems.map((c) => `<option value="${escapeHtml(c.id)}">[${escapeHtml(c.source)}] ${escapeHtml(c.name)}</option>`).join('')}
       </optgroup>
     `;
@@ -2367,13 +3043,14 @@
     const filteredIds = new Set(filteredSessions.map((s) => s.id));
     const filteredSets = allSets.filter((st) => filteredIds.has(st.session_id) && !st.is_warmup);
 
-    let countA = 0, countB = 0, saunaCount = 0, totalDuration = 0, totalVolume = 0;
+    let countA = 0, countB = 0, countM = 0, saunaCount = 0, totalDuration = 0, totalVolume = 0;
     const chainSets = { poussee: 0, tirage: 0, jambes: 0, bras: 0, epaules: 0, gainage: 0 };
 
     filteredSessions.forEach((s) => {
       const meta = parseSessionMeta(s);
       if (meta.plan === 'A') countA++;
       else if (meta.plan === 'B') countB++;
+      else if (meta.plan === 'M') countM++;
       if (meta.sauna) saunaCount++;
       totalDuration += Number(s.duration_seconds) || 0;
     });
@@ -2394,7 +3071,7 @@
       <div class="kpi-tile">
         <div class="og-label-sm">Séances</div>
         <div class="kpi-val">${filteredSessions.length}</div>
-        <div class="kpi-sub">${countA} A • ${countB} B • ${saunaCount} sauna</div>
+        <div class="kpi-sub">${countA} A • ${countB} B • ${countM} Maison${saunaCount ? ` • ${saunaCount} sauna` : ''}</div>
       </div>
       <div class="kpi-tile">
         <div class="og-label-sm">Tonnage cumulé</div>
@@ -2719,7 +3396,8 @@
         const key = getLocalDateKey(cur);
         const type = dayTypeMap.get(key);
         const cls = type ? `type-${type}` : '';
-        cellsHtml += `<div class="heatmap-cell ${cls}" title="${key}${type ? ' • Séance ' + type : ''}"></div>`;
+        const typeLabel = type === 'M' ? 'Séance Maison' : (type ? `Séance ${type}` : '');
+        cellsHtml += `<div class="heatmap-cell ${cls}" title="${key}${typeLabel ? ' • ' + typeLabel : ''}"></div>`;
       }
       colsHtml += `<div class="heatmap-col">${cellsHtml}</div>`;
     }
@@ -2759,7 +3437,8 @@
     const asc = [...sessions].sort((a, b) => new Date(a.started_at) - new Date(b.started_at));
     const insights = new Map();
     const bestByCanon = new Map(); // canonKey -> { bestWeight, best1RM, minAssist, bestSec, seenCount }
-    const prevScoreByPlan = { A: [], B: [] };
+    const prevScoreByPlan = { A: [], B: [], M: [] };
+    let prevGymTime = null;
     let prevAnyTime = null;
 
     asc.forEach((sess) => {
@@ -2814,9 +3493,9 @@
         if (beatPr) prExerciseIds.add(exId);
       });
 
-      // Delta vs immediately previous session of same plan (A vs A, B vs B)
+      // Delta vs immediately previous session of same plan (A vs A, B vs B, M vs M)
       let deltaPct = null;
-      if (meta.plan === 'A' || meta.plan === 'B') {
+      if (meta.plan === 'A' || meta.plan === 'B' || meta.plan === 'M') {
         const histScores = prevScoreByPlan[meta.plan];
         if (histScores.length > 0 && histScores[histScores.length - 1] > 0 && score > 0) {
           const prevScore = histScores[histScores.length - 1];
@@ -2825,11 +3504,16 @@
         if (score > 0) histScores.push(score);
       }
 
-      // Spacing context (reprise >= 14j or quick turnaround < 48h)
+      // Spacing context (reprise >= 14j on any session; quick turnaround < 48h only between gym A/B sessions)
       const curTime = new Date(sess.started_at).getTime();
       let gapHours = null;
+      let gymGapHours = null;
       if (prevAnyTime !== null && !Number.isNaN(curTime)) {
         gapHours = (curTime - prevAnyTime) / 3600000;
+      }
+      if ((meta.plan === 'A' || meta.plan === 'B') && !Number.isNaN(curTime)) {
+        if (prevGymTime !== null) gymGapHours = (curTime - prevGymTime) / 3600000;
+        prevGymTime = curTime;
       }
       if (!Number.isNaN(curTime)) prevAnyTime = curTime;
 
@@ -2844,6 +3528,7 @@
         prExerciseIds,
         deltaPct,
         gapHours,
+        gymGapHours,
         didOptions,
         kgPerMin,
         byExo,
@@ -2892,8 +3577,12 @@
       probe.setDate(probe.getDate() - 7);
     }
 
-    const latestGapH = insightsMap.get(sortedDesc[0].id)?.gapHours;
-    const shortRecoveryWarning = latestGapH !== null && latestGapH < 48;
+    const latestGymSess = sortedDesc.find((s) => {
+      const p = parseSessionMeta(s).plan;
+      return p === 'A' || p === 'B';
+    });
+    const latestGymGapH = latestGymSess ? insightsMap.get(latestGymSess.id)?.gymGapHours : null;
+    const shortRecoveryWarning = latestGymGapH !== null && latestGymGapH !== undefined && latestGymGapH < 48;
 
     // 2. Form trend A vs mean(prev 3 A) and B vs mean(prev 3 B)
     const calcPlanTrend = (arr) => {
@@ -3013,6 +3702,7 @@
       const info = insights.get(sess.id);
       if (historyFilter === 'A') return meta.plan === 'A';
       if (historyFilter === 'B') return meta.plan === 'B';
+      if (historyFilter === 'M') return meta.plan === 'M';
       if (historyFilter === 'pr') return (info?.prExerciseIds.size || 0) > 0;
       if (historyFilter === 'sauna') return Boolean(meta.sauna);
       return true;
@@ -3036,9 +3726,10 @@
       }
 
       let gapBadge = '';
-      if (info?.gapHours !== null && info?.gapHours !== undefined) {
-        if (info.gapHours >= 14 * 24) gapBadge = `<span class="og-badge og-badge-warn">Reprise (+${Math.round(info.gapHours / 24)} j)</span>`;
-        else if (info.gapHours < 48) gapBadge = `<span class="og-badge og-badge-warn">&lt; 48 h</span>`;
+      if (info?.gapHours !== null && info?.gapHours !== undefined && info.gapHours >= 14 * 24) {
+        gapBadge = `<span class="og-badge og-badge-warn">Reprise (+${Math.round(info.gapHours / 24)} j)</span>`;
+      } else if (info?.gymGapHours !== null && info?.gymGapHours !== undefined && info.gymGapHours < 48) {
+        gapBadge = `<span class="og-badge og-badge-warn">&lt; 48 h</span>`;
       }
 
       const detailsHtml = Array.from((info.byExoAll || info.byExo).entries()).map(([exId, sets]) => {
@@ -3060,7 +3751,9 @@
           <div class="flex-between" style="align-items:flex-start;">
             <div>
               <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:5px;">
-                ${meta.plan ? `<span class="og-badge og-badge-accent">Séance ${meta.plan}</span>` : ''}
+                ${meta.plan === 'M'
+                  ? '<span class="og-badge og-badge-maison">🏠 Maison</span>'
+                  : (meta.plan ? `<span class="og-badge og-badge-accent">Séance ${meta.plan}</span>` : '')}
                 <span class="og-badge">${formatDateFr(sess.started_at)}</span>
                 ${prCount > 0 ? `<span class="og-badge og-badge-warn">🏆 ${prCount} PR</span>` : ''}
                 ${deltaBadge}
@@ -3115,6 +3808,26 @@
     // Workout Idle Controls
     $('btnStartA').addEventListener('click', () => startWorkout('A'));
     $('btnStartB').addEventListener('click', () => startWorkout('B'));
+    $('btnStartM').addEventListener('click', () => startWorkout('M', { rush: false }));
+    $('btnStartMRush').addEventListener('click', () => startWorkout('M', { rush: true }));
+
+    // TTS & Rush Toggles (Active Workout)
+    $('btnTtsToggle').addEventListener('click', () => {
+      ttsEnabled = !ttsEnabled;
+      localStorage.setItem(KEY_TTS, String(ttsEnabled));
+      updateTtsToggleButton();
+      if (ttsEnabled) {
+        unlockAudioAndSpeech();
+        speakText('Guidage vocal activé.');
+        showToast('Guidage vocal activé');
+      } else {
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch (_) {}
+        }
+        showToast('Guidage vocal coupé (bips conservés)');
+      }
+    });
+    $('btnToggleRush').addEventListener('click', toggleRushMode);
 
     $('btnToggleMemo').addEventListener('click', () => {
       const body = $('memoBody');
@@ -3275,7 +3988,11 @@
         if (inputEl) inputEl.value = s.reps;
         if (ex.isTimed) {
           const tBtn = activeContainer.querySelector(`button[data-start-timed="${exIdx}:${sIdx}"]`);
-          if (tBtn) tBtn.textContent = `▶ ${s.reps}s`;
+          if (tBtn) {
+            tBtn.textContent = (Array.isArray(ex.phases) && ex.phases.length)
+              ? `▶ 3 temps (${s.reps}s)`
+              : `▶ ${s.reps}s`;
+          }
         }
         saveActiveWorkout();
         updateActiveProgressBar();
@@ -3456,8 +4173,9 @@
     });
 
     // Timed Exercise Banner Controls
+    $('btnTimedPause').addEventListener('click', toggleTimedPause);
     $('btnTimedSkipPhase').addEventListener('click', advanceTimedPhase);
-    $('btnTimedStop').addEventListener('click', stopTimedSet);
+    $('btnTimedStop').addEventListener('click', () => stopTimedSet(true));
 
     // Docked Rest Bar (Timestamp-based)
     $('btnRestMinus').addEventListener('click', () => {
@@ -3519,7 +4237,7 @@
     });
     $('btnAddPlanExo').addEventListener('click', () => openEditExoModal(null));
     $('btnResetDefaultPlans').addEventListener('click', async () => {
-      if (!confirm('Restaurer le programme Séance A & Séance B d’origine ?')) return;
+      if (!confirm('Restaurer le programme Séance A, Séance B & Séance Maison d’origine ?')) return;
       plans = cloneDefaultPlans();
       await pushPlanConfigToCloud();
       renderPlanView();
@@ -3735,7 +4453,12 @@
         plan.exercises.push(obj);
       } else {
         const idx = plan.exercises.findIndex((x) => x.id === id);
-        if (idx !== -1) plan.exercises[idx] = obj;
+        if (idx !== -1) {
+          if (Array.isArray(plan.exercises[idx].phases)) {
+            obj.phases = plan.exercises[idx].phases;
+          }
+          plan.exercises[idx] = obj;
+        }
       }
 
       $('modalEditExo').classList.add('hidden');
@@ -3934,6 +4657,11 @@
     loadLocalCache();
     applyThemeAndAccent();
     bindEvents();
+    if ('speechSynthesis' in window) {
+      pickFrenchVoice();
+      try { window.speechSynthesis.onvoiceschanged = pickFrenchVoice; } catch (_) {}
+    }
+    updateTtsToggleButton();
 
     if (activeWorkout) {
       startWorkoutClock();
