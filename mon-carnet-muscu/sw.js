@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mon-carnet-muscu-v14';
+const CACHE_NAME = 'mon-carnet-muscu-v15';
 const SHELL_ASSETS = [
   '/mon-carnet-muscu/',
   '/mon-carnet-muscu/index.html',

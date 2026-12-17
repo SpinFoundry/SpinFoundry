@@ -488,6 +488,18 @@
           note: 'Sol (4 pattes) · 2 × 10 lents'
         },
         {
+          id: 'm_11b_crow_pose',
+          name: 'Corbeau (Bakasana)',
+          block: '#11b',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Option',
+          chain: 'gainage',
+          sets: 2, repMin: 15, repMax: 30, defaultReps: 20, restSec: 30,
+          isAssisted: false, isTimed: true, perSide: false,
+          cue: 'Doigts écartés, regard devant les mains (jamais vers les pieds), genoux haut sur les triceps ; pousser fort le sol. Coussin devant si besoin.',
+          note: 'Sol / tapis · 2 × 15–30 s'
+        },
+        {
           id: 'm_12_scapular_pushups',
           name: 'Scapular Push-ups',
           block: '#12',
@@ -876,6 +888,20 @@
       const curChevalier = plans.M.exercises.find((e) => e.id === 'm_13_chevalier_3t');
       if (defChevalier && curChevalier && !Array.isArray(curChevalier.phases)) {
         curChevalier.phases = JSON.parse(JSON.stringify(defChevalier.phases));
+      }
+
+      // Inject optional Corbeau (Bakasana) right after First Knuckle Raises if missing
+      const listM = plans.M.exercises;
+      if (!listM.some((e) => e.id === 'm_11b_crow_pose')) {
+        const defCrow = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_11b_crow_pose');
+        if (defCrow) {
+          const knuckleIdx = listM.findIndex((e) => e.id === 'm_11_knuckle_raises');
+          const scapIdx = listM.findIndex((e) => e.id === 'm_12_scapular_pushups');
+          const copy = JSON.parse(JSON.stringify(defCrow));
+          if (knuckleIdx !== -1) listM.splice(knuckleIdx + 1, 0, copy);
+          else if (scapIdx !== -1) listM.splice(scapIdx, 0, copy);
+          else listM.push(copy);
+        }
       }
     }
 
