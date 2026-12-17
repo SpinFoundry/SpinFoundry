@@ -393,11 +393,45 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   background: var(--ok-soft);
   border-color: rgba(16, 185, 129, 0.28);
 }
+.set-grid-row.warmup {
+  background: var(--warn-soft);
+  border-color: rgba(245, 158, 11, 0.25);
+}
+.set-grid-row.warmup.done {
+  background: var(--ok-soft);
+  border-color: rgba(16, 185, 129, 0.28);
+}
 .set-num {
   font-size: 12px;
   font-weight: 800;
   text-align: center;
   color: var(--text-muted);
+}
+.set-num-btn {
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  margin: 0 auto;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.set-num-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+.set-num-btn.is-warmup {
+  background: var(--warn-soft);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: var(--warn);
 }
 .set-prev {
   font-size: 11px;

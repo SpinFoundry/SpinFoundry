@@ -502,6 +502,51 @@
     saveLocalCache();
   }
 
+  function toIsoUtc(val, fallbackIso = null) {
+    if (!val) return fallbackIso || new Date().toISOString();
+    const str = String(val).trim();
+    const sqliteLike = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(str);
+    const parsed = new Date(sqliteLike ? str.replace(' ', 'T') + 'Z' : str);
+    if (Number.isNaN(parsed.getTime())) return fallbackIso || new Date().toISOString();
+    return parsed.toISOString();
+  }
+
+  function normalizeSessionRecord(s) {
+    const started = toIsoUtc(s?.started_at);
+    const ended = s?.ended_at ? toIsoUtc(s.ended_at, started) : null;
+    return {
+      id: s.id,
+      name: s.name || 'Séance de Musculation',
+      started_at: started,
+      ended_at: ended,
+      duration_seconds: Number(s.duration_seconds) || 0,
+      notes: s.notes || '',
+      created_at: toIsoUtc(s.created_at, ended || started)
+    };
+  }
+
+  function normalizeSetRecord(st) {
+    return {
+      id: st.id,
+      session_id: st.session_id,
+      exercise_id: st.exercise_id,
+      set_number: Number(st.set_number) || 1,
+      weight_kg: Number(st.weight_kg) || 0,
+      reps: parseInt(st.reps, 10) || 0,
+      is_failure: st.is_failure ? 1 : 0,
+      is_warmup: st.is_warmup ? 1 : 0,
+      created_at: toIsoUtc(st.created_at)
+    };
+  }
+
+  function normalizeStoreRecords() {
+    sessions = sessions.filter((s) => s && s.id).map(normalizeSessionRecord);
+    allSets = allSets
+      .filter((st) => st && st.id)
+      .map(normalizeSetRecord)
+      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.set_number - b.set_number));
+  }
+
   function hydratePlanDefaults() {
     const defA0 = DEFAULT_PLANS.A.exercises[0];
     const target = (plans.A?.exercises || []).find((e) => e.id === 'a_incline_press');
@@ -562,6 +607,7 @@
       console.warn('Cache read failed', err);
     }
     hydratePlanDefaults();
+    normalizeStoreRecords();
 
     try {
       const rawActive = localStorage.getItem(KEY_ACTIVE_WORKOUT);
@@ -919,11 +965,11 @@
       }
 
       // 4. Non-destructive merge of remote sessions & sets into local
-      const localSessionMap = new Map(sessions.map((s) => [s.id, s]));
+      const localSessionMap = new Map(sessions.map((s) => [s.id, normalizeSessionRecord(s)]));
       let downloadedCount = 0;
       for (const rs of remoteSessions) {
         if (!localSessionMap.has(rs.id) && !deletedSet.has(rs.id)) {
-          localSessionMap.set(rs.id, rs);
+          localSessionMap.set(rs.id, normalizeSessionRecord(rs));
           downloadedCount++;
         }
       }
@@ -934,10 +980,11 @@
       for (const rst of remoteSets) {
         if (deletedSet.has(rst.session_id)) continue;
         if (!localSetIds.has(rst.id) && !localSetSessionIds.has(rst.session_id)) {
-          allSets.push(rst);
+          allSets.push(normalizeSetRecord(rst));
           localSetIds.add(rst.id);
         }
       }
+      normalizeStoreRecords();
 
       // 5. Bidirectional planConfig sync (local dirty wins; otherwise newer timestamp wins)
       const remoteCfg = data.planConfig;
@@ -1436,6 +1483,8 @@
             ? (ex.isTimed ? `${prevSet.reps}s` : `${prevSet.weight_kg}×${prevSet.reps}`)
             : '—',
           done: false,
+          warmup: false,
+          completed_at: null,
           customWeight: false
         });
       }
@@ -1504,12 +1553,15 @@
   }
 
   function isExerciseCompleted(ex) {
-    return !ex.skipped && ex.sets.length > 0 && ex.sets.every((s) => s.done);
+    if (ex.skipped || !ex.sets.length) return false;
+    const workSets = ex.sets.filter((s) => !s.warmup);
+    const targetSets = workSets.length > 0 ? workSets : ex.sets;
+    return targetSets.every((s) => s.done);
   }
 
   function formatCompletedSummary(ex) {
-    const doneSets = ex.sets.filter((s) => s.done);
-    if (!doneSets.length) return '0 série';
+    const doneSets = ex.sets.filter((s) => s.done && !s.warmup);
+    if (!doneSets.length) return 'Échauffement validé';
     if (ex.isTimed) {
       const maxS = Math.max(...doneSets.map((s) => parseInt(s.reps, 10) || 0));
       return `${doneSets.length} × ${maxS}s${ex.perSide ? ' / côté' : ''}`;
@@ -1588,7 +1640,10 @@
       </div>
     ` : '';
 
+    let workCounter = 0;
     const setsHtml = ex.sets.map((s, sIdx) => {
+      if (!s.warmup) workCounter++;
+      const badgeLabel = s.warmup ? 'W' : String(workCounter);
       const thirdColHtml = ex.isTimed
         ? `<button type="button" class="timed-start-btn" data-start-timed="${exIdx}:${sIdx}">▶ ${escapeHtml(s.reps || ex.repMin || 30)}s</button>`
         : `<input type="number" step="0.5" min="0" inputmode="decimal"
@@ -1598,9 +1653,9 @@
             data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">`;
 
       return `
-        <div class="set-grid-row ${ex.isTimed ? 'timed-mode' : ''} ${s.done ? 'done' : ''}">
-          <div class="set-num">${sIdx + 1}</div>
-          <div class="set-prev">${escapeHtml(s.prevText)}</div>
+        <div class="set-grid-row ${ex.isTimed ? 'timed-mode' : ''} ${s.warmup ? 'warmup' : ''} ${s.done ? 'done' : ''}">
+          <button type="button" class="set-num-btn ${s.warmup ? 'is-warmup' : ''}" data-toggle-warmup="${exIdx}:${sIdx}" title="Basculer série d’échauffement (W)">${badgeLabel}</button>
+          <div class="set-prev">${s.warmup ? 'Échauf.' : escapeHtml(s.prevText)}</div>
           ${thirdColHtml}
           <div class="rep-stepper">
             <button type="button" class="rep-step-btn" data-step-rep="${exIdx}:${sIdx}:-${stepDelta}" aria-label="Diminuer">−</button>
@@ -1678,7 +1733,8 @@
       <div>${setsHtml}</div>
 
       <div class="flex-between" style="margin-top:6px;">
-        <div class="flex-row">
+        <div class="flex-row" style="gap:4px;">
+          ${!ex.isTimed ? `<button type="button" class="og-btn og-btn-xs" data-add-warmup="${exIdx}" title="Ajouter une série d’échauffement ~50 %">+ Échauff.</button>` : ''}
           <button type="button" class="og-btn og-btn-xs" data-add-set="${exIdx}">+ Série</button>
           <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-del-set="${exIdx}">- Série</button>
         </div>
@@ -1718,12 +1774,17 @@
         const idx = group.indices[0];
         html += renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, false);
       } else {
-        // Grouped Superset / Triset card
+        // Grouped Superset / Triset card (tour count based on working sets)
         const groupExos = group.indices.map((i) => activeWorkout.exercises[i]);
-        const maxRounds = Math.max(...groupExos.map((e) => e.sets.length));
+        const workSetsOf = (e) => e.sets.filter((s) => !s.warmup);
+        const maxRounds = Math.max(1, ...groupExos.map((e) => workSetsOf(e).length));
         let completedRounds = 0;
         for (let r = 0; r < maxRounds; r++) {
-          const roundDone = groupExos.every((e) => e.skipped || (e.sets[r] ? e.sets[r].done : true));
+          const roundDone = groupExos.every((e) => {
+            if (e.skipped) return true;
+            const ws = workSetsOf(e);
+            return ws[r] ? ws[r].done : true;
+          });
           if (roundDone) completedRounds++;
         }
         const restStr = formatRest(group.restSec);
@@ -1758,6 +1819,7 @@
       if (ex.skipped) return;
       const isOptional = ex.priority === 'Option';
       ex.sets.forEach((s) => {
+        if (s.warmup) return;
         if (!isOptional || s.done) total++;
         if (s.done) {
           done++;
@@ -1856,25 +1918,36 @@
   function handlePostSetChecked(exIdx, sIdx) {
     if (!activeWorkout) return;
     const ex = activeWorkout.exercises[exIdx];
-    if (!ex) return;
+    const setObj = ex?.sets[sIdx];
+    if (!ex || !setObj) return;
+
+    if (setObj.warmup) {
+      startRestTimer(45);
+      showToast('Échauffement validé • Repos court 45s');
+      return;
+    }
 
     const groups = getActiveExerciseGroups();
     const grp = groups.find((g) => g.indices.includes(exIdx));
 
     if (grp && grp.indices.length > 1) {
+      const workIndex = ex.sets.slice(0, sIdx + 1).filter((s) => !s.warmup).length - 1;
       const allDoneInRound = grp.indices.every((idx) => {
         const gEx = activeWorkout.exercises[idx];
         if (gEx.skipped) return true;
-        return gEx.sets[sIdx] ? gEx.sets[sIdx].done : true;
+        const ws = gEx.sets.filter((s) => !s.warmup);
+        return ws[workIndex] ? ws[workIndex].done : true;
       });
 
       if (allDoneInRound) {
         if (ex.restSec > 0) startRestTimer(ex.restSec);
-        showToast(`Tour ${sIdx + 1} terminé • Repos ${formatRest(ex.restSec)}`);
+        showToast(`Tour ${workIndex + 1} terminé • Repos ${formatRest(ex.restSec)}`);
       } else {
         const nextIdx = grp.indices.find((idx) => {
           const gEx = activeWorkout.exercises[idx];
-          return !gEx.skipped && gEx.sets[sIdx] && !gEx.sets[sIdx].done;
+          if (gEx.skipped) return false;
+          const ws = gEx.sets.filter((s) => !s.warmup);
+          return ws[workIndex] && !ws[workIndex].done;
         });
         if (nextIdx !== undefined) {
           showToast(`Enchaîne → ${activeWorkout.exercises[nextIdx].name}`);
@@ -1947,7 +2020,9 @@
     stopTimedSet();
     playTimerDoneFeedback();
     if (activeWorkout?.exercises[exIdx]?.sets[sIdx]) {
-      activeWorkout.exercises[exIdx].sets[sIdx].done = true;
+      const s = activeWorkout.exercises[exIdx].sets[sIdx];
+      s.done = true;
+      s.completed_at = new Date().toISOString();
       saveActiveWorkout();
       renderActiveWorkout();
       handlePostSetChecked(exIdx, sIdx);
@@ -1999,7 +2074,7 @@
     let tonnage = 0;
     activeWorkout.exercises.forEach((ex) => {
       ex.sets.forEach((s) => {
-        if (s.done) {
+        if (s.done && !s.warmup) {
           doneSets++;
           tonnage += getSetTonnage({ weight_kg: s.weight_kg, reps: s.reps, is_warmup: 0 }, ex);
         }
@@ -2036,8 +2111,8 @@
           weight_kg: parseFloat(s.weight_kg) || 0,
           reps: parseInt(s.reps, 10) || 0,
           is_failure: 0,
-          is_warmup: 0,
-          created_at: endedAt
+          is_warmup: s.warmup ? 1 : 0,
+          created_at: toIsoUtc(s.completed_at, endedAt)
         });
       });
     });
@@ -2048,7 +2123,7 @@
     }
 
     const didAnyOption = activeWorkout.exercises.some(
-      (ex) => ex.priority === 'Option' && ex.sets.some((s) => s.done)
+      (ex) => ex.priority === 'Option' && ex.sets.some((s) => s.done && !s.warmup)
     );
     const metaPayload = {
       plan: activeWorkout.planKey,
@@ -2060,10 +2135,11 @@
     const newSession = {
       id: activeWorkout.id,
       name: activeWorkout.name,
-      started_at: activeWorkout.started_at,
+      started_at: toIsoUtc(activeWorkout.started_at),
       ended_at: endedAt,
       duration_seconds: durationSeconds,
-      notes: JSON.stringify(metaPayload)
+      notes: JSON.stringify(metaPayload),
+      created_at: endedAt
     };
 
     // Persist modified machine notes back into plans (including variants)
@@ -2688,11 +2764,17 @@
 
     asc.forEach((sess) => {
       const meta = parseSessionMeta(sess);
-      const sessSets = allSets.filter((st) => st.session_id === sess.id && !st.is_warmup);
+      const sessAllSets = allSets.filter((st) => st.session_id === sess.id);
+      const sessSets = sessAllSets.filter((st) => !st.is_warmup);
       const score = computeSessionPerfScore(sessSets);
 
       let tonnage = 0;
       const byExo = new Map();
+      const byExoAll = new Map();
+      sessAllSets.forEach((st) => {
+        if (!byExoAll.has(st.exercise_id)) byExoAll.set(st.exercise_id, []);
+        byExoAll.get(st.exercise_id).push(st);
+      });
       sessSets.forEach((st) => {
         const ex = findPlanExercise(st.exercise_id);
         tonnage += getSetTonnage(st, ex);
@@ -2765,6 +2847,7 @@
         didOptions,
         kgPerMin,
         byExo,
+        byExoAll,
         setsCount: sessSets.length
       });
     });
@@ -2958,14 +3041,17 @@
         else if (info.gapHours < 48) gapBadge = `<span class="og-badge og-badge-warn">&lt; 48 h</span>`;
       }
 
-      const detailsHtml = Array.from(info.byExo.entries()).map(([exId, sets]) => {
+      const detailsHtml = Array.from((info.byExoAll || info.byExo).entries()).map(([exId, sets]) => {
         const ex = findPlanExercise(exId);
         const label = ex ? ex.name : exId;
         const isPr = info.prExerciseIds.has(exId);
-        const summary = sets.map((s) => ex?.isTimed ? `${s.reps}s` : `${s.weight_kg}×${s.reps}`).join(' • ');
+        const summary = sets.map((s) => {
+          const val = ex?.isTimed ? `${s.reps}s` : `${s.weight_kg}×${s.reps}`;
+          return s.is_warmup ? `<span style="color:var(--warn);">W ${escapeHtml(val)}</span>` : escapeHtml(val);
+        }).join(' • ');
         return `<div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:8px;">
           <span style="font-weight:600;">${isPr ? '<span style="color:var(--warn);">★</span> ' : ''}${escapeHtml(label)}</span>
-          <span class="mono tabular" style="color:var(--text-muted);">${escapeHtml(summary)}</span>
+          <span class="mono tabular" style="color:var(--text-muted);">${summary}</span>
         </div>`;
       }).join('');
 
@@ -3080,16 +3166,17 @@
         if (s) {
           s[field] = t.value;
           if (field === 'weight_kg') {
-            if (sIdx === 0) {
-              // Propagate S1 weight to subsequent unchecked non-custom sets
+            const firstWorkIdx = ex.sets.findIndex((item) => !item.warmup);
+            if (!s.warmup && sIdx === firstWorkIdx) {
+              // Propagate first working set weight to subsequent unchecked non-custom working sets
               ex.sets.forEach((other, oIdx) => {
-                if (oIdx > 0 && !other.done && !other.customWeight) {
+                if (oIdx > sIdx && !other.warmup && !other.done && !other.customWeight) {
                   other.weight_kg = t.value;
                   const otherInput = activeContainer.querySelector(`input[data-ex="${exIdx}"][data-set="${oIdx}"][data-field="weight_kg"]`);
                   if (otherInput) otherInput.value = t.value;
                 }
               });
-            } else {
+            } else if (!s.warmup) {
               s.customWeight = true;
             }
           }
@@ -3129,8 +3216,11 @@
         ex.advice = prevData.advice;
         ex.progressionApplied = false;
 
-        ex.sets.forEach((s, i) => {
-          const prevSet = prevData.lastSets[i] || prevData.lastSets[prevData.lastSets.length - 1] || null;
+        let workIdx = 0;
+        ex.sets.forEach((s) => {
+          if (s.warmup) return;
+          const prevSet = prevData.lastSets[workIdx] || prevData.lastSets[prevData.lastSets.length - 1] || null;
+          workIdx++;
           s.prevText = prevSet
             ? (ex.isTimed ? `${prevSet.reps}s` : `${prevSet.weight_kg}×${prevSet.reps}`)
             : '—';
@@ -3155,7 +3245,7 @@
         if (!ex) return;
         let updatedAny = false;
         ex.sets.forEach((s, sIdx) => {
-          if (s.done) return;
+          if (s.done || s.warmup) return;
           const cur = parseFloat(s.weight_kg) || 0;
           const next = Math.max(0, Math.round((cur + delta) * 2) / 2);
           s.weight_kg = String(next);
@@ -3201,11 +3291,11 @@
         if (!ex || !adv) return;
 
         if (adv.onlyFirstSetRep) {
-          const firstUnchecked = ex.sets.find((s) => !s.done);
+          const firstUnchecked = ex.sets.find((s) => !s.done && !s.warmup);
           if (firstUnchecked) firstUnchecked.reps = String(adv.suggestedReps);
         } else {
           ex.sets.forEach((s) => {
-            if (s.done) return;
+            if (s.done || s.warmup) return;
             if (!ex.isTimed && adv.suggestedWeight !== null && adv.suggestedWeight !== undefined) {
               s.weight_kg = String(adv.suggestedWeight);
             }
@@ -3283,7 +3373,45 @@
         return;
       }
 
-      // Check / Uncheck Set (with Smart Superset/Triset Rest Logic)
+      // Toggle Warmup flag (W) on a set
+      const warmupBtn = e.target.closest('[data-toggle-warmup]');
+      if (warmupBtn) {
+        const [exIdx, sIdx] = warmupBtn.dataset.toggleWarmup.split(':').map(Number);
+        const ex = activeWorkout.exercises[exIdx];
+        const s = ex?.sets[sIdx];
+        if (!s) return;
+        s.warmup = !s.warmup;
+        saveActiveWorkout();
+        renderActiveWorkout();
+        showToast(s.warmup ? 'Série marquée en échauffement (W)' : 'Série remise en série de travail');
+        return;
+      }
+
+      // Add a pre-filled ~50% Warmup set (W)
+      const addWarmupBtn = e.target.closest('[data-add-warmup]');
+      if (addWarmupBtn) {
+        const ex = activeWorkout.exercises[Number(addWarmupBtn.dataset.addWarmup)];
+        if (!ex) return;
+        const firstWork = ex.sets.find((s) => !s.warmup) || ex.sets[0];
+        const workW = parseFloat(firstWork?.weight_kg) || 0;
+        const warmupW = ex.isAssisted
+          ? (workW > 0 ? Math.round((workW * 1.4) / 2.5) * 2.5 : 30)
+          : (workW > 0 ? Math.max(0, Math.round((workW * 0.5) / 2.5) * 2.5) : 0);
+        ex.sets.unshift({
+          weight_kg: warmupW > 0 ? String(warmupW) : '',
+          reps: String(Math.max(12, ex.repMax || 12)),
+          prevText: 'Échauf.',
+          done: false,
+          warmup: true,
+          completed_at: null,
+          customWeight: false
+        });
+        saveActiveWorkout();
+        renderActiveWorkout();
+        return;
+      }
+
+      // Check / Uncheck Set (with real per-set timestamp & Smart Superset/Triset Rest Logic)
       const toggleBtn = e.target.closest('[data-toggle-set]');
       if (toggleBtn) {
         const [exIdx, sIdx] = toggleBtn.dataset.toggleSet.split(':').map(Number);
@@ -3291,6 +3419,7 @@
         const s = ex?.sets[sIdx];
         if (!s) return;
         s.done = !s.done;
+        s.completed_at = s.done ? new Date().toISOString() : null;
         if (!s.done) ex.forceExpanded = true;
         else if (isExerciseCompleted(ex)) ex.forceExpanded = false;
         saveActiveWorkout();
@@ -3303,8 +3432,8 @@
       if (addBtn) {
         const ex = activeWorkout.exercises[Number(addBtn.dataset.addSet)];
         if (!ex) return;
-        const last = ex.sets[ex.sets.length - 1] || { weight_kg: '', reps: String(ex.repMin || 10), prevText: '—' };
-        ex.sets.push({ weight_kg: last.weight_kg, reps: last.reps, prevText: last.prevText, done: false, customWeight: false });
+        const last = [...ex.sets].reverse().find((s) => !s.warmup) || ex.sets[ex.sets.length - 1] || { weight_kg: '', reps: String(ex.repMin || 10), prevText: '—' };
+        ex.sets.push({ weight_kg: last.weight_kg, reps: last.reps, prevText: last.prevText, done: false, warmup: false, completed_at: null, customWeight: false });
         saveActiveWorkout();
         renderActiveWorkout();
         return;
@@ -3468,6 +3597,8 @@
           reps: prevSet ? String(prevSet.reps) : String(repMin),
           prevText: prevSet ? (isTimed ? `${prevSet.reps}s` : `${prevSet.weight_kg}×${prevSet.reps}`) : '—',
           done: false,
+          warmup: false,
+          completed_at: null,
           customWeight: false
         });
       }
@@ -3764,6 +3895,7 @@
               }
             });
           }
+          normalizeStoreRecords();
           saveLocalCache();
           renderAll();
           await syncWithCloud(false);

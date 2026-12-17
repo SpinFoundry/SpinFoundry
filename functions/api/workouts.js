@@ -16,6 +16,15 @@ function jsonResponse(data, status = 200) {
   });
 }
 
+function toIsoUtc(val, fallbackIso = null) {
+  if (!val) return fallbackIso || new Date().toISOString();
+  const str = String(val).trim();
+  const sqliteLike = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(str);
+  const parsed = new Date(sqliteLike ? str.replace(' ', 'T') + 'Z' : str);
+  if (Number.isNaN(parsed.getTime())) return fallbackIso || new Date().toISOString();
+  return parsed.toISOString();
+}
+
 export async function onRequestOptions() {
   return jsonResponse({ ok: true });
 }
@@ -61,9 +70,33 @@ export async function onRequestGet(context) {
       }
     }
 
+    const normSessions = (sessions || []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      started_at: toIsoUtc(s.started_at),
+      ended_at: s.ended_at ? toIsoUtc(s.ended_at) : null,
+      duration_seconds: Number(s.duration_seconds) || 0,
+      notes: s.notes || '',
+      created_at: toIsoUtc(s.created_at, toIsoUtc(s.started_at))
+    }));
+
+    const normSets = (sets || [])
+      .map((st) => ({
+        id: st.id,
+        session_id: st.session_id,
+        exercise_id: st.exercise_id,
+        set_number: Number(st.set_number) || 1,
+        weight_kg: Number(st.weight_kg) || 0,
+        reps: parseInt(st.reps, 10) || 0,
+        is_failure: st.is_failure ? 1 : 0,
+        is_warmup: st.is_warmup ? 1 : 0,
+        created_at: toIsoUtc(st.created_at)
+      }))
+      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.set_number - b.set_number));
+
     return jsonResponse({
-      sessions: sessions || [],
-      sets: sets || [],
+      sessions: normSessions,
+      sets: normSets,
       customExercises: customExercises || [],
       settings: userSettings || null,
       planConfig
@@ -87,10 +120,13 @@ export async function onRequestPost(context) {
     // Case 1: Save completed workout session with its sets
     if (body.session) {
       const s = body.session;
+      const startedIso = toIsoUtc(s.started_at);
+      const endedIso = toIsoUtc(s.ended_at, startedIso);
+      const sessionCreatedIso = toIsoUtc(s.created_at, endedIso);
       statements.push(
         db.prepare(`
           INSERT INTO workout_sessions (id, user_id, name, started_at, ended_at, duration_seconds, notes, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             started_at = excluded.started_at,
@@ -101,10 +137,11 @@ export async function onRequestPost(context) {
           s.id,
           userId,
           s.name || 'Séance de Musculation',
-          s.started_at || new Date().toISOString(),
-          s.ended_at || new Date().toISOString(),
+          startedIso,
+          endedIso,
           s.duration_seconds || 0,
-          s.notes || ''
+          s.notes || '',
+          sessionCreatedIso
         )
       );
 
@@ -118,7 +155,7 @@ export async function onRequestPost(context) {
           statements.push(
             db.prepare(`
               INSERT INTO workout_sets (id, session_id, user_id, exercise_id, set_number, weight_kg, reps, is_failure, is_warmup, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).bind(
               set.id || ('set_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6)),
               s.id,
@@ -128,7 +165,8 @@ export async function onRequestPost(context) {
               parseFloat(set.weight_kg) || 0,
               parseInt(set.reps, 10) || 0,
               set.is_failure ? 1 : 0,
-              set.is_warmup ? 1 : 0
+              set.is_warmup ? 1 : 0,
+              toIsoUtc(set.created_at, endedIso)
             )
           );
         }
