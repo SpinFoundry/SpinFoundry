@@ -28,6 +28,13 @@
     gainage: 'Gainage L5-S1'
   };
 
+  const BAND_LEVELS = [
+    { level: 1, label: 'Rouge', dot: '🔴', cls: 'band-1' },
+    { level: 2, label: 'Vert', dot: '🟢', cls: 'band-2' },
+    { level: 3, label: 'Bleu', dot: '🔵', cls: 'band-3' },
+    { level: 4, label: 'Noir', dot: '⚫', cls: 'band-4' }
+  ];
+
   const DEFAULT_PLANS = {
     A: {
       id: 'A',
@@ -44,7 +51,7 @@
           priority: 'Socle',
           chain: 'poussee',
           sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false,
+          isAssisted: false, isTimed: false, perSide: false, isBand: false,
           cue: "Bas du dos calé, omoplates serrées ; pousse à 45° (haut des pecs + deltoïde antérieur sans risque épaule).",
           note: 'Siège : ',
           variants: [
@@ -60,7 +67,7 @@
           priority: 'Socle',
           chain: 'tirage',
           sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false,
+          isAssisted: false, isTimed: false, perSide: false, isBand: false,
           cue: 'Buste parfaitement fixe (appui thoracique si dispo), zéro balancier lombaire.',
           note: 'Appui : '
         },
@@ -72,7 +79,7 @@
           priority: 'Socle',
           chain: 'jambes',
           sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false,
+          isAssisted: false, isTimed: false, perSide: false, isBand: false,
           cue: 'L5-S1 : pieds hauts sur le plateau ; stopper avant que le sacrum ne décolle du dossier.',
           note: 'Dossier : '
         },
@@ -213,7 +220,7 @@
           priority: 'Socle',
           chain: 'jambes',
           sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false,
+          isAssisted: false, isTimed: false, perSide: false, isBand: false,
           cue: 'Bassin plaqué au fond du siège ; contrôle de la descente sans rebond.',
           note: 'Siège : '
         },
@@ -225,7 +232,7 @@
           priority: 'Socle',
           chain: 'jambes',
           sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false,
+          isAssisted: false, isTimed: false, perSide: false, isBand: false,
           cue: 'Garder les hanches calées sans cambrer le bas du dos sur les dernières reps.',
           note: 'Coussin : '
         },
@@ -297,7 +304,7 @@
           priority: 'Option',
           chain: 'epaules',
           sets: 2, repMin: 15, repMax: 15, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: true,
+          isAssisted: false, isTimed: false, perSide: true, isBand: true,
           cue: 'Coude collé au flanc (serviette si besoin), rotation lente pour renforcer la coiffe.',
           note: 'Élastique léger'
         },
@@ -356,7 +363,7 @@
           priority: 'Socle',
           chain: 'tirage',
           sets: 2, repMin: 12, repMax: 15, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: false,
+          isAssisted: false, isTimed: false, perSide: false, isBand: true,
           cue: 'Pause 1–2 s omoplates serrées, épaules basses.',
           note: 'Élastique (debout) · 2 × 12–15 lents'
         },
@@ -368,7 +375,7 @@
           priority: 'Socle',
           chain: 'epaules',
           sets: 2, repMin: 10, repMax: 10, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: false,
+          isAssisted: false, isTimed: false, perSide: false, isBand: true,
           cue: 'Prise large, arrêt au-dessus de la tête, côtes rentrées.',
           note: 'Élastique (debout) · 2 × 10 lents'
         },
@@ -380,7 +387,7 @@
           priority: 'Option',
           chain: 'tirage',
           sets: 2, repMin: 8, repMax: 10, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: true,
+          isAssisted: false, isTimed: false, perSide: true, isBand: true,
           cue: "Un bras haut/extérieur, l'autre bas/extérieur ; alterner le sens.",
           note: 'Élastique (debout) · 2 × 8–10 / diagonale'
         },
@@ -392,7 +399,7 @@
           priority: 'Socle',
           chain: 'tirage',
           sets: 2, repMin: 8, repMax: 8, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: true,
+          isAssisted: false, isTimed: false, perSide: true, isBand: true,
           cue: 'Bassin figé, bras avant tendu, suivre le coude arrière des yeux.',
           note: 'Élastique (chevalier) · 2 × 8 / côté'
         },
@@ -871,6 +878,22 @@
         curChevalier.phases = JSON.parse(JSON.stringify(defChevalier.phases));
       }
     }
+
+    // Ensure elastic band exercises default to isBand: true
+    const bandIds = new Set([
+      'b_ext_rot_opt',
+      'm_01_band_pull_apart',
+      'm_02_band_dislocates',
+      'm_03_pull_apart_x',
+      'm_04_bow_thoracic'
+    ]);
+    ['B', 'M'].forEach((pKey) => {
+      (plans[pKey]?.exercises || []).forEach((ex) => {
+        if (bandIds.has(ex.id) && ex.isBand === undefined) {
+          ex.isBand = true;
+        }
+      });
+    });
   }
 
   function loadLocalCache() {
@@ -906,6 +929,9 @@
             }
             if (!wEx.phases && pEx && Array.isArray(pEx.phases)) {
               wEx.phases = JSON.parse(JSON.stringify(pEx.phases));
+            }
+            if (wEx.isBand === undefined && pEx?.isBand) {
+              wEx.isBand = true;
             }
           });
         }
@@ -1066,6 +1092,27 @@
     const range = ex.repMin === ex.repMax ? `${ex.repMin}${unit}` : `${ex.repMin}–${ex.repMax}${unit}`;
     const setsCount = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 3);
     return `${setsCount} × ${range}${side}`;
+  }
+
+  function getBandInfo(val) {
+    const lvl = Math.round(Number(val) || 0);
+    return BAND_LEVELS.find((b) => b.level === lvl) || null;
+  }
+
+  function formatBandLabel(val, withDot = false) {
+    const info = getBandInfo(val);
+    if (!info) return '—';
+    return withDot ? `${info.dot} ${info.label}` : info.label;
+  }
+
+  function formatPrevSetText(ex, prevSet) {
+    if (!prevSet) return '—';
+    if (ex?.isTimed) return `${prevSet.reps}s`;
+    if (ex?.isBand) {
+      const lbl = formatBandLabel(prevSet.weight_kg, false);
+      return lbl !== '—' ? `${lbl}×${prevSet.reps}` : `${prevSet.reps} reps`;
+    }
+    return `${prevSet.weight_kg}×${prevSet.reps}`;
   }
 
   function formatRest(sec) {
@@ -1529,6 +1576,11 @@
         const bestSec = Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
         return { tDays, value: bestSec };
       }
+      if (ex.isBand) {
+        const bestLvl = Math.max(...entry.sets.map((s) => Math.round(Number(s.weight_kg) || 0)));
+        const maxR = Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
+        return { tDays, value: bestLvl * 10 + maxR * 0.2 };
+      }
       if (ex.isAssisted) {
         const minW = Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0));
         const maxR = Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
@@ -1540,7 +1592,7 @@
     });
     const trendPerMonth = computeLinearSlopePerMonth(trendSamples);
 
-    // Timed exercise heuristic (Planche latérale / Dead hang)
+    // Timed exercise heuristic (Planche latérale / Dead hang / Maison)
     if (ex.isTimed) {
       const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 2);
       const repMax = ex.repMax || 30;
@@ -1571,6 +1623,80 @@
         suggestedWeight: 0,
         suggestedReps: ex.repMin || 25,
         stepKg: 0,
+        trendPerMonth,
+        daysSinceLast
+      };
+    }
+
+    // Elastic band heuristic (1=Rouge, 2=Vert, 3=Bleu, 4=Noir)
+    if (ex.isBand) {
+      const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 2);
+      const repMin = ex.repMin || 10;
+      const repMax = ex.repMax || 12;
+      const lastLvl = Math.max(...lastSets.map((s) => Math.round(Number(s.weight_kg) || 0)));
+      const repsListBand = lastSets.map((s) => Number(s.reps) || 0);
+      const repsSummaryBand = repsListBand.join('/');
+      const bandName = formatBandLabel(lastLvl);
+      const allHitMaxBand = lastSets.length >= targetSets && repsListBand.every((r) => r >= repMax);
+
+      if (daysSinceLast >= 14 && lastLvl > 1) {
+        const prevBandName = formatBandLabel(lastLvl - 1);
+        return {
+          status: 'Reprise douce',
+          badgeType: 'warn',
+          showBanner: true,
+          title: `Reprise après ${daysSinceLast} j`,
+          reason: `Élastique ${prevBandName} conseillé pour reprendre en douceur.`,
+          actionLabel: `Passer en ${prevBandName}`,
+          suggestedWeight: lastLvl - 1,
+          suggestedReps: repMin,
+          stepKg: 1,
+          trendPerMonth,
+          daysSinceLast
+        };
+      }
+      if (allHitMaxBand && lastLvl >= 1 && lastLvl < 4) {
+        const nextLvl = lastLvl + 1;
+        const nextBandName = formatBandLabel(nextLvl);
+        return {
+          status: 'Prêt à monter',
+          badgeType: 'ok',
+          showBanner: true,
+          title: `↑ Passer à l’élastique ${nextBandName}`,
+          reason: `Plafond validé (${repsSummaryBand} en ${bandName}) • repartez à ${repMin} reps.`,
+          actionLabel: `Passer en ${nextBandName} × ${repMin}`,
+          suggestedWeight: nextLvl,
+          suggestedReps: repMin,
+          stepKg: 1,
+          trendPerMonth,
+          daysSinceLast
+        };
+      }
+      if (allHitMaxBand && lastLvl === 4) {
+        return {
+          status: 'Maîtrisé',
+          badgeType: 'ok',
+          showBanner: false,
+          title: '',
+          reason: `Élastique Noir maîtrisé (${repsSummaryBand} reps).`,
+          actionLabel: '',
+          suggestedWeight: 4,
+          suggestedReps: repMax,
+          stepKg: 1,
+          trendPerMonth,
+          daysSinceLast
+        };
+      }
+      return {
+        status: trendPerMonth > 0 ? 'En progression' : 'Consolidation',
+        badgeType: trendPerMonth > 0 ? 'ok' : 'accent',
+        showBanner: false,
+        title: '',
+        reason: `Dernière séance : ${repsSummaryBand}${lastLvl ? ' • élastique ' + bandName : ''}`,
+        actionLabel: '',
+        suggestedWeight: lastLvl || 1,
+        suggestedReps: repMin,
+        stepKg: 1,
         trendPerMonth,
         daysSinceLast
       };
@@ -1759,7 +1885,7 @@
 
   function getSetTonnage(set, planExo) {
     if (set.is_warmup) return 0;
-    if (planExo?.isTimed || planExo?.isAssisted) return 0;
+    if (planExo?.isTimed || planExo?.isAssisted || planExo?.isBand) return 0;
     const mult = planExo?.perSide ? 2 : 1;
     return (Number(set.weight_kg) || 0) * (Number(set.reps) || 0) * mult;
   }
@@ -1854,16 +1980,16 @@
       const sets = [];
       const fallbackWeight = ex.isTimed
         ? '0'
-        : (ex.defaultWeight !== undefined && ex.defaultWeight !== null ? String(ex.defaultWeight) : '');
+        : (ex.isBand
+            ? String(ex.defaultWeight || 1)
+            : (ex.defaultWeight !== undefined && ex.defaultWeight !== null ? String(ex.defaultWeight) : ''));
       const fallbackReps = String(ex.defaultReps || ex.repMin || 10);
       for (let i = 0; i < (ex.sets || 3); i++) {
         const prevSet = prev.lastSets[i] || prev.lastSets[prev.lastSets.length - 1] || null;
         sets.push({
           weight_kg: prevSet ? String(prevSet.weight_kg) : fallbackWeight,
           reps: prevSet ? String(prevSet.reps) : fallbackReps,
-          prevText: prevSet
-            ? (ex.isTimed ? `${prevSet.reps}s` : `${prevSet.weight_kg}×${prevSet.reps}`)
-            : '—',
+          prevText: formatPrevSetText(ex, prevSet),
           done: false,
           warmup: false,
           completed_at: null,
@@ -1883,6 +2009,7 @@
         restSec: ex.restSec,
         isAssisted: Boolean(ex.isAssisted),
         isTimed: Boolean(ex.isTimed),
+        isBand: Boolean(ex.isBand),
         perSide: Boolean(ex.perSide),
         phases: Array.isArray(ex.phases) ? JSON.parse(JSON.stringify(ex.phases)) : null,
         cue: ex.cue || '',
@@ -1975,6 +2102,9 @@
     const minR = Math.min(...reps);
     const maxR = Math.max(...reps);
     const rStr = minR === maxR ? `${minR}` : `${minR}–${maxR}`;
+    if (ex.isBand) {
+      return `${doneSets.length}×${rStr} • ${formatBandLabel(bestW, true)}`;
+    }
     return `${doneSets.length}×${rStr} @ ${bestW} kg${ex.isAssisted ? ' (contrepoids)' : ''}`;
   }
 
@@ -2007,7 +2137,7 @@
 
     const targetStr = formatTargetRange(ex);
     const restStr = formatRest(ex.restSec);
-    const colWeightLabel = ex.isTimed ? 'Minuteur' : (ex.isAssisted ? 'Contrepoids' : 'Charge (kg)');
+    const colWeightLabel = ex.isTimed ? 'Minuteur' : (ex.isBand ? 'Élastique' : (ex.isAssisted ? 'Contrepoids' : 'Charge (kg)'));
     const colRepLabel = ex.isTimed ? 'Durée (s)' : 'Reps';
     const stepDelta = ex.isTimed ? 5 : 1;
 
@@ -2031,29 +2161,52 @@
       `;
     }
 
-    const quickWeightHtml = !ex.isTimed ? `
-      <div class="quick-weight-bar" aria-label="Ajustement rapide de la charge">
-        <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-5">-5</button>
-        <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-2">-2</button>
-        <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-1">-1</button>
-        <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:1">+1</button>
-        <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:2">+2</button>
-        <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:5">+5</button>
-        <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:10">+10</button>
-      </div>
-    ` : '';
+    let quickWeightHtml = '';
+    if (ex.isBand) {
+      const targetSetsForBand = ex.sets.filter((s) => !s.warmup && !s.done);
+      const refForActive = targetSetsForBand.length ? targetSetsForBand : ex.sets.filter((s) => !s.warmup);
+      const activeBandLvl = refForActive.length ? Math.round(Number(refForActive[0].weight_kg) || 0) : 0;
+      const allSameBand = refForActive.length > 0 && refForActive.every((s) => Math.round(Number(s.weight_kg) || 0) === activeBandLvl);
+      quickWeightHtml = `
+        <div class="quick-band-bar" data-band-bar="${exIdx}" aria-label="Couleur d’élastique">
+          ${BAND_LEVELS.map((b) => `
+            <button type="button" class="qb-btn ${b.cls} ${allSameBand && activeBandLvl === b.level ? 'active' : ''}" data-quick-band="${exIdx}:${b.level}">
+              <span>${b.dot}</span><span>${b.label}</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+    } else if (!ex.isTimed) {
+      quickWeightHtml = `
+        <div class="quick-weight-bar" aria-label="Ajustement rapide de la charge">
+          <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-5">-5</button>
+          <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-2">-2</button>
+          <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-1">-1</button>
+          <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:1">+1</button>
+          <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:2">+2</button>
+          <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:5">+5</button>
+          <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:10">+10</button>
+        </div>
+      `;
+    }
 
     let workCounter = 0;
     const setsHtml = ex.sets.map((s, sIdx) => {
       if (!s.warmup) workCounter++;
       const badgeLabel = s.warmup ? 'W' : String(workCounter);
-      const thirdColHtml = ex.isTimed
-        ? `<button type="button" class="timed-start-btn" data-start-timed="${exIdx}:${sIdx}">▶ ${Array.isArray(ex.phases) && ex.phases.length ? `3 temps (${escapeHtml(s.reps || ex.repMin || 70)}s)` : `${escapeHtml(s.reps || ex.repMin || 30)}s`}</button>`
-        : `<input type="number" step="0.5" min="0" inputmode="decimal"
+      let thirdColHtml = '';
+      if (ex.isTimed) {
+        thirdColHtml = `<button type="button" class="timed-start-btn" data-start-timed="${exIdx}:${sIdx}">▶ ${Array.isArray(ex.phases) && ex.phases.length ? `3 temps (${escapeHtml(s.reps || ex.repMin || 70)}s)` : `${escapeHtml(s.reps || ex.repMin || 30)}s`}</button>`;
+      } else if (ex.isBand) {
+        const bInfo = getBandInfo(s.weight_kg);
+        thirdColHtml = `<button type="button" class="band-set-btn ${bInfo ? bInfo.cls : ''}" data-cycle-band="${exIdx}:${sIdx}" title="Changer la couleur d’élastique">${bInfo ? `${bInfo.dot} ${bInfo.label}` : 'Choisir'}</button>`;
+      } else {
+        thirdColHtml = `<input type="number" step="0.5" min="0" inputmode="decimal"
             class="og-input og-input-num"
             placeholder="kg"
             value="${escapeHtml(s.weight_kg)}"
             data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">`;
+      }
 
       return `
         <div class="set-grid-row ${ex.isTimed ? 'timed-mode' : ''} ${s.warmup ? 'warmup' : ''} ${s.done ? 'done' : ''}">
@@ -2138,7 +2291,7 @@
 
       <div class="flex-between" style="margin-top:6px;">
         <div class="flex-row" style="gap:4px;">
-          ${!ex.isTimed ? `<button type="button" class="og-btn og-btn-xs" data-add-warmup="${exIdx}" title="Ajouter une série d’échauffement ~50 %">+ Échauff.</button>` : ''}
+          ${!ex.isTimed && !ex.isBand ? `<button type="button" class="og-btn og-btn-xs" data-add-warmup="${exIdx}" title="Ajouter une série d’échauffement ~50 %">+ Échauff.</button>` : ''}
           <button type="button" class="og-btn og-btn-xs" data-add-set="${exIdx}">+ Série</button>
           <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-del-set="${exIdx}">- Série</button>
         </div>
@@ -2886,6 +3039,7 @@
               <span class="og-badge chain-${escapeHtml(ex.chain)}">${escapeHtml(CHAIN_LABELS[ex.chain] || ex.chain)}</span>
               <span class="og-badge">${escapeHtml(ex.priority)}</span>
               ${ex.isAssisted ? '<span class="og-badge">Contrepoids</span>' : ''}
+              ${ex.isBand ? '<span class="og-badge">Élastique</span>' : ''}
               ${Array.isArray(ex.variants) && ex.variants.length > 1 ? `<span class="og-badge">${ex.variants.length} variantes</span>` : ''}
             </div>
             <div style="font-size:15px;font-weight:700;">${escapeHtml(ex.name)}</div>
@@ -2971,7 +3125,7 @@
           priority: 'Socle',
           chain: 'poussee',
           sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false,
+          isAssisted: false, isTimed: false, perSide: false, isBand: false,
           cue: '', note: '',
           variants: null
         }
@@ -2995,6 +3149,7 @@
     $('editExoAssisted').checked = Boolean(ex.isAssisted);
     $('editExoTimed').checked = Boolean(ex.isTimed);
     $('editExoPerSide').checked = Boolean(ex.perSide);
+    $('editExoBand').checked = Boolean(ex.isBand);
     $('editExoCue').value = ex.cue || '';
     $('editExoNote').value = ex.note || '';
 
@@ -3134,17 +3289,24 @@
       return;
     }
     const p = points[selectedChartPointIdx];
-    const setsDetail = p.rawSets.map((s) => ex.isTimed ? `${s.reps}s` : `${s.weight_kg}×${s.reps}`).join(' · ');
+    const setsDetail = p.rawSets.map((s) => {
+      if (ex.isTimed) return `${s.reps}s`;
+      if (ex.isBand) return `${formatBandLabel(s.weight_kg)}×${s.reps}`;
+      return `${s.weight_kg}×${s.reps}`;
+    }).join(' · ');
+    const metricDisplay = ex.isBand ? formatBandLabel(p.metric, true) : `${p.metric} ${p.unit}`;
     const extraInfo = ex.isTimed
       ? `Max : ${p.maxReps}s`
-      : (ex.isAssisted
-          ? `Contrepoids min : ${p.minWeight} kg`
-          : `1RM est. ${p.best1RM} kg • Vol. ${Math.round(p.volume).toLocaleString('fr-FR')} kg`);
+      : (ex.isBand
+          ? `Élastique max : ${formatBandLabel(p.bestWeight, true)}`
+          : (ex.isAssisted
+              ? `Contrepoids min : ${p.minWeight} kg`
+              : `1RM est. ${p.best1RM} kg • Vol. ${Math.round(p.volume).toLocaleString('fr-FR')} kg`));
     box.classList.remove('hidden');
     box.innerHTML = `
       <div>
         <strong>${escapeHtml(p.label)}</strong>
-        <span style="color:var(--accent);font-weight:800;margin-left:6px;" class="tabular">${p.metric} ${p.unit}</span>
+        <span style="color:var(--accent);font-weight:800;margin-left:6px;" class="tabular">${escapeHtml(metricDisplay)}</span>
       </div>
       <div class="og-label-sm mono tabular">${escapeHtml(setsDetail)} • ${escapeHtml(extraInfo)}</div>
     `;
@@ -3157,7 +3319,7 @@
 
     const metricBar = $('statsMetricBar');
     if (metricBar) {
-      const showMetricSwitch = !ex.isTimed && !ex.isAssisted;
+      const showMetricSwitch = !ex.isTimed && !ex.isAssisted && !ex.isBand;
       metricBar.classList.toggle('hidden', !showMetricSwitch);
       metricBar.querySelectorAll('.seg-btn').forEach((b) => {
         b.classList.toggle('active', b.dataset.metric === statsMetric);
@@ -3167,7 +3329,7 @@
     const adviceBox = $('statsExoAdvice');
     if (adviceBox) {
       const badgeCls = advice.badgeType === 'ok' ? 'og-badge-ok' : (advice.badgeType === 'warn' ? 'og-badge-warn' : 'og-badge-accent');
-      const trendUnit = ex.isTimed ? 's/mois' : 'kg/mois';
+      const trendUnit = ex.isTimed ? 's/mois' : (ex.isBand ? 'pts/mois' : 'kg/mois');
       const trendText = advice.trendPerMonth !== null
         ? `Tendance : ${advice.trendPerMonth >= 0 ? '+' : ''}${String(advice.trendPerMonth).replace('.', ',')} ${trendUnit}`
         : 'Tendance : 2+ séances requises';
@@ -3197,8 +3359,8 @@
       return;
     }
 
-    const activeMetric = (ex.isTimed || ex.isAssisted) ? 'weight' : statsMetric;
-    const unit = ex.isTimed ? 's' : 'kg';
+    const activeMetric = (ex.isTimed || ex.isAssisted || ex.isBand) ? 'weight' : statsMetric;
+    const unit = ex.isTimed ? 's' : (ex.isBand ? 'niv.' : 'kg');
 
     const points = hist.map((entry) => {
       let bestWeight = 0;
@@ -3247,34 +3409,40 @@
       ? Math.min(...points.map((p) => p.metric))
       : Math.max(...points.map((p) => p.metric));
     const delta = ex.isAssisted ? (firstVal - recordVal) : (recordVal - firstVal);
-    const deltaStr = (delta >= 0 ? '+' : '') + (Math.round(delta * 10) / 10) + ' ' + unit;
+    const deltaStr = ex.isBand
+      ? (delta === 0 ? 'Stable' : `${delta > 0 ? '+' : ''}${Math.round(delta)} niv.`)
+      : ((delta >= 0 ? '+' : '') + (Math.round(delta * 10) / 10) + ' ' + unit);
     const best1RMAll = Math.max(...points.map((p) => p.best1RM));
+    const firstKpiStr = ex.isBand ? formatBandLabel(firstVal, true) : `${firstVal} ${unit}`;
+    const recordKpiStr = ex.isBand ? formatBandLabel(recordVal, true) : `${recordVal} ${unit}`;
 
     $('statsExoKpis').innerHTML = `
       <div class="kpi-tile">
         <div class="og-label-sm">Départ</div>
-        <div class="kpi-val">${firstVal} ${unit}</div>
+        <div class="kpi-val">${escapeHtml(firstKpiStr)}</div>
       </div>
       <div class="kpi-tile">
         <div class="og-label-sm">${ex.isAssisted ? 'Meilleur (min)' : 'Record (PR)'}</div>
-        <div class="kpi-val" style="color:var(--accent);">${recordVal} ${unit}</div>
+        <div class="kpi-val" style="color:var(--accent);">${escapeHtml(recordKpiStr)}</div>
       </div>
       <div class="kpi-tile">
         <div class="og-label-sm">Évolution</div>
-        <div class="kpi-val" style="color:${delta >= 0 ? 'var(--ok)' : 'var(--danger)'};">${deltaStr}</div>
-        ${!ex.isTimed && !ex.isAssisted ? `<div class="kpi-sub">1RM est. ${best1RMAll} kg</div>` : ''}
+        <div class="kpi-val" style="color:${delta >= 0 ? 'var(--ok)' : 'var(--danger)'};">${escapeHtml(deltaStr)}</div>
+        ${!ex.isTimed && !ex.isAssisted && !ex.isBand ? `<div class="kpi-sub">1RM est. ${best1RMAll} kg</div>` : ''}
       </div>
     `;
 
     renderSelectedChartPointInfo(ex, points);
 
     // Interactive Pure SVG Line Chart
-    const W = 560, H = 180, padL = 42, padR = 16, padT = 18, padB = 28;
+    const W = 560, H = 180, padL = ex.isBand ? 48 : 42, padR = 16, padT = 18, padB = 28;
     const vals = points.map((p) => p.metric);
-    let minV = Math.min(...vals);
-    let maxV = Math.max(...vals);
-    if (minV === maxV) { minV = Math.max(0, minV - 5); maxV = maxV + 5; }
-    else { const span = maxV - minV; minV = Math.max(0, minV - span * 0.15); maxV += span * 0.15; }
+    let minV = ex.isBand ? Math.min(1, ...vals) : Math.min(...vals);
+    let maxV = ex.isBand ? 4 : Math.max(...vals);
+    if (!ex.isBand) {
+      if (minV === maxV) { minV = Math.max(0, minV - 5); maxV = maxV + 5; }
+      else { const span = maxV - minV; minV = Math.max(0, minV - span * 0.15); maxV += span * 0.15; }
+    }
 
     const xOf = (i) => points.length === 1
       ? (padL + (W - padL - padR) / 2)
@@ -3287,14 +3455,22 @@
       ? `M ${coords[0].x.toFixed(1)},${H - padB} L ${coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L ')} L ${coords[coords.length - 1].x.toFixed(1)},${H - padB} Z`
       : '';
 
-    const gridLines = [0, 0.5, 1].map((t) => {
-      const val = minV + t * (maxV - minV);
-      const y = yOf(val);
-      return `
-        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" />
-        <text x="${padL - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--label)">${Math.round(val)}</text>
-      `;
-    }).join('');
+    const gridLines = ex.isBand
+      ? BAND_LEVELS.map((b) => {
+          const y = yOf(b.level);
+          return `
+            <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" />
+            <text x="${padL - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--label)">${b.label}</text>
+          `;
+        }).join('')
+      : [0, 0.5, 1].map((t) => {
+          const val = minV + t * (maxV - minV);
+          const y = yOf(val);
+          return `
+            <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" />
+            <text x="${padL - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--label)">${Math.round(val)}</text>
+          `;
+        }).join('');
 
     const dots = coords.map((c, idx) => {
       const isSel = idx === selectedChartPointIdx;
@@ -3322,7 +3498,7 @@
     const rows = allExos.map((ex) => {
       const hist = getExerciseSessionHistory(ex.id);
       const advice = analyzeExerciseProgression(ex.id, ex);
-      const unit = ex.isTimed ? 's' : 'kg';
+      const unit = ex.isTimed ? 's' : (ex.isBand ? 'niv.' : 'kg');
       if (!hist.length) {
         return { ex, start: null, record: null, delta: null, unit, advice };
       }
@@ -3354,15 +3530,18 @@
             const isSel = r.ex.id === selectedStatsExoId;
             const deltaColor = r.delta === null ? 'var(--label)' : (r.delta > 0 ? 'var(--ok)' : (r.delta < 0 ? 'var(--danger)' : 'var(--text-muted)'));
             const badgeCls = r.advice.badgeType === 'ok' ? 'og-badge-ok' : (r.advice.badgeType === 'warn' ? 'og-badge-warn' : '');
+            const startStr = r.start === null ? '—' : (r.ex.isBand ? formatBandLabel(r.start, true) : `${r.start} ${r.unit}`);
+            const recordStr = r.record === null ? '—' : (r.ex.isBand ? formatBandLabel(r.record, true) : `${r.record} ${r.unit}`);
+            const deltaStr = r.delta === null ? '—' : (r.ex.isBand ? (r.delta === 0 ? '0' : `${r.delta > 0 ? '+' : ''}${r.delta}`) : `${r.delta >= 0 ? '+' : ''}${r.delta}`);
             return `
               <tr class="pr-row ${isSel ? 'selected' : ''}" data-select-pr-exo="${escapeHtml(r.ex.id)}">
                 <td>
                   <div style="font-weight:700;line-height:1.25;">${escapeHtml(r.ex.name)}</div>
                   <div class="og-label-sm">${escapeHtml(r.ex.plan || '')}</div>
                 </td>
-                <td class="num">${r.start !== null ? `${r.start} ${r.unit}` : '—'}</td>
-                <td class="num" style="font-weight:800;color:var(--accent);">${r.record !== null ? `${r.record} ${r.unit}` : '—'}</td>
-                <td class="num" style="font-weight:700;color:${deltaColor};">${r.delta !== null ? `${r.delta >= 0 ? '+' : ''}${r.delta}` : '—'}</td>
+                <td class="num">${escapeHtml(startStr)}</td>
+                <td class="num" style="font-weight:800;color:var(--accent);">${escapeHtml(recordStr)}</td>
+                <td class="num" style="font-weight:700;color:${deltaColor};">${escapeHtml(deltaStr)}</td>
                 <td class="num"><span class="og-badge ${badgeCls}" style="font-size:10px;padding:1px 6px;">${escapeHtml(r.advice.status)}</span></td>
               </tr>
             `;
@@ -3422,6 +3601,9 @@
       const ex = findPlanExercise(st.exercise_id);
       if (ex?.isTimed) {
         score += (Number(st.reps) || 0) * (ex.perSide ? 2 : 1) * 2;
+      } else if (ex?.isBand) {
+        const lvl = Math.max(1, Math.round(Number(st.weight_kg) || 1));
+        score += lvl * 5 * (Number(st.reps) || 0);
       } else if (ex?.isAssisted) {
         // Lower counterweight = higher effective load (proxy relative to 100 kg reference)
         const eff = Math.max(5, 100 - (Number(st.weight_kg) || 0));
@@ -3737,7 +3919,9 @@
         const label = ex ? ex.name : exId;
         const isPr = info.prExerciseIds.has(exId);
         const summary = sets.map((s) => {
-          const val = ex?.isTimed ? `${s.reps}s` : `${s.weight_kg}×${s.reps}`;
+          const val = ex?.isTimed
+            ? `${s.reps}s`
+            : (ex?.isBand ? `${formatBandLabel(s.weight_kg)}×${s.reps}` : `${s.weight_kg}×${s.reps}`);
           return s.is_warmup ? `<span style="color:var(--warn);">W ${escapeHtml(val)}</span>` : escapeHtml(val);
         }).join(' • ');
         return `<div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:8px;">
@@ -3934,11 +4118,9 @@
           if (s.warmup) return;
           const prevSet = prevData.lastSets[workIdx] || prevData.lastSets[prevData.lastSets.length - 1] || null;
           workIdx++;
-          s.prevText = prevSet
-            ? (ex.isTimed ? `${prevSet.reps}s` : `${prevSet.weight_kg}×${prevSet.reps}`)
-            : '—';
+          s.prevText = formatPrevSetText(ex, prevSet);
           if (!s.done) {
-            s.weight_kg = prevSet ? String(prevSet.weight_kg) : (ex.isTimed ? '0' : '');
+            s.weight_kg = prevSet ? String(prevSet.weight_kg) : (ex.isTimed ? '0' : (ex.isBand ? '1' : ''));
             s.reps = prevSet ? String(prevSet.reps) : String(ex.repMin || 10);
             s.customWeight = false;
           }
@@ -3947,6 +4129,68 @@
         saveActiveWorkout();
         renderActiveWorkout();
         showToast(`Machine sélectionnée : ${nextVar.label}`);
+        return;
+      }
+
+      // Quick Band Color Selector (Rouge=1, Vert=2, Bleu=3, Noir=4)
+      const qbBtn = e.target.closest('[data-quick-band]');
+      if (qbBtn) {
+        const [exIdx, level] = qbBtn.dataset.quickBand.split(':').map(Number);
+        const ex = activeWorkout.exercises[exIdx];
+        if (!ex) return;
+        const bInfo = getBandInfo(level);
+        if (!bInfo) return;
+        let updatedAny = false;
+        ex.sets.forEach((s, sIdx) => {
+          if (s.done || s.warmup) return;
+          s.weight_kg = String(level);
+          updatedAny = true;
+          const setBtn = activeContainer.querySelector(`button[data-cycle-band="${exIdx}:${sIdx}"]`);
+          if (setBtn) {
+            setBtn.className = `band-set-btn ${bInfo.cls}`;
+            setBtn.textContent = `${bInfo.dot} ${bInfo.label}`;
+          }
+        });
+        if (!updatedAny) {
+          showToast('Toutes les séries de cet exercice sont déjà validées');
+          return;
+        }
+        const bar = activeContainer.querySelector(`[data-band-bar="${exIdx}"]`);
+        if (bar) {
+          bar.querySelectorAll('.qb-btn').forEach((btn) => {
+            const btnLvl = Number(btn.dataset.quickBand.split(':')[1]);
+            btn.classList.toggle('active', btnLvl === level);
+          });
+        }
+        saveActiveWorkout();
+        return;
+      }
+
+      // Cycle Single Set Elastic Band Color (Rouge -> Vert -> Bleu -> Noir)
+      const cycleBandBtn = e.target.closest('[data-cycle-band]');
+      if (cycleBandBtn) {
+        const [exIdx, sIdx] = cycleBandBtn.dataset.cycleBand.split(':').map(Number);
+        const ex = activeWorkout.exercises[exIdx];
+        const s = ex?.sets[sIdx];
+        if (!s) return;
+        const curLvl = Math.round(Number(s.weight_kg) || 0);
+        const nextLvl = curLvl >= 1 && curLvl < 4 ? curLvl + 1 : 1;
+        const bInfo = getBandInfo(nextLvl);
+        s.weight_kg = String(nextLvl);
+        if (bInfo) {
+          cycleBandBtn.className = `band-set-btn ${bInfo.cls}`;
+          cycleBandBtn.textContent = `${bInfo.dot} ${bInfo.label}`;
+        }
+        const bar = activeContainer.querySelector(`[data-band-bar="${exIdx}"]`);
+        if (bar) {
+          const refSets = ex.sets.filter((it) => !it.warmup && !it.done);
+          const allSame = refSets.length > 0 && refSets.every((it) => Math.round(Number(it.weight_kg) || 0) === nextLvl);
+          bar.querySelectorAll('.qb-btn').forEach((btn) => {
+            const btnLvl = Number(btn.dataset.quickBand.split(':')[1]);
+            btn.classList.toggle('active', allSame && btnLvl === nextLvl);
+          });
+        }
+        saveActiveWorkout();
         return;
       }
 
@@ -4304,6 +4548,7 @@
       const restSec = Math.max(0, parseInt($('adHocRest').value, 10) || 60);
       const isTimed = Boolean(preset?.isTimed);
       const isAssisted = Boolean(preset?.isAssisted);
+      const isBand = Boolean(preset?.isBand);
       const perSide = Boolean(preset?.perSide);
 
       const prev = getPreviousExerciseData(exId);
@@ -4311,9 +4556,9 @@
       for (let i = 0; i < setsCount; i++) {
         const prevSet = prev.lastSets[i] || prev.lastSets[prev.lastSets.length - 1] || null;
         sets.push({
-          weight_kg: prevSet ? String(prevSet.weight_kg) : (isTimed ? '0' : ''),
+          weight_kg: prevSet ? String(prevSet.weight_kg) : (isTimed ? '0' : (isBand ? '1' : '')),
           reps: prevSet ? String(prevSet.reps) : String(repMin),
-          prevText: prevSet ? (isTimed ? `${prevSet.reps}s` : `${prevSet.weight_kg}×${prevSet.reps}`) : '—',
+          prevText: formatPrevSetText({ isTimed, isBand }, prevSet),
           done: false,
           warmup: false,
           completed_at: null,
@@ -4330,7 +4575,7 @@
         priority: 'Option',
         chain: $('adHocChain').value,
         repMin, repMax, restSec,
-        isAssisted, isTimed, perSide,
+        isAssisted, isTimed, isBand, perSide,
         cue: preset?.cue || '',
         note: preset?.note || '',
         variants: null,
@@ -4368,6 +4613,7 @@
       $('editExoAssisted').checked = Boolean(item.isAssisted);
       $('editExoTimed').checked = Boolean(item.isTimed);
       $('editExoPerSide').checked = Boolean(item.perSide);
+      $('editExoBand').checked = Boolean(item.isBand);
       $('editExoCue').value = item.cue || '';
       $('editExoNote').value = item.note || '';
     });
@@ -4440,6 +4686,7 @@
         isAssisted: $('editExoAssisted').checked,
         isTimed: $('editExoTimed').checked,
         perSide: $('editExoPerSide').checked,
+        isBand: $('editExoBand').checked,
         cue: $('editExoCue').value.trim(),
         note: $('editExoNote').value.trim()
       };

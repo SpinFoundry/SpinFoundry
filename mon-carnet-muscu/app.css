@@ -1119,3 +1119,63 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   border-color: var(--accent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
+
+/* Elastic Band Color Selector (Rouge / Vert / Bleu / Noir) */
+.quick-band-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 6px 0 8px;
+}
+.qb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  transition: transform 0.08s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.qb-btn:active { transform: scale(0.95); }
+.qb-btn.band-1.active { background: rgba(239, 68, 68, 0.18); border-color: #ef4444; color: #f87171; }
+.qb-btn.band-2.active { background: rgba(16, 185, 129, 0.18); border-color: #10b981; color: #34d399; }
+.qb-btn.band-3.active { background: rgba(59, 130, 246, 0.18); border-color: #3b82f6; color: #60a5fa; }
+.qb-btn.band-4.active { background: rgba(113, 113, 122, 0.25); border-color: #71717a; color: var(--text); }
+
+[data-theme="light"] .qb-btn.band-1.active { color: #dc2626; }
+[data-theme="light"] .qb-btn.band-2.active { color: #059669; }
+[data-theme="light"] .qb-btn.band-3.active { color: #2563eb; }
+
+.band-set-btn {
+  width: 100%;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.band-set-btn:active { transform: scale(0.96); }
+.band-set-btn.band-1 { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.45); color: #f87171; }
+.band-set-btn.band-2 { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.45); color: #34d399; }
+.band-set-btn.band-3 { background: rgba(59, 130, 246, 0.15); border-color: rgba(59, 130, 246, 0.45); color: #60a5fa; }
+.band-set-btn.band-4 { background: rgba(113, 113, 122, 0.22); border-color: rgba(161, 161, 170, 0.45); color: var(--text); }
+
+[data-theme="light"] .band-set-btn.band-1 { color: #dc2626; }
+[data-theme="light"] .band-set-btn.band-2 { color: #059669; }
+[data-theme="light"] .band-set-btn.band-3 { color: #2563eb; }
