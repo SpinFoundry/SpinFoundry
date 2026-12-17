@@ -33,7 +33,7 @@
       shortName: 'Séance A',
       title: 'Séance A — Développé Incliné 45°, Presse & Gainage',
       subtitle: 'Full body équilibré (45–50 min socle / ~55–60 min complet) • Adapté L5-S1 & Épaules',
-      warmup: 'Mobilité articulaire 2 min (épaules, poignets, hanches) + 1 série légère 12–15 reps à ~50 % sur Développé incliné & Tirage horizontal.',
+      warmup: 'Mobilité articulaire 2 min (épaules, poignets, hanches) + suggestion Kettlebell halo léger (1–2 × 8–10 / sens) + 1 série légère 12–15 reps à ~50 % sur Développé incliné & Tirage horizontal.',
       exercises: [
         {
           id: 'a_incline_press',
@@ -148,6 +148,18 @@
           note: 'Poids du corps'
         },
         {
+          id: 'a_suitcase_carry_opt',
+          name: 'Suitcase carry (haltère ou kettlebell)',
+          block: 'OPTION (+4 min)',
+          stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+          priority: 'Option',
+          chain: 'gainage',
+          sets: 3, repMin: 30, repMax: 40, restSec: 45,
+          isAssisted: false, isTimed: true, perSide: true,
+          cue: 'Marche lente buste parfaitement droit (zéro inclinaison latérale), épaule basse, poignée ferme et gainage actif.',
+          note: 'Optionnel · 12–20 kg'
+        },
+        {
           id: 'a_dead_hang',
           name: 'Dead hang (suspension passive)',
           block: 'FINITION',
@@ -166,7 +178,7 @@
       shortName: 'Séance B',
       title: 'Séance B — Dominante Verticale, Isolation & Gainage',
       subtitle: 'Full body équilibré (45–50 min socle / ~60 min complet) • Adapté L5-S1 & Épaules',
-      warmup: 'Mobilité articulaire 2 min (épaules, poignets, hanches) + 1 série facile 10 reps (gros contrepoids) sur Tractions & Dips assistés.',
+      warmup: 'Mobilité articulaire 2 min (épaules, poignets, hanches) + suggestion Kettlebell halo léger (1–2 × 8–10 / sens) + 1 série facile 10 reps (gros contrepoids) sur Tractions & Dips assistés.',
       exercises: [
         {
           id: 'b_assisted_pullup',
@@ -510,6 +522,24 @@
         const copy = JSON.parse(JSON.stringify(defHipThrust));
         if (stage2Idx !== -1) listB.splice(stage2Idx, 0, copy);
         else listB.push(copy);
+      }
+    }
+
+    if (plans.A && typeof plans.A.warmup === 'string' && !plans.A.warmup.toLowerCase().includes('halo')) {
+      plans.A.warmup = DEFAULT_PLANS.A.warmup;
+    }
+    if (plans.B && typeof plans.B.warmup === 'string' && !plans.B.warmup.toLowerCase().includes('halo')) {
+      plans.B.warmup = DEFAULT_PLANS.B.warmup;
+    }
+
+    const listA = plans.A?.exercises;
+    if (Array.isArray(listA) && !listA.some((e) => e.id === 'a_suitcase_carry_opt')) {
+      const defSuitcase = DEFAULT_PLANS.A.exercises.find((e) => e.id === 'a_suitcase_carry_opt');
+      if (defSuitcase) {
+        const finIdx = listA.findIndex((e) => e.priority === 'Finition');
+        const copy = JSON.parse(JSON.stringify(defSuitcase));
+        if (finIdx !== -1) listA.splice(finIdx, 0, copy);
+        else listA.push(copy);
       }
     }
   }
