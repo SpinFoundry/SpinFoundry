@@ -1179,3 +1179,30 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 [data-theme="light"] .band-set-btn.band-1 { color: #dc2626; }
 [data-theme="light"] .band-set-btn.band-2 { color: #059669; }
 [data-theme="light"] .band-set-btn.band-3 { color: #2563eb; }
+
+/* Weighted Timed Exercise Cell (e.g. Suitcase carry: timer + kg) */
+.timed-weight-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.timed-weight-cell .timed-start-btn {
+  height: 28px;
+  font-size: 11px;
+}
+.timed-weight-wrap {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.timed-weight-wrap .og-input-num {
+  height: 28px;
+  padding: 2px 4px;
+  font-size: 12px;
+}
+.timed-weight-unit {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--label);
+  flex-shrink: 0;
+}

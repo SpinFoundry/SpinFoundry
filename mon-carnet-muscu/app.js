@@ -163,7 +163,7 @@
           priority: 'Option',
           chain: 'gainage',
           sets: 3, repMin: 30, repMax: 40, restSec: 45,
-          isAssisted: false, isTimed: true, perSide: true,
+          isAssisted: false, isTimed: true, perSide: true, hasWeight: true,
           cue: 'Marche lente buste parfaitement droit (zéro inclinaison latérale), épaule basse, poignée ferme et gainage actif.',
           note: 'Optionnel · 12–20 kg'
         },
@@ -510,6 +510,18 @@
           isAssisted: false, isTimed: false, perSide: false,
           cue: 'Bras tendus, glissement pur des omoplates.',
           note: 'Poignées (sol) · 2 × 12 lents'
+        },
+        {
+          id: 'm_12b_pseudo_planche_lean',
+          name: 'Pseudo-Planche Lean',
+          block: '#12b',
+          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+          priority: 'Option',
+          chain: 'poussee',
+          sets: 2, repMin: 15, repMax: 20, defaultReps: 15, restSec: 45,
+          isAssisted: false, isTimed: true, perSide: false,
+          cue: "Poignées en prise neutre (ou légèrement tournées vers l'extérieur pour ouvrir les épaules). Planche haute, fessiers serrés + légère rétroversion du bassin (hollow body : zéro creux lombaire pour L5-S1). Pousse le sol vers le bas pour arrondir légèrement le haut du dos (protraction), puis avance doucement les épaules devant les mains. À ~90 kg, quelques cm suffisent au début : recule dès que les lombaires creusent ou que les coudes se plient.",
+          note: 'Poignées (sol) · 2–3 × 15–20 s (repos 45 s)'
         },
         // 2. Étirements & décompression (~10,5–12 min complet / ~7–8 min rush)
         {
@@ -869,13 +881,18 @@
     }
 
     const listA = plans.A?.exercises;
-    if (Array.isArray(listA) && !listA.some((e) => e.id === 'a_suitcase_carry_opt')) {
-      const defSuitcase = DEFAULT_PLANS.A.exercises.find((e) => e.id === 'a_suitcase_carry_opt');
-      if (defSuitcase) {
-        const finIdx = listA.findIndex((e) => e.priority === 'Finition');
-        const copy = JSON.parse(JSON.stringify(defSuitcase));
-        if (finIdx !== -1) listA.splice(finIdx, 0, copy);
-        else listA.push(copy);
+    if (Array.isArray(listA)) {
+      const existingSuitcase = listA.find((e) => e.id === 'a_suitcase_carry_opt');
+      if (!existingSuitcase) {
+        const defSuitcase = DEFAULT_PLANS.A.exercises.find((e) => e.id === 'a_suitcase_carry_opt');
+        if (defSuitcase) {
+          const finIdx = listA.findIndex((e) => e.priority === 'Finition');
+          const copy = JSON.parse(JSON.stringify(defSuitcase));
+          if (finIdx !== -1) listA.splice(finIdx, 0, copy);
+          else listA.push(copy);
+        }
+      } else if (existingSuitcase.hasWeight === undefined) {
+        existingSuitcase.hasWeight = true;
       }
     }
 
@@ -900,6 +917,19 @@
           const copy = JSON.parse(JSON.stringify(defCrow));
           if (knuckleIdx !== -1) listM.splice(knuckleIdx + 1, 0, copy);
           else if (scapIdx !== -1) listM.splice(scapIdx, 0, copy);
+          else listM.push(copy);
+        }
+      }
+
+      // Inject optional Pseudo-Planche Lean right after Scapular Push-ups if missing
+      if (!listM.some((e) => e.id === 'm_12b_pseudo_planche_lean')) {
+        const defPpl = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_12b_pseudo_planche_lean');
+        if (defPpl) {
+          const scapIdx = listM.findIndex((e) => e.id === 'm_12_scapular_pushups');
+          const chevIdx = listM.findIndex((e) => e.id === 'm_13_chevalier_3t');
+          const copy = JSON.parse(JSON.stringify(defPpl));
+          if (scapIdx !== -1) listM.splice(scapIdx + 1, 0, copy);
+          else if (chevIdx !== -1) listM.splice(chevIdx, 0, copy);
           else listM.push(copy);
         }
       }
@@ -958,6 +988,9 @@
             }
             if (wEx.isBand === undefined && pEx?.isBand) {
               wEx.isBand = true;
+            }
+            if (wEx.hasWeight === undefined && pEx?.hasWeight) {
+              wEx.hasWeight = true;
             }
           });
         }
@@ -1133,7 +1166,11 @@
 
   function formatPrevSetText(ex, prevSet) {
     if (!prevSet) return '—';
-    if (ex?.isTimed) return `${prevSet.reps}s`;
+    if (ex?.isTimed) {
+      const w = Number(prevSet.weight_kg) || 0;
+      if (ex?.hasWeight && w > 0) return `${w}kg·${prevSet.reps}s`;
+      return `${prevSet.reps}s`;
+    }
     if (ex?.isBand) {
       const lbl = formatBandLabel(prevSet.weight_kg, false);
       return lbl !== '—' ? `${lbl}×${prevSet.reps}` : `${prevSet.reps} reps`;
@@ -2004,7 +2041,7 @@
       const activeNote = activeVar ? (activeVar.note ?? ex.note ?? '') : (ex.note || '');
       const prev = getPreviousExerciseData(activeId);
       const sets = [];
-      const fallbackWeight = ex.isTimed
+      const fallbackWeight = ex.isTimed && !ex.hasWeight
         ? '0'
         : (ex.isBand
             ? String(ex.defaultWeight || 1)
@@ -2036,6 +2073,7 @@
         isAssisted: Boolean(ex.isAssisted),
         isTimed: Boolean(ex.isTimed),
         isBand: Boolean(ex.isBand),
+        hasWeight: Boolean(ex.hasWeight),
         perSide: Boolean(ex.perSide),
         phases: Array.isArray(ex.phases) ? JSON.parse(JSON.stringify(ex.phases)) : null,
         cue: ex.cue || '',
@@ -2120,6 +2158,10 @@
     if (!doneSets.length) return 'Échauffement validé';
     if (ex.isTimed) {
       const maxS = Math.max(...doneSets.map((s) => parseInt(s.reps, 10) || 0));
+      if (ex.hasWeight) {
+        const bestCarryW = Math.max(...doneSets.map((s) => parseFloat(s.weight_kg) || 0));
+        return `${doneSets.length} × ${maxS}s${ex.perSide ? ' / côté' : ''}${bestCarryW > 0 ? ` @ ${bestCarryW} kg` : ''}`;
+      }
       return `${doneSets.length} × ${maxS}s${ex.perSide ? ' / côté' : ''}`;
     }
     const weights = doneSets.map((s) => parseFloat(s.weight_kg) || 0);
@@ -2163,7 +2205,9 @@
 
     const targetStr = formatTargetRange(ex);
     const restStr = formatRest(ex.restSec);
-    const colWeightLabel = ex.isTimed ? 'Minuteur' : (ex.isBand ? 'Élastique' : (ex.isAssisted ? 'Contrepoids' : 'Charge (kg)'));
+    const colWeightLabel = ex.isTimed
+      ? (ex.hasWeight ? 'Chrono / kg' : 'Minuteur')
+      : (ex.isBand ? 'Élastique' : (ex.isAssisted ? 'Contrepoids' : 'Charge (kg)'));
     const colRepLabel = ex.isTimed ? 'Durée (s)' : 'Reps';
     const stepDelta = ex.isTimed ? 5 : 1;
 
@@ -2202,7 +2246,7 @@
           `).join('')}
         </div>
       `;
-    } else if (!ex.isTimed) {
+    } else if (!ex.isTimed || ex.hasWeight) {
       quickWeightHtml = `
         <div class="quick-weight-bar" aria-label="Ajustement rapide de la charge">
           <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-5">-5</button>
@@ -2222,7 +2266,22 @@
       const badgeLabel = s.warmup ? 'W' : String(workCounter);
       let thirdColHtml = '';
       if (ex.isTimed) {
-        thirdColHtml = `<button type="button" class="timed-start-btn" data-start-timed="${exIdx}:${sIdx}">▶ ${Array.isArray(ex.phases) && ex.phases.length ? `3 temps (${escapeHtml(s.reps || ex.repMin || 70)}s)` : `${escapeHtml(s.reps || ex.repMin || 30)}s`}</button>`;
+        const timerBtnHtml = `<button type="button" class="timed-start-btn" data-start-timed="${exIdx}:${sIdx}">▶ ${Array.isArray(ex.phases) && ex.phases.length ? `3 temps (${escapeHtml(s.reps || ex.repMin || 70)}s)` : `${escapeHtml(s.reps || ex.repMin || 30)}s`}</button>`;
+        if (ex.hasWeight) {
+          thirdColHtml = `<div class="timed-weight-cell">
+            ${timerBtnHtml}
+            <div class="timed-weight-wrap">
+              <input type="number" step="0.5" min="0" inputmode="decimal"
+                class="og-input og-input-num"
+                placeholder="kg"
+                value="${escapeHtml(s.weight_kg)}"
+                data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">
+              <span class="timed-weight-unit">kg</span>
+            </div>
+          </div>`;
+        } else {
+          thirdColHtml = timerBtnHtml;
+        }
       } else if (ex.isBand) {
         const bInfo = getBandInfo(s.weight_kg);
         thirdColHtml = `<button type="button" class="band-set-btn ${bInfo ? bInfo.cls : ''}" data-cycle-band="${exIdx}:${sIdx}" title="Changer la couleur d’élastique">${bInfo ? `${bInfo.dot} ${bInfo.label}` : 'Choisir'}</button>`;
@@ -3316,13 +3375,16 @@
     }
     const p = points[selectedChartPointIdx];
     const setsDetail = p.rawSets.map((s) => {
-      if (ex.isTimed) return `${s.reps}s`;
+      if (ex.isTimed) {
+        const w = Number(s.weight_kg) || 0;
+        return ex.hasWeight && w > 0 ? `${w}kg×${s.reps}s` : `${s.reps}s`;
+      }
       if (ex.isBand) return `${formatBandLabel(s.weight_kg)}×${s.reps}`;
       return `${s.weight_kg}×${s.reps}`;
     }).join(' · ');
     const metricDisplay = ex.isBand ? formatBandLabel(p.metric, true) : `${p.metric} ${p.unit}`;
     const extraInfo = ex.isTimed
-      ? `Max : ${p.maxReps}s`
+      ? `Max : ${p.maxReps}s${ex.hasWeight && p.bestWeight > 0 ? ` • Charge max : ${p.bestWeight} kg` : ''}`
       : (ex.isBand
           ? `Élastique max : ${formatBandLabel(p.bestWeight, true)}`
           : (ex.isAssisted
@@ -3945,9 +4007,13 @@
         const label = ex ? ex.name : exId;
         const isPr = info.prExerciseIds.has(exId);
         const summary = sets.map((s) => {
-          const val = ex?.isTimed
-            ? `${s.reps}s`
-            : (ex?.isBand ? `${formatBandLabel(s.weight_kg)}×${s.reps}` : `${s.weight_kg}×${s.reps}`);
+          let val = `${s.weight_kg}×${s.reps}`;
+          if (ex?.isTimed) {
+            const w = Number(s.weight_kg) || 0;
+            val = ex?.hasWeight && w > 0 ? `${w}kg×${s.reps}s` : `${s.reps}s`;
+          } else if (ex?.isBand) {
+            val = `${formatBandLabel(s.weight_kg)}×${s.reps}`;
+          }
           return s.is_warmup ? `<span style="color:var(--warn);">W ${escapeHtml(val)}</span>` : escapeHtml(val);
         }).join(' • ');
         return `<div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:8px;">
@@ -4729,6 +4795,9 @@
         if (idx !== -1) {
           if (Array.isArray(plan.exercises[idx].phases)) {
             obj.phases = plan.exercises[idx].phases;
+          }
+          if (plan.exercises[idx].hasWeight) {
+            obj.hasWeight = true;
           }
           plan.exercises[idx] = obj;
         }
