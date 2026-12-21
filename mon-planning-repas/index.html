@@ -158,19 +158,24 @@
       <!-- Search, Sort & Filters Strip -->
       <div class="mpr-card p-4 space-y-3">
 
-        <!-- Search + Sort row -->
+        <!-- Search + Sort + View Toggle row -->
         <div class="flex flex-col sm:flex-row gap-2">
           <div class="relative flex-1">
             <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-            <input type="text" id="inputSearchMeals" placeholder="Rechercher par nom, ingrédient ou tag (ex: pâtes, saumon, rapide)..." class="w-full pl-9 pr-9 py-2 rounded-xl border border-slate-200 focus:border-slate-900 focus:outline-none text-xs sm:text-sm bg-slate-50">
+            <input type="text" id="inputSearchMeals" placeholder="Rechercher par nom, carnet, ingrédient ou tag (sans accents requis)..." class="w-full pl-9 pr-9 py-2 rounded-xl border border-slate-200 focus:border-slate-900 focus:outline-none text-xs sm:text-sm bg-slate-50">
             <button type="button" id="btnClearSearch" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 text-sm leading-none" title="Effacer la recherche" aria-label="Effacer la recherche">&times;</button>
           </div>
-          <select id="selectSortMeals" aria-label="Trier les recettes" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-700 focus:border-slate-900 focus:outline-none">
-            <option value="recent">Tri : Plus récents</option>
-            <option value="alpha">Tri : A &rarr; Z</option>
-            <option value="alpha_desc">Tri : Z &rarr; A</option>
-            <option value="quick">Tri : Rapides d'abord</option>
-          </select>
+          <div class="flex items-center gap-1.5">
+            <select id="selectSortMeals" aria-label="Trier les recettes" class="flex-1 sm:w-auto px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-700 focus:border-slate-900 focus:outline-none">
+              <option value="recent">Tri : Plus récents</option>
+              <option value="alpha">Tri : A &rarr; Z</option>
+              <option value="alpha_desc">Tri : Z &rarr; A</option>
+              <option value="quick">Tri : Rapides d'abord</option>
+            </select>
+            <button type="button" id="btnToggleViewMode" class="btn-tap px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-mono text-slate-700 shrink-0" title="Basculer entre vue Grille et vue Liste compacte" aria-label="Changer le mode d'affichage">
+              ☰ Liste
+            </button>
+          </div>
         </div>
 
         <!-- Diet & Quick Filters -->
@@ -211,6 +216,11 @@
           <button type="button" data-filter-season="summer" class="chip-season mpr-chip btn-tap">☀️ Été</button>
           <button type="button" data-filter-season="autumn" class="chip-season mpr-chip btn-tap">🍂 Automne</button>
           <button type="button" data-filter-season="winter" class="chip-season mpr-chip btn-tap">❄️ Hiver</button>
+        </div>
+
+        <!-- Top Cookbooks / Tags Quick Strip -->
+        <div id="topTagsStrip" class="hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs select-none pt-1 border-t border-slate-100">
+          <!-- Populated dynamically with top tags/cookbooks -->
         </div>
 
       </div>
@@ -429,7 +439,15 @@
         </div>
 
         <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-          <div class="mpr-grid-2">
+          <div id="recipeViewAiEnrichWrap" class="hidden p-3 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-between flex-wrap gap-2">
+        <span class="text-xs text-purple-900">Cette recette n'a pas encore d'ingrédients ou d'étapes renseignés.</span>
+        <button type="button" id="btnRecipeViewAiEnrich" class="btn-tap px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-mono text-[11px] font-bold flex items-center gap-1.5">
+          <span id="recipeAiEnrichSpinner" class="hidden w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+          <span id="recipeAiEnrichLabel">✨ Compléter avec l'IA</span>
+        </button>
+      </div>
+
+      <div class="mpr-grid-2">
             <div>
               <label for="inputUsernameSettings" class="block text-[11px] font-mono font-semibold uppercase text-slate-600 mb-1">Identifiant du foyer :</label>
               <input type="text" id="inputUsernameSettings" placeholder="famille" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono focus:border-slate-900 focus:outline-none bg-white">
@@ -458,6 +476,19 @@
           <p class="text-[11px] text-slate-500 leading-relaxed">
             🔒 <strong>Base partagée sécurisée :</strong> Partagez le même identifiant (par défaut <code>famille</code>) et le code PIN sur vos mobiles. Le PIN est hashé en SHA-256 avant envoi et mémorisé localement. Les ajouts d'un téléphone apparaissent automatiquement sur l'autre.
           </p>
+
+          <!-- Change PIN collapsible -->
+          <div class="pt-2 border-t border-slate-200 space-y-2">
+            <button type="button" id="btnToggleChangePin" class="btn-tap text-[11px] font-mono font-semibold text-slate-700 hover:text-slate-900 underline">
+              🔑 Modifier le code PIN de ce foyer
+            </button>
+            <div id="drawerChangePin" class="hidden flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input type="password" id="inputNewPin" inputmode="numeric" autocomplete="off" placeholder="Nouveau code PIN (min. 4 caractères)" class="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono focus:border-slate-900 focus:outline-none">
+              <button type="button" id="btnSaveNewPin" class="btn-tap px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold">
+                Mettre à jour le PIN
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -581,6 +612,14 @@
       </div>
 
       <!-- CSV & ZIP Tools Grid -->
+      <div id="recipeViewAiEnrichWrap" class="hidden p-3 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-between flex-wrap gap-2">
+        <span class="text-xs text-purple-900">Cette recette n'a pas encore d'ingrédients ou d'étapes renseignés.</span>
+        <button type="button" id="btnRecipeViewAiEnrich" class="btn-tap px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-mono text-[11px] font-bold flex items-center gap-1.5">
+          <span id="recipeAiEnrichSpinner" class="hidden w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+          <span id="recipeAiEnrichLabel">✨ Compléter avec l'IA</span>
+        </button>
+      </div>
+
       <div class="mpr-grid-2">
         <div class="mpr-card p-5 space-y-3">
           <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
@@ -778,7 +817,15 @@
             <p id="aiResultInspiration" class="text-xs text-purple-950 leading-relaxed"></p>
           </div>
 
-          <div class="mpr-grid-2">
+          <div id="recipeViewAiEnrichWrap" class="hidden p-3 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-between flex-wrap gap-2">
+        <span class="text-xs text-purple-900">Cette recette n'a pas encore d'ingrédients ou d'étapes renseignés.</span>
+        <button type="button" id="btnRecipeViewAiEnrich" class="btn-tap px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-mono text-[11px] font-bold flex items-center gap-1.5">
+          <span id="recipeAiEnrichSpinner" class="hidden w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+          <span id="recipeAiEnrichLabel">✨ Compléter avec l'IA</span>
+        </button>
+      </div>
+
+      <div class="mpr-grid-2">
             <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-100 space-y-2">
               <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">🛒 Ingrédients suggérés</h4>
               <ul id="aiResultIngredients" class="text-xs text-slate-600 space-y-1 list-disc list-inside"></ul>
@@ -871,6 +918,14 @@
         </a>
       </div>
 
+      <div id="recipeViewAiEnrichWrap" class="hidden p-3 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-between flex-wrap gap-2">
+        <span class="text-xs text-purple-900">Cette recette n'a pas encore d'ingrédients ou d'étapes renseignés.</span>
+        <button type="button" id="btnRecipeViewAiEnrich" class="btn-tap px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-mono text-[11px] font-bold flex items-center gap-1.5">
+          <span id="recipeAiEnrichSpinner" class="hidden w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+          <span id="recipeAiEnrichLabel">✨ Compléter avec l'IA</span>
+        </button>
+      </div>
+
       <div class="mpr-grid-2">
         <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-100 space-y-2">
           <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">🛒 Ingrédients</h4>
@@ -912,6 +967,14 @@
       </div>
 
       <div id="shoppingListBody" class="space-y-2 max-h-96 overflow-y-auto pr-1"></div>
+
+      <!-- Add Manual Extra Grocery Item -->
+      <div class="flex items-center gap-2 pt-1">
+        <input type="text" id="inputShopExtraItem" placeholder="Ajouter un article libre (ex: lait, pain, pommes)..." class="flex-1 px-3 py-2 rounded-xl border border-slate-200 focus:border-slate-900 focus:outline-none text-xs bg-slate-50">
+        <button type="button" id="btnAddShopExtraItem" class="btn-tap px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold shrink-0">
+          + Ajouter
+        </button>
+      </div>
 
       <div id="shoppingListMissingNote" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900"></div>
 
@@ -1044,8 +1107,9 @@
       <!-- Tags & Recipe URL -->
       <div class="space-y-2 text-xs">
         <div>
-          <label for="inputMealTags" class="block font-mono font-semibold uppercase text-slate-700 mb-0.5">Tags &amp; Mots-clés (séparés par des virgules)</label>
-          <input type="text" id="inputMealTags" placeholder="Ex: pâtes, italien, familial, four" class="w-full px-3 py-1.5 rounded-lg border border-slate-200">
+          <label for="inputMealTags" class="block font-mono font-semibold uppercase text-slate-700 mb-0.5">Tags &amp; Carnets (séparés par des virgules)</label>
+          <input type="text" id="inputMealTags" placeholder="Ex: cahier salé 2, pâtes, Florian, four" class="w-full px-3 py-1.5 rounded-lg border border-slate-200">
+          <div id="editorTagSuggestions" class="flex items-center gap-1 flex-wrap mt-1.5"></div>
         </div>
         <div>
           <label for="inputMealUrl" class="block font-mono font-semibold uppercase text-slate-700 mb-0.5">Lien vers la recette en ligne (http/https)</label>
@@ -1075,10 +1139,15 @@
       </div>
       <input type="text" id="inputSlotPickerSearch" placeholder="Rechercher un plat ou ingrédient..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
       <div id="slotPickerList" class="overflow-y-auto space-y-1.5 flex-1 pr-1" style="max-height: 55dvh;"></div>
-      <div class="pt-2 border-t border-slate-100 flex justify-between">
-        <button type="button" id="btnSlotPickerClear" class="btn-tap px-3 py-1.5 rounded-lg text-xs font-mono text-rose-600 hover:bg-rose-50">
-          Vider ce créneau
-        </button>
+      <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="btnSlotPickerClear" class="btn-tap px-3 py-1.5 rounded-lg text-xs font-mono text-rose-600 hover:bg-rose-50">
+            Vider
+          </button>
+          <button type="button" id="btnSlotPickerRandom" class="btn-tap px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-mono text-slate-700 font-semibold">
+            🎲 Hasard
+          </button>
+        </div>
         <button type="button" id="btnSlotPickerCancel" class="btn-tap px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-mono text-slate-600">
           Fermer
         </button>

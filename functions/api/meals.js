@@ -14,6 +14,21 @@ function jsonResponse(data, status = 200) {
   });
 }
 
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function normalizeIsoTimestamp(val) {
+  const s = String(val || '').trim();
+  if (!s) return nowIso();
+  // Convert legacy SQLite "YYYY-MM-DD HH:MM:SS" to strict ISO UTC
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)) {
+    return s.replace(' ', 'T') + (s.endsWith('Z') ? '' : 'Z');
+  }
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? nowIso() : d.toISOString();
+}
+
 function sanitizeUrl(val) {
   const s = String(val || '').trim();
   if (!s) return '';
@@ -93,18 +108,18 @@ export async function onRequestGet(context) {
     await ensureMealColumns(db);
     const url = new URL(context.request.url);
 
-    // Lightweight sync fingerprint for fast 30s background polling
+    // Lightweight sync fingerprint for fast background polling (normalizes space vs 'T')
     if (url.searchParams.get('checkOnly') === 'true') {
       const [mealMeta, planMeta, settingsMeta] = await Promise.all([
         db.prepare(`
           SELECT
             SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END) AS active_count,
             SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trash_count,
-            MAX(updated_at) AS last_updated
+            MAX(REPLACE(updated_at, ' ', 'T')) AS last_updated
           FROM meals WHERE user_id = ?
         `).bind(userId).first(),
-        db.prepare('SELECT MAX(updated_at) AS last_updated FROM weekly_plans WHERE user_id = ?').bind(userId).first(),
-        db.prepare('SELECT updated_at AS last_updated FROM user_settings WHERE user_id = ?').bind(userId).first()
+        db.prepare("SELECT MAX(REPLACE(updated_at, ' ', 'T')) AS last_updated FROM weekly_plans WHERE user_id = ?").bind(userId).first(),
+        db.prepare("SELECT REPLACE(updated_at, ' ', 'T') AS last_updated FROM user_settings WHERE user_id = ?").bind(userId).first()
       ]);
 
       return jsonResponse({
@@ -127,7 +142,7 @@ export async function onRequestGet(context) {
 
     // Default: active meals + trash count
     const [{ results }, trashRow] = await Promise.all([
-      db.prepare('SELECT * FROM meals WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at DESC')
+      db.prepare("SELECT * FROM meals WHERE user_id = ? AND deleted_at IS NULL ORDER BY REPLACE(created_at, ' ', 'T') DESC")
         .bind(userId)
         .all(),
       db.prepare('SELECT COUNT(*) AS cnt FROM meals WHERE user_id = ? AND deleted_at IS NOT NULL')
@@ -159,25 +174,26 @@ export async function onRequestPost(context) {
 
     await ensureMealColumns(db);
     const body = await context.request.json();
+    const ts = nowIso();
 
     // Restore single meal from Trash
     if (body.restoreId) {
       await db.prepare(`
         UPDATE meals
-        SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
+        SET deleted_at = NULL, updated_at = ?
         WHERE id = ? AND user_id = ?
-      `).bind(String(body.restoreId), userId).run();
-      return jsonResponse({ success: true, restoredId: String(body.restoreId) });
+      `).bind(ts, String(body.restoreId), userId).run();
+      return jsonResponse({ success: true, restoredId: String(body.restoreId), updatedAt: ts });
     }
 
     // Restore all meals from Trash
     if (body.restoreAll === true) {
       await db.prepare(`
         UPDATE meals
-        SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
+        SET deleted_at = NULL, updated_at = ?
         WHERE user_id = ? AND deleted_at IS NOT NULL
-      `).bind(userId).run();
-      return jsonResponse({ success: true, restoredAll: true });
+      `).bind(ts, userId).run();
+      return jsonResponse({ success: true, restoredAll: true, updatedAt: ts });
     }
 
     const meals = Array.isArray(body.meals) ? body.meals : (body.meal ? [body.meal] : []);
@@ -186,13 +202,11 @@ export async function onRequestPost(context) {
     }
 
     const statements = meals.map((m) => {
-      const updatedAt = typeof m.updatedAt === 'string' && m.updatedAt.trim()
-        ? m.updatedAt.trim()
-        : new Date().toISOString();
+      const updatedAt = normalizeIsoTimestamp(m.updatedAt || m.updated_at);
 
       return db.prepare(`
-        INSERT INTO meals (id, user_id, name, type, season, calorie_level, prep_time, category, tags, recipe_url, photo, ingredients, steps, deleted_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+        INSERT INTO meals (id, user_id, name, type, season, calorie_level, prep_time, category, tags, recipe_url, photo, ingredients, steps, deleted_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           type = excluded.type,
@@ -208,7 +222,7 @@ export async function onRequestPost(context) {
           deleted_at = NULL,
           updated_at = excluded.updated_at
         WHERE meals.user_id = excluded.user_id
-          AND (meals.updated_at IS NULL OR excluded.updated_at >= meals.updated_at)
+          AND (meals.updated_at IS NULL OR excluded.updated_at >= REPLACE(meals.updated_at, ' ', 'T'))
       `).bind(
         String(m.id || ''),
         userId,
@@ -223,12 +237,13 @@ export async function onRequestPost(context) {
         sanitizePhoto(m.photo),
         serializeListField(m.ingredients),
         serializeListField(m.steps),
+        updatedAt,
         updatedAt
       );
     });
 
     await db.batch(statements);
-    return jsonResponse({ success: true, count: meals.length });
+    return jsonResponse({ success: true, count: meals.length, updatedAt: ts });
   } catch (err) {
     return jsonResponse({ error: err.message }, 500);
   }
@@ -253,6 +268,7 @@ export async function onRequestDelete(context) {
     const all = url.searchParams.get('all') === 'true';
     const trashAll = url.searchParams.get('trash') === 'all';
     const permanent = url.searchParams.get('permanent') === 'true';
+    const ts = nowIso();
 
     if (!id && !all && !trashAll) {
       return jsonResponse({ error: 'Missing meal id, all=true, or trash=all parameter' }, 400);
@@ -260,31 +276,30 @@ export async function onRequestDelete(context) {
 
     if (trashAll && permanent) {
       await db.prepare('DELETE FROM meals WHERE user_id = ? AND deleted_at IS NOT NULL').bind(userId).run();
-      return jsonResponse({ success: true, emptiedTrash: true });
+      return jsonResponse({ success: true, emptiedTrash: true, updatedAt: ts });
     }
 
     if (all) {
-      // Soft-delete all active meals so accidental resets can be restored from Trash
       await db.prepare(`
         UPDATE meals
-        SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        SET deleted_at = ?, updated_at = ?
         WHERE user_id = ? AND deleted_at IS NULL
-      `).bind(userId).run();
-      return jsonResponse({ success: true, softDeletedAll: true });
+      `).bind(ts, ts, userId).run();
+      return jsonResponse({ success: true, softDeletedAll: true, updatedAt: ts });
     }
 
     if (permanent) {
       await db.prepare('DELETE FROM meals WHERE id = ? AND user_id = ?').bind(id, userId).run();
-      return jsonResponse({ success: true, permanentlyDeletedId: id });
+      return jsonResponse({ success: true, permanentlyDeletedId: id, updatedAt: ts });
     }
 
-    // Default: Soft-delete single meal
+    // Default: Soft-delete single meal with uniform ISO timestamp
     await db.prepare(`
       UPDATE meals
-      SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      SET deleted_at = ?, updated_at = ?
       WHERE id = ? AND user_id = ?
-    `).bind(id, userId).run();
-    return jsonResponse({ success: true, softDeletedId: id });
+    `).bind(ts, ts, id, userId).run();
+    return jsonResponse({ success: true, softDeletedId: id, updatedAt: ts });
   } catch (err) {
     return jsonResponse({ error: err.message }, 500);
   }

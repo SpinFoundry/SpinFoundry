@@ -61,15 +61,16 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'No plans provided' }, 400);
     }
 
+    const ts = new Date().toISOString();
     const statements = plans.map((p) => {
       const planId = `${userId}_${p.dayIndex ?? p.day_index}_${p.slot}`;
       return db.prepare(`
         INSERT INTO weekly_plans (id, user_id, day_index, slot, meal_id, is_locked, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           meal_id = excluded.meal_id,
           is_locked = excluded.is_locked,
-          updated_at = CURRENT_TIMESTAMP
+          updated_at = excluded.updated_at
         WHERE weekly_plans.user_id = excluded.user_id
       `).bind(
         planId,
@@ -77,12 +78,13 @@ export async function onRequestPost(context) {
         p.dayIndex ?? p.day_index,
         p.slot,
         p.mealId ?? p.meal_id ?? null,
-        p.isLocked || p.is_locked ? 1 : 0
+        p.isLocked || p.is_locked ? 1 : 0,
+        ts
       );
     });
 
     await db.batch(statements);
-    return jsonResponse({ success: true, count: plans.length });
+    return jsonResponse({ success: true, count: plans.length, updatedAt: ts });
   } catch (err) {
     return jsonResponse({ error: err.message }, 500);
   }

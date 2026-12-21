@@ -42,6 +42,7 @@ export async function onRequestGet(context) {
 
     let dietProportions = null;
     let excludedTags = [];
+    let plannerFlags = {};
 
     try {
       if (row.diet_proportions) dietProportions = JSON.parse(row.diet_proportions);
@@ -51,10 +52,17 @@ export async function onRequestGet(context) {
       if (row.excluded_tags) excludedTags = JSON.parse(row.excluded_tags);
     } catch (_) {}
 
+    try {
+      if (row.prep_prefs) plannerFlags = JSON.parse(row.prep_prefs);
+    } catch (_) {}
+
     return jsonResponse({
       settings: {
         dietProportions: dietProportions || { veggie: 40, meat: 30, fish: 20, seafood: 10 },
-        excludedTags: Array.isArray(excludedTags) ? excludedTags : []
+        excludedTags: Array.isArray(excludedTags) ? excludedTags : [],
+        mainCoursesOnly: typeof plannerFlags.mainCoursesOnly === 'boolean' ? plannerFlags.mainCoursesOnly : true,
+        avoidDuplicates: typeof plannerFlags.avoidDuplicates === 'boolean' ? plannerFlags.avoidDuplicates : true,
+        favorCurrentSeason: typeof plannerFlags.favorCurrentSeason === 'boolean' ? plannerFlags.favorCurrentSeason : true
       }
     });
   } catch (err) {
@@ -78,17 +86,24 @@ export async function onRequestPost(context) {
     const body = await context.request.json();
     const dietStr = JSON.stringify(body.dietProportions || { veggie: 40, meat: 30, fish: 20, seafood: 10 });
     const tagsStr = JSON.stringify(Array.isArray(body.excludedTags) ? body.excludedTags : []);
+    const flagsStr = JSON.stringify({
+      mainCoursesOnly: body.mainCoursesOnly !== false,
+      avoidDuplicates: body.avoidDuplicates !== false,
+      favorCurrentSeason: body.favorCurrentSeason !== false
+    });
+    const ts = new Date().toISOString();
 
     await db.prepare(`
-      INSERT INTO user_settings (user_id, diet_proportions, excluded_tags, updated_at)
-      VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+      INSERT INTO user_settings (user_id, diet_proportions, prep_prefs, excluded_tags, updated_at)
+      VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         diet_proportions = excluded.diet_proportions,
+        prep_prefs = excluded.prep_prefs,
         excluded_tags = excluded.excluded_tags,
-        updated_at = CURRENT_TIMESTAMP
-    `).bind(userId, dietStr, tagsStr).run();
+        updated_at = excluded.updated_at
+    `).bind(userId, dietStr, flagsStr, tagsStr, ts).run();
 
-    return jsonResponse({ success: true });
+    return jsonResponse({ success: true, updatedAt: ts });
   } catch (err) {
     return jsonResponse({ error: err.message }, 500);
   }

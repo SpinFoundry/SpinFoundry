@@ -209,6 +209,7 @@
 
   const DEFAULT_HOUSEHOLD_USERNAME = 'famille';
   const KEY_ACTIVE_USER = 'spinfoundry_mpr_active_user_v2';
+  const KEY_VIEW_MODE = 'spinfoundry_mpr_view_mode';
   const KEY_PIN_PREFIX = 'spinfoundry_mpr_pin_';
   const KEY_SNAPSHOT_PREFIX = 'spinfoundry_mpr_snapshot_';
   const KEY_AI_WORKER_URL = 'spinfoundry_mpr_ai_worker_url';
@@ -236,6 +237,11 @@
   let weeklyPlans = [];
   let settings = cloneDefaultSettings();
   let shopChecked = {};
+  let shopExtraItems = [];
+  let viewMode = localStorage.getItem(KEY_VIEW_MODE) === 'list' ? 'list' : 'grid';
+  let pinUnlocked = false;
+  let isCheckingRemote = false;
+  let lastRemoteCheckAt = 0;
   let pendingSync = false;
   let pendingOps = { upserts: {}, softDeletes: [], restores: [], plannerDirty: false, settingsDirty: false };
   let lastRemoteFingerprint = '';
@@ -298,6 +304,39 @@
     if (m >= 6 && m <= 8) return 'summer';
     if (m >= 9 && m <= 11) return 'autumn';
     return 'winter';
+  }
+
+  function getTodayDayIndex() {
+    // JS Sunday=0..Saturday=6 -> Monday=0..Sunday=6
+    return (new Date().getDay() + 6) % 7;
+  }
+
+  function normalizeSearch(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  }
+
+  function getMealTagsList(meal) {
+    return String(meal?.tags || '').split(/[;,]+/).map((t) => t.trim()).filter(Boolean);
+  }
+
+  function getTopCatalogTags(limit = 8) {
+    const counts = new Map();
+    const displayNames = new Map();
+    meals.forEach((m) => {
+      getMealTagsList(m).forEach((t) => {
+        const key = normalizeSearch(t);
+        if (!key) return;
+        counts.set(key, (counts.get(key) || 0) + 1);
+        if (!displayNames.has(key)) displayNames.set(key, t);
+      });
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([key, count]) => ({ label: displayNames.get(key), count }));
   }
 
   function escapeHtml(str) {
@@ -607,6 +646,7 @@
         weeklyPlans,
         settings,
         shopChecked,
+        shopExtraItems,
         pendingSync: hasPendingOps(),
         pendingOps,
         updatedAt: Date.now()
@@ -654,6 +694,9 @@
       }
       if (parsed.shopChecked && typeof parsed.shopChecked === 'object') {
         shopChecked = parsed.shopChecked;
+      }
+      if (Array.isArray(parsed.shopExtraItems)) {
+        shopExtraItems = parsed.shopExtraItems.map((x) => String(x || '').trim()).filter(Boolean);
       }
       if (parsed.pendingOps && typeof parsed.pendingOps === 'object') {
         pendingOps = {
@@ -749,11 +792,18 @@
 
     if (currentUsername && currentUsername.trim()) {
       const display = '@' + currentUsername.trim();
-      if (btnHeader) btnHeader.textContent = display;
-      if (dotHeader) dotHeader.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+      const locked = !pinUnlocked && !getStoredPinHash(effId);
+      if (btnHeader) btnHeader.textContent = locked ? `🔒 ${display}` : display;
+      if (dotHeader) {
+        dotHeader.className = locked
+          ? 'w-2 h-2 rounded-full bg-amber-500'
+          : 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+      }
       if (badgeSettings) {
-        badgeSettings.className = 'text-xs font-mono font-medium px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200';
-        badgeSettings.textContent = '● Connecté : ' + display;
+        badgeSettings.className = locked
+          ? 'text-xs font-mono font-medium px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200'
+          : 'text-xs font-mono font-medium px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200';
+        badgeSettings.textContent = locked ? `🔒 PIN requis : ${display}` : `● Connecté : ${display}`;
       }
       if (inputSettings) inputSettings.value = currentUsername.trim();
       if (btnLoginSettings) btnLoginSettings.textContent = 'Changer';
@@ -990,13 +1040,38 @@
     }
   }
 
-  async function checkForRemoteUpdates({ notify = false } = {}) {
+  async function refreshRemoteFingerprint() {
     const uid = getEffectiveUserId();
-    if (!uid || !navigator.onLine || isFetchingD1) return;
+    if (!uid || !navigator.onLine) return;
     try {
       const res = await fetch('/api/meals?checkOnly=true', { headers: getAuthHeaders() });
-      if (res.status === 401) return;
       if (!res.ok) return;
+      const meta = await res.json();
+      lastRemoteFingerprint = `${meta.activeCount}|${meta.trashCount}|${meta.mealsLastUpdated}|${meta.plansLastUpdated}|${meta.settingsLastUpdated}`;
+      remoteTrashCount = Number(meta.trashCount || 0);
+      lastSyncAt = new Date();
+      updateTrashBadge();
+      updateLastSyncUI();
+    } catch (_) {}
+  }
+
+  async function checkForRemoteUpdates({ notify = false, force = false } = {}) {
+    const uid = getEffectiveUserId();
+    if (!uid || !navigator.onLine || isFetchingD1 || isCheckingRemote) return;
+    const now = Date.now();
+    if (!force && now - lastRemoteCheckAt < 5000) return;
+
+    isCheckingRemote = true;
+    lastRemoteCheckAt = now;
+    try {
+      const res = await fetch('/api/meals?checkOnly=true', { headers: getAuthHeaders() });
+      if (res.status === 401) {
+        pinUnlocked = false;
+        updateUserUI();
+        return;
+      }
+      if (!res.ok) return;
+      pinUnlocked = true;
       const meta = await res.json();
       const fp = `${meta.activeCount}|${meta.trashCount}|${meta.mealsLastUpdated}|${meta.plansLastUpdated}|${meta.settingsLastUpdated}`;
       remoteTrashCount = Number(meta.trashCount || 0);
@@ -1010,7 +1085,10 @@
       } else if (!lastRemoteFingerprint) {
         lastRemoteFingerprint = fp;
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      isCheckingRemote = false;
+    }
   }
 
   async function fetchUserDataFromD1({ silent = false } = {}) {
@@ -1044,10 +1122,15 @@
       ]);
 
       if (resMeals.status === 401 || resPlans.status === 401 || resSettings.status === 401) {
+        pinUnlocked = false;
+        updateUserUI();
         const errData = await resMeals.json().catch(() => ({}));
         promptHouseholdPin(errData.error || 'Code PIN foyer requis.');
         return false;
       }
+
+      pinUnlocked = true;
+      updateUserUI();
 
       if (resMeals.ok) {
         const data = await resMeals.json();
@@ -1183,7 +1266,7 @@
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || `HTTP ${res.status}`);
       }
-      checkForRemoteUpdates();
+      refreshRemoteFingerprint();
       return true;
     } catch (e) {
       pendingOps.upserts[meal.id] = meal;
@@ -1228,7 +1311,7 @@
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
       }
-      checkForRemoteUpdates();
+      refreshRemoteFingerprint();
       return true;
     } catch (e) {
       console.error('persistAllMealsRemote error:', e);
@@ -1266,9 +1349,7 @@
         return false;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      remoteTrashCount++;
-      updateTrashBadge();
-      checkForRemoteUpdates();
+      refreshRemoteFingerprint();
       return true;
     } catch (e) {
       if (!pendingOps.softDeletes.includes(id)) pendingOps.softDeletes.push(id);
@@ -1304,7 +1385,7 @@
         return false;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      checkForRemoteUpdates();
+      refreshRemoteFingerprint();
       return true;
     } catch (e) {
       pendingOps.plannerDirty = true;
@@ -1365,7 +1446,7 @@
         promptHouseholdPin('Code PIN requis.');
         return false;
       }
-      checkForRemoteUpdates();
+      refreshRemoteFingerprint();
       return true;
     } catch (e) {
       console.error('deleteAllDataRemote error:', e);
@@ -1706,6 +1787,71 @@
     renderMeals();
   }
 
+  function updateViewModeUI() {
+    const grid = document.getElementById('mealsGrid');
+    const btn = document.getElementById('btnToggleViewMode');
+    if (grid) grid.classList.toggle('is-list-view', viewMode === 'list');
+    if (btn) btn.textContent = viewMode === 'list' ? '⊞ Grille' : '☰ Liste';
+  }
+
+  function applyQuickTagSearch(tagLabel) {
+    const input = document.getElementById('inputSearchMeals');
+    const clearBtn = document.getElementById('btnClearSearch');
+    const isSame = normalizeSearch(searchQuery.trim()) === normalizeSearch(tagLabel);
+    searchQuery = isSame ? '' : tagLabel;
+    if (input) input.value = searchQuery;
+    if (clearBtn) clearBtn.classList.toggle('hidden', !searchQuery.trim());
+    renderMeals();
+  }
+
+  function renderTopTagsStrip() {
+    const strip = document.getElementById('topTagsStrip');
+    if (!strip) return;
+    const topTags = getTopCatalogTags(8);
+    if (topTags.length === 0) {
+      strip.classList.add('hidden');
+      return;
+    }
+    strip.classList.remove('hidden');
+    const normQuery = normalizeSearch(searchQuery.trim());
+    strip.innerHTML = '<span class="text-[11px] font-mono text-slate-400 uppercase tracking-wider shrink-0 mr-1">Carnets :</span>';
+    topTags.forEach(({ label, count }) => {
+      const btn = document.createElement('button');
+      const isActive = normQuery && normQuery === normalizeSearch(label);
+      btn.type = 'button';
+      btn.className = 'mpr-chip btn-tap' + (isActive ? ' is-active' : '');
+      btn.textContent = `#${label} (${count})`;
+      btn.addEventListener('click', () => applyQuickTagSearch(label));
+      strip.appendChild(btn);
+    });
+  }
+
+  function renderEditorTagSuggestions() {
+    const container = document.getElementById('editorTagSuggestions');
+    if (!container) return;
+    const topTags = getTopCatalogTags(8);
+    container.innerHTML = '';
+    if (topTags.length === 0) return;
+
+    const input = document.getElementById('inputMealTags');
+    topTags.forEach(({ label }) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'recipe-hash-tag is-clickable';
+      btn.textContent = `+ ${label}`;
+      btn.title = `Ajouter le tag "${label}"`;
+      btn.addEventListener('click', () => {
+        if (!input) return;
+        const current = input.value.split(/[;,]+/).map((t) => t.trim()).filter(Boolean);
+        if (!current.some((t) => normalizeSearch(t) === normalizeSearch(label))) {
+          current.push(label);
+          input.value = current.join(', ');
+        }
+      });
+      container.appendChild(btn);
+    });
+  }
+
   function renderMeals() {
     const container = document.getElementById('mealsGrid');
     const emptyState = document.getElementById('emptyMealsState');
@@ -1715,12 +1861,15 @@
     const badgeTotal = document.getElementById('badgeTotalMeals');
     if (!container) return;
 
+    updateViewModeUI();
+    renderTopTagsStrip();
+
+    const normQ = normalizeSearch(searchQuery.trim());
     const filtered = meals.filter((m) => {
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        const matchName = (m.name || '').toLowerCase().includes(q);
-        const matchTags = (m.tags || '').toLowerCase().includes(q);
-        const matchIng = (m.ingredients || []).some((ing) => ing.toLowerCase().includes(q));
+      if (normQ) {
+        const matchName = normalizeSearch(m.name).includes(normQ);
+        const matchTags = normalizeSearch(m.tags).includes(normQ);
+        const matchIng = (m.ingredients || []).some((ing) => normalizeSearch(ing).includes(normQ));
         if (!matchName && !matchTags && !matchIng) return false;
       }
       if (activeFilter !== 'all' && m.type !== activeFilter) return false;
@@ -1763,6 +1912,7 @@
 
     if (emptyState) emptyState.classList.add('hidden');
     container.innerHTML = '';
+    const frag = document.createDocumentFragment();
 
     sorted.forEach((m) => {
       const diet = getDietInfo(m.type);
@@ -1774,69 +1924,99 @@
       const safePhoto = sanitizePhoto(m.photo);
       const safeLink = sanitizeUrl(m.recipeUrl);
       const ingCount = (m.ingredients || []).length;
+      const tagsArr = getMealTagsList(m);
+      const tagsHtml = tagsArr.slice(0, 3)
+        .map((t) => `<button type="button" class="recipe-hash-tag is-clickable btn-tag-filter" data-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`)
+        .join(' ');
 
       const card = document.createElement('article');
-      card.className = 'meal-card';
 
-      const mediaHtml = safePhoto
-        ? `<div class="meal-card-photo">
-            <img src="${escapeHtml(safePhoto)}" alt="${safeName}" loading="lazy">
-            <span class="course-badge">${escapeHtml(course)}</span>
-          </div>`
-        : `<div class="meal-card-media">
-            <span class="meal-emoji">${diet.icon}</span>
-            <span class="course-badge">${escapeHtml(course)}</span>
-          </div>`;
-
-      const tagsArr = (m.tags || '').split(/[;,]+/).map((t) => t.trim()).filter(Boolean);
-      const tagsHtml = tagsArr.slice(0, 3).map((t) => `<span class="recipe-hash-tag">#${escapeHtml(t)}</span>`).join(' ');
-
-      card.innerHTML = `
-        <div class="cursor-pointer card-open-view">
-          ${mediaHtml}
-          <div class="p-3.5 sm:p-4 space-y-2">
-            <div class="flex items-start justify-between gap-2">
-              <h3 class="text-[15px] sm:text-base font-bold text-slate-900 leading-snug line-clamp-2">
-                ${safeName}
-              </h3>
-              ${safeLink ? `
-                <a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="link-recipe-btn shrink-0 text-slate-400 hover:text-blue-600 p-1 rounded-lg hover:bg-slate-100" title="Consulter la recette en ligne" aria-label="Ouvrir le lien recette">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
-                </a>
-              ` : ''}
+      if (viewMode === 'list') {
+        card.className = 'meal-row-compact';
+        card.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer card-open-view">
+            ${safePhoto
+              ? `<img src="${escapeHtml(safePhoto)}" alt="${safeName}" loading="lazy" class="w-10 h-10 rounded-lg object-cover shrink-0 border border-slate-200">`
+              : `<div class="meal-card-icon-badge ${diet.class}">${diet.icon}</div>`}
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <h3 class="text-xs sm:text-sm font-bold text-slate-900 truncate">${safeName}</h3>
+                ${safeLink ? `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="link-recipe-btn text-slate-400 hover:text-blue-600 shrink-0" title="Recette en ligne">🔗</a>` : ''}
+              </div>
+              <div class="flex items-center gap-1 flex-wrap mt-0.5">
+                <span class="meta-tag">${escapeHtml(course)}</span>
+                <span class="meta-tag">${season.icon}</span>
+                <span class="meta-tag font-bold">${cal.tag}</span>
+                <span class="meta-tag">${prep.icon}</span>
+                ${ingCount > 0 ? `<span class="meta-tag">🛒 ${ingCount}</span>` : ''}
+                ${tagsArr[0] ? `<button type="button" class="recipe-hash-tag is-clickable btn-tag-filter" data-tag="${escapeHtml(tagsArr[0])}">#${escapeHtml(tagsArr[0])}</button>` : ''}
+              </div>
             </div>
-
-            <div class="flex items-center gap-1 flex-wrap">
-              <span class="diet-tag ${diet.class}">
-                <span class="diet-icon">${diet.icon}</span><span>${diet.label}</span>
-              </span>
-              <span class="meta-tag" title="Saison">
-                <span>${season.icon}</span><span>${season.label}</span>
-              </span>
-              <span class="meta-tag font-bold" title="Calories : ${cal.label}">${cal.tag}</span>
-              <span class="meta-tag" title="Durée : ${prep.label}">${prep.icon}</span>
-              ${ingCount > 0 ? `<span class="meta-tag" title="${ingCount} ingrédient(s) renseigné(s)">🛒 ${ingCount}</span>` : ''}
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" class="btn-plan-meal btn-tap p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 text-xs" title="Planifier">📅</button>
+            <button type="button" class="btn-edit-meal btn-tap p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 text-xs" title="Modifier">✏️</button>
+            <button type="button" class="btn-delete-meal btn-tap p-1.5 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600 text-xs" title="Mettre en corbeille" aria-label="Supprimer ${safeName}">🗑️</button>
+          </div>
+        `;
+      } else {
+        card.className = 'meal-card';
+        const headerSection = safePhoto
+          ? `<div class="meal-card-photo">
+              <img src="${escapeHtml(safePhoto)}" alt="${safeName}" loading="lazy">
+              <span class="course-badge">${escapeHtml(course)}</span>
             </div>
+            <div class="p-3.5 sm:p-4 space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <h3 class="text-[15px] sm:text-base font-bold text-slate-900 leading-snug line-clamp-2">${safeName}</h3>
+                ${safeLink ? `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="link-recipe-btn shrink-0 text-slate-400 hover:text-blue-600 p-1 rounded-lg hover:bg-slate-100" title="Consulter la recette en ligne" aria-label="Ouvrir le lien recette"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg></a>` : ''}
+              </div>`
+          : `<div class="p-3.5 sm:p-4 space-y-2">
+              <div class="flex items-start gap-2.5">
+                <div class="meal-card-icon-badge ${diet.class}">${diet.icon}</div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-start justify-between gap-1.5">
+                    <h3 class="text-[15px] font-bold text-slate-900 leading-snug line-clamp-2">${safeName}</h3>
+                    ${safeLink ? `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="link-recipe-btn shrink-0 text-slate-400 hover:text-blue-600 p-1 rounded-lg hover:bg-slate-100" title="Consulter la recette en ligne" aria-label="Ouvrir le lien recette"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg></a>` : ''}
+                  </div>
+                  <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400">${escapeHtml(course)}</span>
+                </div>
+              </div>`;
 
-            ${tagsHtml ? `<div class="flex items-center gap-1 flex-wrap pt-0.5">${tagsHtml}</div>` : ''}
+        card.innerHTML = `
+          <div class="cursor-pointer card-open-view">
+            ${headerSection}
+              <div class="flex items-center gap-1 flex-wrap">
+                <span class="diet-tag ${diet.class}">
+                  <span class="diet-icon">${diet.icon}</span><span>${diet.label}</span>
+                </span>
+                <span class="meta-tag" title="Saison">
+                  <span>${season.icon}</span><span>${season.label}</span>
+                </span>
+                <span class="meta-tag font-bold" title="Calories : ${cal.label}">${cal.tag}</span>
+                <span class="meta-tag" title="Durée : ${prep.label}">${prep.icon}</span>
+                ${ingCount > 0 ? `<span class="meta-tag" title="${ingCount} ingrédient(s) renseigné(s)">🛒 ${ingCount}</span>` : ''}
+              </div>
+              ${tagsHtml ? `<div class="flex items-center gap-1 flex-wrap pt-0.5">${tagsHtml}</div>` : ''}
+            </div>
           </div>
-        </div>
 
-        <div class="px-3.5 sm:px-4 py-2 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs">
-          <div class="flex items-center gap-3">
-            <button type="button" class="btn-edit-meal text-slate-500 hover:text-slate-900 font-medium text-[11px] font-mono flex items-center gap-1 py-1 rounded" title="Modifier la recette">
-              <svg class="w-3 h-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
-              <span>Modifier</span>
-            </button>
-            <button type="button" class="btn-plan-meal text-slate-500 hover:text-slate-900 font-medium text-[11px] font-mono flex items-center gap-1 py-1 rounded" title="Planifier cette recette">
-              <span>📅 Planifier</span>
+          <div class="px-3.5 sm:px-4 py-2 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs">
+            <div class="flex items-center gap-3">
+              <button type="button" class="btn-edit-meal text-slate-500 hover:text-slate-900 font-medium text-[11px] font-mono flex items-center gap-1 py-1 rounded" title="Modifier la recette">
+                <svg class="w-3 h-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                <span>Modifier</span>
+              </button>
+              <button type="button" class="btn-plan-meal text-slate-500 hover:text-slate-900 font-medium text-[11px] font-mono flex items-center gap-1 py-1 rounded" title="Planifier cette recette">
+                <span>📅 Planifier</span>
+              </button>
+            </div>
+            <button type="button" class="btn-delete-meal text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-rose-50" title="Mettre en corbeille" aria-label="Supprimer ${safeName}">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
             </button>
           </div>
-          <button type="button" class="btn-delete-meal text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-rose-50" title="Supprimer la recette" aria-label="Supprimer ${safeName}">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-          </button>
-        </div>
-      `;
+        `;
+      }
 
       card.querySelector('.card-open-view').addEventListener('click', () => openRecipeView(m.id));
       card.querySelector('.btn-edit-meal').addEventListener('click', (e) => {
@@ -1851,13 +2031,21 @@
         e.stopPropagation();
         confirmDeleteMeal(m.id, m.name);
       });
+      card.querySelectorAll('.btn-tag-filter').forEach((tagBtn) => {
+        tagBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          applyQuickTagSearch(tagBtn.dataset.tag);
+        });
+      });
       const linkBtn = card.querySelector('.link-recipe-btn');
       if (linkBtn) {
         linkBtn.addEventListener('click', (e) => e.stopPropagation());
       }
 
-      container.appendChild(card);
+      frag.appendChild(card);
     });
+
+    container.appendChild(frag);
   }
 
   async function confirmDeleteMeal(id, name) {
@@ -1927,9 +2115,19 @@
     }
 
     const tagsEl = document.getElementById('recipeViewTags');
-    const tagsArr = (meal.tags || '').split(/[;,]+/).map((t) => t.trim()).filter(Boolean);
+    const tagsArr = getMealTagsList(meal);
     if (tagsArr.length > 0) {
-      tagsEl.innerHTML = tagsArr.map((t) => `<span class="recipe-hash-tag">#${escapeHtml(t)}</span>`).join('');
+      tagsEl.innerHTML = tagsArr
+        .map((t) => `<button type="button" class="recipe-hash-tag is-clickable btn-view-tag-filter" data-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`)
+        .join('');
+      tagsEl.querySelectorAll('.btn-view-tag-filter').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          closeRecipeView();
+          if (window.location.hash) history.pushState(null, '', window.location.pathname);
+          document.getElementById('navTabMeals')?.click();
+          applyQuickTagSearch(btn.dataset.tag);
+        });
+      });
       tagsEl.classList.remove('hidden');
     } else {
       tagsEl.classList.add('hidden');
@@ -1945,17 +2143,97 @@
       linkWrap.classList.add('hidden');
     }
 
+    const hasIng = meal.ingredients && meal.ingredients.length > 0;
+    const hasSteps = meal.steps && meal.steps.length > 0;
+    const aiEnrichWrap = document.getElementById('recipeViewAiEnrichWrap');
+    if (aiEnrichWrap) {
+      aiEnrichWrap.classList.toggle('hidden', hasIng && hasSteps);
+    }
+
     const ingEl = document.getElementById('recipeViewIngredients');
-    ingEl.innerHTML = (meal.ingredients && meal.ingredients.length > 0)
+    ingEl.innerHTML = hasIng
       ? meal.ingredients.map((i) => `<li class="leading-relaxed">${escapeHtml(i)}</li>`).join('')
-      : '<li class="text-slate-400 italic list-none">Aucun ingrédient renseigné — cliquez sur Modifier pour en ajouter.</li>';
+      : '<li class="text-slate-400 italic list-none">Aucun ingrédient renseigné — cliquez sur ✨ Compléter avec l\'IA ou Modifier.</li>';
 
     const stepsEl = document.getElementById('recipeViewSteps');
-    stepsEl.innerHTML = (meal.steps && meal.steps.length > 0)
+    stepsEl.innerHTML = hasSteps
       ? meal.steps.map((s) => `<li class="leading-relaxed">${escapeHtml(s)}</li>`).join('')
       : '<li class="text-slate-400 italic list-none">Aucune étape renseignée.</li>';
 
     document.getElementById('modalRecipeView').classList.remove('hidden');
+  }
+
+  async function enrichMealWithAi(mealId) {
+    const meal = meals.find((m) => m.id === mealId);
+    if (!meal) return;
+
+    const btn = document.getElementById('btnRecipeViewAiEnrich');
+    const spin = document.getElementById('recipeAiEnrichSpinner');
+    const lbl = document.getElementById('recipeAiEnrichLabel');
+    if (btn) btn.disabled = true;
+    if (spin) spin.classList.remove('hidden');
+    if (lbl) lbl.textContent = 'Génération en cours...';
+
+    try {
+      const prompt = `Tu es un chef cuisinier français. Génère les ingrédients (pour 2 à 4 personnes) et des étapes de préparation concises pour la recette suivante :
+Nom : "${meal.name}"
+Régime : ${meal.type}
+Catégorie : ${meal.category}
+Durée : ${meal.prepTime}
+Tags : ${meal.tags || 'aucun'}
+
+Réponds EXCLUSIVEMENT en JSON valide de cette forme :
+{
+  "ingredients": ["quantité + ingrédient 1", "quantité + ingrédient 2"],
+  "steps": ["Étape 1 claire et concise.", "Étape 2..."]
+}`;
+      const provider = getAiProvider();
+      const rawData = provider === 'deepseek'
+        ? await callDeepSeekApi(prompt, { jsonMode: true, timeoutMs: 35000 })
+        : await fetchAiRawFromWorker(prompt);
+
+      let textContent = '';
+      if (typeof rawData === 'string') textContent = rawData;
+      else if (rawData && typeof rawData === 'object') {
+        if (Array.isArray(rawData.ingredients) || Array.isArray(rawData.steps)) {
+          textContent = JSON.stringify(rawData);
+        } else {
+          textContent = rawData.response || rawData.result?.response || rawData.output || JSON.stringify(rawData);
+        }
+      }
+      let clean = String(textContent || '').trim();
+      const fence = clean.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+      if (fence) clean = fence[1].trim();
+      const fb = clean.indexOf('{');
+      const lb = clean.lastIndexOf('}');
+      if (fb !== -1 && lb > fb) clean = clean.slice(fb, lb + 1);
+
+      const parsed = JSON.parse(clean);
+      const newIngs = parseListField(parsed.ingredients);
+      const newSteps = parseListField(parsed.steps);
+      if (newIngs.length === 0 && newSteps.length === 0) {
+        throw new Error('Réponse IA vide.');
+      }
+
+      if (newIngs.length > 0 && (!meal.ingredients || meal.ingredients.length === 0)) {
+        meal.ingredients = newIngs;
+      }
+      if (newSteps.length > 0 && (!meal.steps || meal.steps.length === 0)) {
+        meal.steps = newSteps;
+      }
+      meal.updatedAt = new Date().toISOString();
+
+      await persistMealRemote(meal);
+      renderMeals();
+      if (currentViewingMealId === meal.id) openRecipeView(meal.id);
+      showToast('Ingrédients et étapes générés et sauvegardés !', 'success');
+    } catch (err) {
+      showToast('Erreur IA : ' + err.message, 'error', 4000);
+    } finally {
+      if (btn) btn.disabled = false;
+      if (spin) spin.classList.add('hidden');
+      if (lbl) lbl.textContent = "✨ Compléter avec l'IA";
+    }
   }
 
   function closeRecipeView() {
@@ -2023,6 +2301,7 @@
       btnRemovePhoto.classList.add('hidden');
     }
 
+    renderEditorTagSuggestions();
     modal.classList.remove('hidden');
     document.getElementById('inputMealName').focus();
   }
@@ -2092,7 +2371,8 @@
           steps,
           tags,
           recipeUrl,
-          photo: currentEditorPhotoBase64
+          photo: currentEditorPhotoBase64,
+          updatedAt: new Date().toISOString()
         });
         savedMeal = meals[idx];
       }
@@ -2109,7 +2389,8 @@
         steps,
         tags,
         recipeUrl,
-        photo: currentEditorPhotoBase64
+        photo: currentEditorPhotoBase64,
+        updatedAt: new Date().toISOString()
       });
       meals.unshift(savedMeal);
     }
@@ -2195,13 +2476,16 @@
     renderBalanceSummary();
     updateSwapBanner();
 
+    const todayIdx = getTodayDayIndex();
+
     for (let day = 0; day < 7; day++) {
       const dayName = DAYS_FR[day];
+      const isToday = day === todayIdx;
       const lunchSlot = weeklyPlans.find((p) => p.dayIndex === day && p.slot === 'lunch');
       const dinnerSlot = weeklyPlans.find((p) => p.dayIndex === day && p.slot === 'dinner');
 
       const dayCard = document.createElement('div');
-      dayCard.className = 'mpr-card p-3.5 sm:p-4 space-y-3';
+      dayCard.className = 'mpr-card p-3.5 sm:p-4 space-y-3' + (isToday ? ' day-card-today' : '');
 
       const buildSlotHtml = (slotObj, slotType, icon, label) => {
         const meal = slotObj && slotObj.mealId ? meals.find((m) => m.id === slotObj.mealId) : null;
@@ -2221,6 +2505,7 @@
                 <span>${label}</span>
               </span>
               <div class="flex items-center gap-0.5">
+                ${meal ? `<button type="button" class="btn-view-slot-meal p-1 rounded-md hover:bg-slate-100 text-slate-400 hover:text-slate-800" data-meal-id="${escapeHtml(meal.id)}" title="Voir la fiche recette" aria-label="Voir ${escapeHtml(meal.name)}">📖</button>` : ''}
                 <button type="button" class="btn-swap-slot p-1 rounded-md hover:bg-slate-100 ${isSwapSrc ? 'text-blue-600 font-bold bg-blue-100' : 'text-slate-400 hover:text-slate-700'}" data-day="${day}" data-slot="${slotType}" title="Échanger avec un autre créneau" aria-label="Échanger ${dayName} ${label}">⇄</button>
                 <button type="button" class="btn-lock-slot p-1 rounded-md hover:bg-slate-100 ${slotObj && slotObj.isLocked ? 'text-amber-600 font-bold' : 'text-slate-400'}" data-day="${day}" data-slot="${slotType}" title="${slotObj && slotObj.isLocked ? 'Déverrouiller ce repas' : 'Verrouiller ce repas'}" aria-label="Verrouiller ${dayName} ${label}">${slotObj && slotObj.isLocked ? '🔒' : '🔓'}</button>
                 <button type="button" class="btn-reroll-slot p-1 rounded-md hover:bg-slate-100 text-slate-400 hover:text-slate-700" data-day="${day}" data-slot="${slotType}" title="Tirer un autre repas au sort" aria-label="Tirer au sort ${dayName} ${label}">🔄</button>
@@ -2236,8 +2521,9 @@
       dayCard.innerHTML = `
         <div class="flex items-center justify-between pb-2 border-b border-slate-100">
           <h2 class="text-xs sm:text-sm font-bold font-mono text-slate-800 flex items-center gap-2">
-            <span class="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-slate-100 flex items-center justify-center text-[11px] text-slate-700 font-bold">${day + 1}</span>
+            <span class="w-5 h-5 sm:w-6 sm:h-6 rounded-lg ${isToday ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-700'} flex items-center justify-center text-[11px] font-bold">${day + 1}</span>
             <span>${dayName}</span>
+            ${isToday ? '<span class="today-pill">Aujourd\'hui</span>' : ''}
           </h2>
         </div>
         <div class="mpr-grid-2">
@@ -2248,6 +2534,13 @@
 
       container.appendChild(dayCard);
     }
+
+    container.querySelectorAll('.btn-view-slot-meal').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (btn.dataset.mealId) openRecipeView(btn.dataset.mealId);
+      });
+    });
 
     container.querySelectorAll('.btn-lock-slot').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -2296,19 +2589,23 @@
     }
 
     const diet = getDietInfo(meal.type);
+    const prep = getPrepTimeInfo(meal.prepTime);
     const safeName = escapeHtml(meal.name);
     const safePhoto = sanitizePhoto(meal.photo);
+    const firstTag = getMealTagsList(meal)[0] || '';
     return `
       <div class="flex items-center gap-2.5 cursor-pointer">
-        <div class="w-10 h-10 rounded-xl bg-slate-100 overflow-hidden shrink-0 flex items-center justify-center text-base border border-slate-200">
+        <div class="w-10 h-10 rounded-xl overflow-hidden shrink-0 flex items-center justify-center text-base border ${safePhoto ? 'bg-slate-100 border-slate-200' : diet.class}">
           ${safePhoto ? `<img src="${escapeHtml(safePhoto)}" alt="${safeName}" class="w-full h-full object-cover">` : diet.icon}
         </div>
         <div class="min-w-0 flex-1">
           <h4 class="text-xs sm:text-[13px] font-bold text-slate-900 truncate">${safeName}</h4>
-          <div class="flex items-center gap-1 mt-0.5">
+          <div class="flex items-center gap-1 flex-wrap mt-0.5">
             <span class="diet-tag ${diet.class}">
               <span class="diet-icon">${diet.icon}</span><span>${diet.label}</span>
             </span>
+            <span class="meta-tag" title="Durée : ${prep.label}">${prep.icon}</span>
+            ${firstTag ? `<span class="recipe-hash-tag truncate" style="max-width: 10rem;">#${escapeHtml(firstTag)}</span>` : ''}
           </div>
         </div>
       </div>
@@ -2404,13 +2701,13 @@
      ═════════════════════════════════════════════ */
   function isMealBlacklisted(meal) {
     if (!settings.excludedTags || settings.excludedTags.length === 0) return false;
-    const haystack = [
+    const haystack = normalizeSearch([
       meal.name || '',
       meal.tags || '',
       ...(meal.ingredients || [])
-    ].join(' ').toLowerCase();
+    ].join(' '));
 
-    return settings.excludedTags.some((ex) => ex && haystack.includes(ex.toLowerCase()));
+    return settings.excludedTags.some((ex) => ex && haystack.includes(normalizeSearch(ex)));
   }
 
   function getEligiblePool() {
@@ -2630,8 +2927,21 @@
       });
     });
 
+    // Include manual extra grocery items
+    shopExtraItems.forEach((raw) => {
+      const clean = String(raw || '').trim();
+      if (!clean) return;
+      const key = 'extra::' + normalizeSearch(clean);
+      if (!grouped.has(key)) {
+        grouped.set(key, { key, label: clean, count: 1, meals: new Set(['Ajout manuel']), isExtra: true });
+      }
+    });
+
     return {
-      items: Array.from(grouped.values()).sort((a, b) => a.label.localeCompare(b.label, 'fr')),
+      items: Array.from(grouped.values()).sort((a, b) => {
+        if (a.isExtra !== b.isExtra) return a.isExtra ? 1 : -1;
+        return a.label.localeCompare(b.label, 'fr');
+      }),
       mealsWithoutIngredients: Array.from(mealsWithoutIngredients),
       plannedCount
     };
@@ -2643,45 +2953,63 @@
     const missingEl = document.getElementById('shoppingListMissingNote');
     const { items, mealsWithoutIngredients, plannedCount } = buildShoppingItems();
 
-    if (sub) {
-      sub.textContent = `${items.length} ingrédient(s) issus de ${plannedCount} repas planifié(s).`;
-    }
+    const updateShopSubtitle = () => {
+      if (!sub) return;
+      const checkedCount = items.filter((i) => Boolean(shopChecked[i.key])).length;
+      sub.textContent = items.length > 0
+        ? `${checkedCount}/${items.length} cochés · ${plannedCount} repas planifié(s).`
+        : `${plannedCount} repas planifié(s) cette semaine.`;
+    };
+    updateShopSubtitle();
 
     body.innerHTML = '';
     if (items.length === 0) {
       body.innerHTML = `
-        <div class="text-center py-8 px-3 text-xs text-slate-500 space-y-1">
-          <p class="font-bold text-slate-700">Aucun ingrédient à afficher</p>
-          <p>Planifiez des recettes contenant des ingrédients (ou complétez vos fiches recettes) pour générer automatiquement la liste.</p>
+        <div class="text-center py-6 px-3 text-xs text-slate-500 space-y-1">
+          <p class="font-bold text-slate-700">Aucun ingrédient automatique</p>
+          <p>Ajoutez des articles libres ci-dessous ou cliquez sur ✨ Compléter avec l'IA sur vos recettes planifiées.</p>
         </div>
       `;
     } else {
       items.forEach((item) => {
         const isChecked = Boolean(shopChecked[item.key]);
-        const row = document.createElement('label');
+        const row = document.createElement('div');
         row.className = 'shop-item' + (isChecked ? ' is-checked' : '');
         const mealNames = Array.from(item.meals).join(', ');
         row.innerHTML = `
-          <input type="checkbox" ${isChecked ? 'checked' : ''} class="mt-0.5 rounded border-slate-300 shrink-0">
-          <div class="min-w-0 flex-1">
-            <div class="text-xs font-medium text-slate-800 flex items-center gap-1.5 flex-wrap">
-              <span>${escapeHtml(item.label)}</span>
-              ${item.count > 1 ? `<span class="meta-tag font-bold">&times;${item.count}</span>` : ''}
+          <label class="flex items-start gap-2.5 min-w-0 flex-1 cursor-pointer">
+            <input type="checkbox" ${isChecked ? 'checked' : ''} class="mt-0.5 rounded border-slate-300 shrink-0">
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-medium text-slate-800 flex items-center gap-1.5 flex-wrap">
+                <span>${escapeHtml(item.label)}</span>
+                ${item.count > 1 ? `<span class="meta-tag font-bold">&times;${item.count}</span>` : ''}
+              </div>
+              <div class="text-[10px] text-slate-400 truncate">${escapeHtml(mealNames)}</div>
             </div>
-            <div class="text-[10px] text-slate-400 truncate">${escapeHtml(mealNames)}</div>
-          </div>
+          </label>
+          ${item.isExtra ? `<button type="button" class="btn-del-extra text-slate-400 hover:text-rose-600 p-1 text-xs leading-none shrink-0" title="Retirer">✕</button>` : ''}
         `;
         row.querySelector('input').addEventListener('change', (e) => {
           shopChecked[item.key] = e.target.checked;
           row.classList.toggle('is-checked', e.target.checked);
           saveLocalCache();
+          updateShopSubtitle();
         });
+        const delBtn = row.querySelector('.btn-del-extra');
+        if (delBtn) {
+          delBtn.addEventListener('click', () => {
+            shopExtraItems = shopExtraItems.filter((x) => normalizeSearch(x) !== normalizeSearch(item.label));
+            delete shopChecked[item.key];
+            saveLocalCache();
+            openShoppingListModal();
+          });
+        }
         body.appendChild(row);
       });
     }
 
     if (mealsWithoutIngredients.length > 0) {
-      missingEl.textContent = `ℹ️ Recettes planifiées sans ingrédients renseignés : ${mealsWithoutIngredients.join(', ')}.`;
+      missingEl.textContent = `ℹ️ ${mealsWithoutIngredients.length} recette(s) planifiée(s) sans ingrédients : ${mealsWithoutIngredients.slice(0, 6).join(', ')}${mealsWithoutIngredients.length > 6 ? '…' : ''}.`;
       missingEl.classList.remove('hidden');
     } else {
       missingEl.classList.add('hidden');
@@ -2730,11 +3058,12 @@
     const container = document.getElementById('slotPickerList');
     container.innerHTML = '';
 
-    const query = (filterText || '').trim().toLowerCase();
+    const query = normalizeSearch((filterText || '').trim());
     const filtered = meals.filter((m) =>
-      (m.name || '').toLowerCase().includes(query) ||
-      (m.tags || '').toLowerCase().includes(query) ||
-      (m.ingredients || []).some((i) => i.toLowerCase().includes(query))
+      !query ||
+      normalizeSearch(m.name).includes(query) ||
+      normalizeSearch(m.tags).includes(query) ||
+      (m.ingredients || []).some((i) => normalizeSearch(i).includes(query))
     );
 
     if (filtered.length === 0) {
@@ -2742,8 +3071,13 @@
       return;
     }
 
+    const plannedIds = new Set(weeklyPlans.filter((p) => p.mealId).map((p) => p.mealId));
+    const frag = document.createDocumentFragment();
+
     filtered.forEach((m) => {
       const diet = getDietInfo(m.type);
+      const firstTag = getMealTagsList(m)[0] || '';
+      const isPlanned = plannedIds.has(m.id);
       const item = document.createElement('div');
       item.className = 'flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer';
       item.innerHTML = `
@@ -2751,11 +3085,13 @@
           <span class="text-base">${diet.icon}</span>
           <div class="min-w-0">
             <h4 class="text-xs font-bold text-slate-800 truncate">${escapeHtml(m.name)}</h4>
-            <div class="mt-0.5 flex items-center gap-1">
+            <div class="mt-0.5 flex items-center gap-1 flex-wrap">
               <span class="diet-tag ${diet.class}">
                 <span class="diet-icon">${diet.icon}</span><span>${diet.label}</span>
               </span>
               <span class="meta-tag">${escapeHtml(getCategoryInfo(m.category))}</span>
+              ${firstTag ? `<span class="recipe-hash-tag">#${escapeHtml(firstTag)}</span>` : ''}
+              ${isPlanned ? '<span class="meta-tag bg-amber-50 text-amber-800 border-amber-200">Déjà planifié</span>' : ''}
             </div>
           </div>
         </div>
@@ -2774,8 +3110,10 @@
         document.getElementById('modalSlotPicker').classList.add('hidden');
       });
 
-      container.appendChild(item);
+      frag.appendChild(item);
     });
+
+    container.appendChild(frag);
   }
 
   function openPlanSlotModalForMeal(mealId) {
@@ -3515,7 +3853,7 @@ Le JSON doit respecter scrupuleusement la structure suivante :
     return parseAiResponsePayload(rawData);
   }
 
-  async function fetchAiSuggestionFromWorker(promptText) {
+  async function fetchAiRawFromWorker(promptText) {
     const url = getAiWorkerUrl();
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 35000);
@@ -3540,8 +3878,7 @@ Le JSON doit respecter scrupuleusement la structure suivante :
         throw new Error(`Le Worker IA a renvoyé : ${statusMsg}`);
       }
 
-      const rawData = await response.json();
-      return parseAiResponsePayload(rawData);
+      return await response.json();
     } catch (err) {
       clearTimeout(timeoutId);
       if (err.name === 'AbortError') {
@@ -3549,6 +3886,11 @@ Le JSON doit respecter scrupuleusement la structure suivante :
       }
       throw err;
     }
+  }
+
+  async function fetchAiSuggestionFromWorker(promptText) {
+    const rawData = await fetchAiRawFromWorker(promptText);
+    return parseAiResponsePayload(rawData);
   }
 
   function parseAiResponsePayload(rawData) {
@@ -3871,13 +4213,15 @@ Le JSON doit respecter scrupuleusement la structure suivante :
     window.addEventListener('hashchange', handleHashChange);
     handleHashChange();
 
-    // Search, Clear, Sort & Filter Chips
+    // Search (debounced), Clear, Sort, View Mode & Filter Chips
     const searchInput = document.getElementById('inputSearchMeals');
     const btnClearSearch = document.getElementById('btnClearSearch');
+    let searchDebounceTimer = null;
     searchInput.addEventListener('input', (e) => {
       searchQuery = e.target.value;
       btnClearSearch.classList.toggle('hidden', !searchQuery.trim());
-      renderMeals();
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = setTimeout(() => renderMeals(), 80);
     });
     btnClearSearch.addEventListener('click', () => {
       searchQuery = '';
@@ -3889,6 +4233,12 @@ Le JSON doit respecter scrupuleusement la structure suivante :
 
     document.getElementById('selectSortMeals').addEventListener('change', (e) => {
       activeSort = e.target.value;
+      renderMeals();
+    });
+
+    document.getElementById('btnToggleViewMode').addEventListener('click', () => {
+      viewMode = viewMode === 'list' ? 'grid' : 'list';
+      localStorage.setItem(KEY_VIEW_MODE, viewMode);
       renderMeals();
     });
 
@@ -3932,6 +4282,9 @@ Le JSON doit respecter scrupuleusement la structure suivante :
 
     // Recipe Reader modal actions
     document.getElementById('btnCloseRecipeView').addEventListener('click', closeRecipeView);
+    document.getElementById('btnRecipeViewAiEnrich').addEventListener('click', () => {
+      if (currentViewingMealId) enrichMealWithAi(currentViewingMealId);
+    });
     document.getElementById('btnRecipeViewEdit').addEventListener('click', () => {
       const id = currentViewingMealId;
       closeRecipeView();
@@ -3956,6 +4309,12 @@ Le JSON doit respecter scrupuleusement la structure suivante :
     document.getElementById('btnModalClose').addEventListener('click', closeMealEditor);
     document.getElementById('btnModalCancel').addEventListener('click', closeMealEditor);
     document.getElementById('btnModalSaveMeal').addEventListener('click', saveMealFromEditor);
+    document.getElementById('inputMealName').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveMealFromEditor();
+      }
+    });
 
     document.getElementById('btnModalDeleteMeal').addEventListener('click', async () => {
       if (currentEditingMealId) {
@@ -4015,6 +4374,26 @@ Le JSON doit respecter scrupuleusement la structure suivante :
       saveLocalCache();
       openShoppingListModal();
       showToast('Cases décochées.', 'info');
+    });
+
+    const addShopExtraFromInput = () => {
+      const input = document.getElementById('inputShopExtraItem');
+      const val = input ? input.value.trim() : '';
+      if (!val) return;
+      if (!shopExtraItems.some((x) => normalizeSearch(x) === normalizeSearch(val))) {
+        shopExtraItems.push(val);
+        saveLocalCache();
+      }
+      input.value = '';
+      openShoppingListModal();
+      input.focus();
+    };
+    document.getElementById('btnAddShopExtraItem').addEventListener('click', addShopExtraFromInput);
+    document.getElementById('inputShopExtraItem').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addShopExtraFromInput();
+      }
     });
 
     // Proportions Sliders + Normalize
@@ -4127,6 +4506,13 @@ Le JSON doit respecter scrupuleusement la structure suivante :
       }
       document.getElementById('modalSlotPicker').classList.add('hidden');
     });
+    document.getElementById('btnSlotPickerRandom').addEventListener('click', () => {
+      if (currentSlotPicking) {
+        const { dayIndex, slot } = currentSlotPicking;
+        document.getElementById('modalSlotPicker').classList.add('hidden');
+        rerollSingleSlot(dayIndex, slot);
+      }
+    });
     document.getElementById('inputSlotPickerSearch').addEventListener('input', (e) => {
       renderSlotPickerList(e.target.value);
     });
@@ -4219,6 +4605,46 @@ Le JSON doit respecter scrupuleusement la structure suivante :
       showToast(ok ? 'Synchronisation Cloud SQL terminée !' : 'Échec de synchronisation (hors-ligne ou D1 inactif).', ok ? 'success' : 'warn');
     });
 
+    // Change Household PIN
+    document.getElementById('btnToggleChangePin').addEventListener('click', () => {
+      document.getElementById('drawerChangePin').classList.toggle('hidden');
+    });
+    document.getElementById('btnSaveNewPin').addEventListener('click', async () => {
+      const uid = getEffectiveUserId();
+      if (!uid) {
+        showToast('Connectez d\'abord un foyer Cloud D1 pour définir un code PIN.', 'warn');
+        return;
+      }
+      const inputNew = document.getElementById('inputNewPin');
+      const newPin = inputNew ? inputNew.value.trim() : '';
+      if (newPin.length < 4) {
+        showToast('Le code PIN doit contenir au moins 4 caractères.', 'warn');
+        if (inputNew) inputNew.focus();
+        return;
+      }
+      try {
+        const newPinHash = await hashHouseholdPin(newPin);
+        const res = await fetch('/api/pin', {
+          method: 'POST',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ action: 'set', newPinHash })
+        });
+        if (res.status === 401) {
+          promptHouseholdPin('Entrez d\'abord le code PIN actuel pour pouvoir le modifier.');
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setStoredPinHash(newPinHash, uid);
+        pinUnlocked = true;
+        if (inputNew) inputNew.value = '';
+        document.getElementById('drawerChangePin').classList.add('hidden');
+        updateUserUI();
+        showToast('Code PIN du foyer mis à jour ! Pensez à le saisir sur vos autres appareils.', 'success', 4000);
+      } catch (err) {
+        showToast('Erreur mise à jour PIN : ' + err.message, 'error');
+      }
+    });
+
     // Copy User ID, Reload Seeds, Reset All
     document.getElementById('btnCopyUserId').addEventListener('click', () => {
       const uid = getEffectiveUserId() || 'guest';
@@ -4294,6 +4720,7 @@ CREATE TABLE IF NOT EXISTS meals (
   photo TEXT DEFAULT '',
   ingredients TEXT DEFAULT '',
   steps TEXT DEFAULT '',
+  deleted_at DATETIME DEFAULT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -4319,6 +4746,12 @@ CREATE TABLE IF NOT EXISTS user_settings (
   calorie_prefs TEXT,
   prep_prefs TEXT,
   excluded_tags TEXT,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS household_pins (
+  user_id TEXT PRIMARY KEY,
+  pin_hash TEXT NOT NULL,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );`;
 

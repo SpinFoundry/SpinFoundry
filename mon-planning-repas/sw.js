@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mon-planning-repas-v3';
+const CACHE_NAME = 'mon-planning-repas-v4';
 const SHELL_ASSETS = [
   '/mon-planning-repas/',
   '/mon-planning-repas/index.html',
