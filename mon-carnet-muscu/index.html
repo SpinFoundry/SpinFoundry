@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>MonCarnetMuscu — Suivi Séances A/B &amp; Progression</title>
-  <meta name="description" content="Tracker de musculation minimaliste inspiré d'openGym : plan A/B personnalisable, double progression, chrono de repos docké, statistiques semaine/mois/année et synchronisation Cloudflare D1.">
+  <title>MonCarnetMuscu — Suivi Séances A / B &amp; Maison</title>
+  <meta name="description" content="Tracker de musculation minimaliste inspiré d'openGym : plans A / B &amp; Maison, élastiques par couleur, double progression, guidage vocal, chrono de repos docké, statistiques et synchronisation Cloudflare D1.">
   <link rel="canonical" href="https://spinfoundry.pages.dev/mon-carnet-muscu/">
 
   <!-- PWA -->
   <link rel="manifest" href="/mon-carnet-muscu/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/mon-carnet-muscu/icon.svg">
-  <link rel="apple-touch-icon" href="/mon-carnet-muscu/icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/mon-carnet-muscu/icon-180.png">
   <meta name="theme-color" content="#111111" id="metaThemeColor">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,8 +18,8 @@
 
   <!-- OpenGraph / Twitter -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="MonCarnetMuscu — Suivi Séances A/B &amp; Progression">
-  <meta property="og:description" content="Suivi de séances A/B, charges précédentes, double progression, statistiques cumulées et synchronisation Cloudflare D1 en PWA.">
+  <meta property="og:title" content="MonCarnetMuscu — Suivi Séances A / B &amp; Maison">
+  <meta property="og:description" content="Suivi de séances A / B &amp; Maison, charges et élastiques, guidage vocal, double progression, statistiques cumulées et synchronisation Cloudflare D1 en PWA.">
   <meta property="og:url" content="https://spinfoundry.pages.dev/mon-carnet-muscu/">
   <meta name="twitter:card" content="summary">
 
@@ -36,7 +36,7 @@
     "applicationCategory": "HealthApplication",
     "operatingSystem": "All",
     "browserRequirements": "Requires JavaScript. Requires HTML5.",
-    "description": "Tracker de musculation minimaliste en PWA avec plans A/B personnalisables, suivi de charges, statistiques cumulées et synchronisation Cloudflare D1."
+    "description": "Tracker de musculation minimaliste en PWA avec plans A / B & Maison personnalisables, suivi de charges et élastiques, guidage vocal, statistiques cumulées et synchronisation Cloudflare D1."
   }
   </script>
 
@@ -177,7 +177,7 @@
         <!-- Warmup Banner -->
         <div class="og-card" id="warmupCard">
           <div class="flex-between">
-            <strong style="font-size:13px;">Échauffement (4 min)</strong>
+            <strong style="font-size:13px;" id="warmupCardTitle">Échauffement (4 min)</strong>
             <button type="button" class="og-btn og-btn-xs" id="btnDismissWarmup">Fait</button>
           </div>
           <p class="og-muted" style="margin:6px 0 0;font-size:12.5px;" id="activeWarmupText"></p>
@@ -232,6 +232,12 @@
         </div>
       </div>
 
+      <div class="seg-bar cols-3" id="statsScopeBar">
+        <button type="button" class="seg-btn active" data-scope="gym">🏋️ Salle (A/B)</button>
+        <button type="button" class="seg-btn" data-scope="M">🏠 Maison</button>
+        <button type="button" class="seg-btn" data-scope="all">Tout</button>
+      </div>
+
       <div class="seg-bar" id="statsPeriodBar">
         <button type="button" class="seg-btn" data-period="week">Semaine</button>
         <button type="button" class="seg-btn active" data-period="month">Mois</button>
@@ -276,7 +282,7 @@
       </div>
 
       <!-- Volume by Chain + Pull/Push Ratio -->
-      <div class="og-card">
+      <div class="og-card" id="statsChainCard">
         <div class="og-card-header">
           <div>
             <h2 class="og-h2">Volume par chaîne musculaire</h2>
@@ -551,6 +557,12 @@
           <label class="flex-row" style="font-size:12px;cursor:pointer;">
             <input type="checkbox" id="editExoBand"> Élastique (couleurs)
           </label>
+          <label class="flex-row" style="font-size:12px;cursor:pointer;">
+            <input type="checkbox" id="editExoHasWeight"> Charge + durée
+          </label>
+          <label class="flex-row" style="font-size:12px;cursor:pointer;">
+            <input type="checkbox" id="editExoBodyweight"> Poids du corps
+          </label>
         </div>
 
         <div class="field-group">
@@ -640,6 +652,53 @@
   </div>
 
   <!-- ═══════════════════════════════════════════════
+       MODAL : MODIFIER UNE SÉANCE PASSÉE (HISTORIQUE)
+       ═══════════════════════════════════════════════ -->
+  <div class="og-modal-backdrop hidden" id="modalEditSession">
+    <div class="og-modal">
+      <div class="flex-between" style="margin-bottom:12px;">
+        <h2 class="og-h2">Modifier la séance</h2>
+        <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-close-modal="modalEditSession">Fermer</button>
+      </div>
+      <input type="hidden" id="editSessId">
+
+      <div class="grid-2" style="gap:8px;">
+        <div class="field-group">
+          <label class="field-label" for="editSessName">Nom de la séance</label>
+          <input type="text" id="editSessName" class="og-input">
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="editSessDurationMin">Durée (min)</label>
+          <input type="number" id="editSessDurationMin" class="og-input" min="1" max="600">
+        </div>
+      </div>
+
+      <label class="og-switch-row" id="editSessSaunaRow" style="margin-bottom:11px;">
+        <div>
+          <div style="font-size:13px;font-weight:700;">Sauna après séance</div>
+          <div class="og-label-sm">Inclus dans les stats salle</div>
+        </div>
+        <div class="og-switch" id="switchEditSessSauna"></div>
+      </label>
+
+      <div class="field-group">
+        <label class="field-label" for="editSessNotes">Notes</label>
+        <textarea id="editSessNotes" rows="2" class="og-textarea" placeholder="Sensations, remarques..."></textarea>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label">Séries enregistrées (horodatages réels conservés)</label>
+        <div id="editSessSetsList"></div>
+      </div>
+
+      <div class="grid-2" style="margin-top:14px;">
+        <button type="button" class="og-btn" data-close-modal="modalEditSession">Annuler</button>
+        <button type="button" class="og-btn og-btn-primary" id="btnSaveEditSession">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
        MODAL : COMPTE UTILISATEUR CLOUDFLARE D1
        ═══════════════════════════════════════════════ -->
   <div class="og-modal-backdrop hidden" id="modalAccount">
@@ -649,11 +708,17 @@
         <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-close-modal="modalAccount">Fermer</button>
       </div>
       <p class="og-muted" style="margin-top:0;">
-        Utilisez le même identifiant sur votre téléphone et votre PC pour synchroniser vos séances, charges et votre programme A/B sur Cloudflare D1.
+        Utilisez le même identifiant sur votre téléphone et votre PC pour synchroniser vos séances, charges et votre programme A / B / Maison sur Cloudflare D1.
       </p>
       <div class="field-group">
         <label class="field-label" for="inputUsername">Identifiant (pseudo)</label>
         <input type="text" id="inputUsername" class="og-input" placeholder="ex: florian (vide = anonyme)">
+      </div>
+      <div id="accountTransferWrap" class="hidden" style="margin-bottom:10px;padding:8px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;">
+        <label class="flex-row" style="font-size:12px;cursor:pointer;">
+          <input type="checkbox" id="checkTransferLocal"> Transférer mes séances locales actuelles vers ce compte
+        </label>
+        <div class="og-label-sm" style="margin-top:3px;">Décochez pour changer de compte sans mélanger les historiques.</div>
       </div>
       <div class="grid-2" style="margin-top:14px;">
         <button type="button" class="og-btn" data-close-modal="modalAccount">Annuler</button>
@@ -662,6 +727,6 @@
     </div>
   </div>
 
-  <script src="/mon-carnet-muscu/app.js" defer></script>
+  <script type="module" src="/mon-carnet-muscu/app.js"></script>
 </body>
 </html>

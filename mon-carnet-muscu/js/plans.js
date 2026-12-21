@@ -1,0 +1,1052 @@
+/* ═══════════════════════════════════════════════
+   MonCarnetMuscu — Plans, Constants, Hydration & Formatters
+   ═══════════════════════════════════════════════ */
+
+export const KEYS = {
+  ACTIVE_USER: 'spinfoundry_mcm_active_user',
+  CACHE: 'spinfoundry_mcm_cache_v2',
+  ACTIVE_WORKOUT: 'spinfoundry_mcm_active_workout_v2',
+  THEME: 'spinfoundry_mcm_theme',
+  ACCENT: 'spinfoundry_mcm_accent',
+  TTS: 'spinfoundry_mcm_tts',
+  MIGRATED_UID: 'spinfoundry_mcm_migrated_uid'
+};
+
+export const ACCENTS = [
+  { id: 'blue', label: 'Bleu', hex: '#3b82f6' },
+  { id: 'emerald', label: 'Émeraude', hex: '#10b981' },
+  { id: 'orange', label: 'Orange', hex: '#f97316' },
+  { id: 'rose', label: 'Rose', hex: '#f43f5e' },
+  { id: 'purple', label: 'Violet', hex: '#a855f7' }
+];
+
+export const CHAIN_LABELS = {
+  poussee: 'Poussée',
+  tirage: 'Tirage',
+  jambes: 'Jambes / Fessiers',
+  bras: 'Bras',
+  epaules: 'Épaules / Coiffe',
+  gainage: 'Gainage L5-S1'
+};
+
+export const BAND_LEVELS = [
+  { level: 1, label: 'Rouge', dot: '🔴', cls: 'band-1' },
+  { level: 2, label: 'Vert', dot: '🟢', cls: 'band-2' },
+  { level: 3, label: 'Bleu', dot: '🔵', cls: 'band-3' },
+  { level: 4, label: 'Noir', dot: '⚫', cls: 'band-4' }
+];
+
+export const BAND_EXERCISE_IDS = new Set([
+  'b_ext_rot_opt',
+  'm_01_band_pull_apart',
+  'm_02_band_dislocates',
+  'm_03_pull_apart_x',
+  'm_04_bow_thoracic'
+]);
+
+export const BODYWEIGHT_EXERCISE_IDS = new Set([
+  'm_08_tibialis_raises',
+  'm_09_shin_box',
+  'm_10_fire_hydrant',
+  'm_11_knuckle_raises',
+  'm_12_scapular_pushups',
+  'm_17_elephant_walk',
+  'm_18_thoracic_ext'
+]);
+
+export const DEFAULT_PLANS = {
+  A: {
+    id: 'A',
+    shortName: 'Séance A',
+    title: 'Séance A — Développé Incliné 45°, Presse & Gainage',
+    subtitle: 'Full body équilibré (45–50 min socle / ~55–60 min complet) • Adapté L5-S1 & Épaules',
+    warmup: 'Mobilité articulaire 2 min (épaules, poignets, hanches) + suggestion Kettlebell halo léger (1–2 × 8–10 / sens) + 1 série légère 12–15 reps à ~50 % sur Développé incliné & Tirage horizontal.',
+    exercises: [
+      {
+        id: 'a_incline_press',
+        name: 'Développé incliné 45° (machine)',
+        block: 'SUPERSET A1',
+        stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
+        priority: 'Socle',
+        chain: 'poussee',
+        sets: 3, repMin: 10, repMax: 12, restSec: 90,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: "Bas du dos calé, omoplates serrées ; pousse à 45° (haut des pecs + deltoïde antérieur sans risque épaule).",
+        note: 'Siège : ',
+        variants: [
+          { id: 'a_incline_press', label: 'Incliné 45°', name: 'Développé incliné 45° (machine)', note: 'Siège : ' },
+          { id: 'a_flat_press', label: 'Pecs Flat', name: 'Développé assis / flat (machine)', note: 'Siège : ' }
+        ]
+      },
+      {
+        id: 'a_horiz_row',
+        name: 'Tirage horizontal (machine)',
+        block: 'SUPERSET A1',
+        stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
+        priority: 'Socle',
+        chain: 'tirage',
+        sets: 3, repMin: 10, repMax: 12, restSec: 90,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Buste parfaitement fixe (appui thoracique si dispo), zéro balancier lombaire.',
+        note: 'Appui : '
+      },
+      {
+        id: 'a_leg_press',
+        name: 'Presse à cuisses (Leg press)',
+        block: 'BLOC A2',
+        stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
+        priority: 'Socle',
+        chain: 'jambes',
+        sets: 3, repMin: 10, repMax: 12, restSec: 90,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'L5-S1 : pieds hauts sur le plateau ; stopper avant que le sacrum ne décolle du dossier.',
+        note: 'Dossier : '
+      },
+      {
+        id: 'a_leg_curl_opt',
+        name: 'Leg curl (machine)',
+        block: 'OPTION (+5 min)',
+        stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
+        priority: 'Option',
+        chain: 'jambes',
+        sets: 3, repMin: 10, repMax: 12, restSec: 75,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Complète la presse à cuisses sur les ischio-jambiers sans quitter la salle machines. Hanches calées.',
+        note: 'Optionnel'
+      },
+      {
+        id: 'a_triceps_rope',
+        name: 'Triceps poulie haute (corde)',
+        block: 'TRISET A3',
+        stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
+        priority: 'Socle',
+        chain: 'bras',
+        sets: 3, repMin: 10, repMax: 12, restSec: 60,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Coudes verrouillés contre les côtes ; écarter légèrement la corde en bas.',
+        note: 'Poulie haute'
+      },
+      {
+        id: 'a_face_pull',
+        name: 'Face pull (corde, hauteur front)',
+        block: 'TRISET A3',
+        stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
+        priority: 'Socle',
+        chain: 'epaules',
+        sets: 3, repMin: 12, repMax: 15, restSec: 60,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: "Tirer vers le front en écartant la corde, pouces vers l'arrière (rotation externe).",
+        note: 'Poulie haute'
+      },
+      {
+        id: 'a_pallof_press',
+        name: 'Pallof press (corde, hauteur sternum)',
+        block: 'TRISET A3',
+        stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
+        priority: 'Socle',
+        chain: 'gainage',
+        sets: 3, repMin: 10, repMax: 10, restSec: 60,
+        isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: false,
+        cue: 'Gauche puis droite enchaînés = 1 tour. Bloquer 2 s bras tendus, buste immobile.',
+        note: 'Hauteur sternum'
+      },
+      {
+        id: 'a_hammer_curl',
+        name: 'Curl marteau (haltères)',
+        block: 'SUPERSET A4',
+        stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+        priority: 'Socle',
+        chain: 'bras',
+        sets: 3, repMin: 10, repMax: 12, restSec: 45,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Pieds décalés, fessiers contractés pour verrouiller le bassin et éviter de cambrer.',
+        note: 'Poids / haltère'
+      },
+      {
+        id: 'a_side_plank',
+        name: 'Planche latérale (tapis)',
+        block: 'SUPERSET A4',
+        stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+        priority: 'Socle',
+        chain: 'gainage',
+        sets: 3, repMin: 25, repMax: 30, restSec: 45,
+        isAssisted: false, isTimed: true, perSide: true, isBand: false, isBodyweight: false,
+        cue: 'Alignement strict épaules-bassin-chevilles, hanches hautes, respiration fluide.',
+        note: 'Poids du corps'
+      },
+      {
+        id: 'a_suitcase_carry_opt',
+        name: 'Suitcase carry (haltère ou kettlebell)',
+        block: 'OPTION (+4 min)',
+        stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+        priority: 'Option',
+        chain: 'gainage',
+        sets: 3, repMin: 30, repMax: 40, restSec: 45,
+        isAssisted: false, isTimed: true, perSide: true, hasWeight: true, isBand: false, isBodyweight: false,
+        cue: 'Marche lente buste parfaitement droit (zéro inclinaison latérale), épaule basse, poignée ferme et gainage actif.',
+        note: 'Optionnel · 12–20 kg'
+      },
+      {
+        id: 'a_dead_hang',
+        name: 'Dead hang (suspension passive)',
+        block: 'FINITION',
+        stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+        priority: 'Finition',
+        chain: 'epaules',
+        sets: 2, repMin: 20, repMax: 30, restSec: 45,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Décompression axiale douce, ouverture scapulaire, pieds en appui léger si besoin.',
+        note: 'Relâchement'
+      }
+    ]
+  },
+  B: {
+    id: 'B',
+    shortName: 'Séance B',
+    title: 'Séance B — Dominante Verticale, Isolation & Gainage',
+    subtitle: 'Full body équilibré (45–50 min socle / ~60 min complet) • Adapté L5-S1 & Épaules',
+    warmup: 'Mobilité articulaire 2 min (épaules, poignets, hanches) + suggestion Kettlebell halo léger (1–2 × 8–10 / sens) + 1 série facile 10 reps (gros contrepoids) sur Tractions & Dips assistés.',
+    exercises: [
+      {
+        id: 'b_assisted_pullup',
+        name: 'Tractions assistées',
+        block: 'SUPERSET B1',
+        stage: 'ÉTAPE 1 — SALLE MACHINES',
+        priority: 'Socle',
+        chain: 'tirage',
+        sets: 3, repMin: 8, repMax: 10, restSec: 120,
+        isAssisted: true, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Tirer les coudes vers les hanches, poitrine sortie. Légère décompression lombaire.',
+        note: 'Contrepoids : '
+      },
+      {
+        id: 'b_assisted_dip',
+        name: 'Dips assistés',
+        block: 'SUPERSET B1',
+        stage: 'ÉTAPE 1 — SALLE MACHINES',
+        priority: 'Socle',
+        chain: 'poussee',
+        sets: 3, repMin: 8, repMax: 10, restSec: 120,
+        isAssisted: true, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Épaules : arrêter la descente à ~90° aux coudes, épaules basses et stables.',
+        note: 'Contrepoids : '
+      },
+      {
+        id: 'b_leg_ext',
+        name: 'Leg extension',
+        block: 'SUPERSET B2',
+        stage: 'ÉTAPE 1 — SALLE MACHINES',
+        priority: 'Socle',
+        chain: 'jambes',
+        sets: 3, repMin: 10, repMax: 12, restSec: 90,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Bassin plaqué au fond du siège ; contrôle de la descente sans rebond.',
+        note: 'Siège : '
+      },
+      {
+        id: 'b_leg_curl',
+        name: 'Leg curl',
+        block: 'SUPERSET B2',
+        stage: 'ÉTAPE 1 — SALLE MACHINES',
+        priority: 'Socle',
+        chain: 'jambes',
+        sets: 3, repMin: 10, repMax: 12, restSec: 90,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Garder les hanches calées sans cambrer le bas du dos sur les dernières reps.',
+        note: 'Coussin : '
+      },
+      {
+        id: 'b_uni_row',
+        name: 'Tirage horizontal unilatéral',
+        block: 'SUPERSET B3',
+        stage: 'ÉTAPE 1 — SALLE MACHINES',
+        priority: 'Socle',
+        chain: 'tirage',
+        sets: 3, repMin: 10, repMax: 12, restSec: 60,
+        isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: false,
+        cue: 'Buste immobile (privilégier une machine avec appui thoracique pour L5-S1).',
+        note: 'Appui thoracique'
+      },
+      {
+        id: 'b_reverse_pec',
+        name: 'Oiseau machine (Pec Deck inversé)',
+        block: 'SUPERSET B3',
+        stage: 'ÉTAPE 1 — SALLE MACHINES',
+        priority: 'Socle',
+        chain: 'epaules',
+        sets: 3, repMin: 12, repMax: 15, restSec: 60,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Prise neutre (paumes face à face), mouvement lent sans hausser les épaules.',
+        note: 'Prise neutre'
+      },
+      {
+        id: 'b_hip_thrust_opt',
+        name: 'Hip thrust (machine)',
+        block: 'OPTION (+6 min)',
+        stage: 'ÉTAPE 1 — SALLE MACHINES',
+        priority: 'Option',
+        chain: 'jambes',
+        sets: 3, repMin: 10, repMax: 12, restSec: 75,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Dos calé sous les omoplates, tibias verticaux en haut, contraction fessiers sans cambrer les lombaires.',
+        note: 'Optionnel'
+      },
+      {
+        id: 'b_zottman_curl',
+        name: 'Curl Zottman (haltères)',
+        block: 'SUPERSET B4',
+        stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+        priority: 'Socle',
+        chain: 'bras',
+        sets: 3, repMin: 10, repMax: 12, restSec: 45,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Montée supination, rotation en haut, descente pronation lente (~3 s). Pieds décalés.',
+        note: '~15-20% < marteau'
+      },
+      {
+        id: 'b_plank_pull',
+        name: 'Plank pull-through (tapis + 1 haltère)',
+        block: 'SUPERSET B4',
+        stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+        priority: 'Socle',
+        chain: 'gainage',
+        sets: 3, repMin: 6, repMax: 8, restSec: 45,
+        isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: false,
+        cue: "Planche haute, pieds largeur d'épaules ; tirer l'haltère (6–10 kg) sous le buste sans vriller le bassin.",
+        note: 'Haltère 6–10 kg'
+      },
+      {
+        id: 'b_ext_rot_opt',
+        name: 'Rotations externes épaule (élastique)',
+        block: 'OPTION (+4 min)',
+        stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+        priority: 'Option',
+        chain: 'epaules',
+        sets: 2, repMin: 15, repMax: 15, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: true, isBand: true, isBodyweight: false,
+        cue: 'Coude collé au flanc (serviette si besoin), rotation lente pour renforcer la coiffe.',
+        note: 'Élastique léger'
+      },
+      {
+        id: 'b_dead_hang',
+        name: 'Dead hang (suspension passive)',
+        block: 'FINITION',
+        stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+        priority: 'Finition',
+        chain: 'epaules',
+        sets: 2, repMin: 20, repMax: 30, restSec: 45,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Décompression de fin de séance (enchaîner avec le sauna ensuite si disponible).',
+        note: 'Relâchement'
+      }
+    ]
+  },
+  M: {
+    id: 'M',
+    shortName: 'Séance Maison',
+    title: 'Séance Maison — Mobilité, Épaules & Décompression',
+    subtitle: 'Complet ~32–39 min / Rush ~19–23 min • Enchaînement auto & guidage vocal sur les exos timés',
+    warmup: 'Voix & enchaînement automatique actifs sur tous les exercices timés : utilisez « Lancer le bloc » sur chaque étape ou ▶ sur un exercice.',
+    exercises: [
+      {
+        id: 'm_e1_hop',
+        name: 'Sautiller sur place (rebonds doux)',
+        block: 'E1',
+        stage: '0. ÉCHAUFFEMENT (~1,5–2 min complet / ~0,5–1 min rush)',
+        priority: 'Option',
+        chain: 'jambes',
+        sets: 1, repMin: 45, repMax: 60, defaultReps: 45, restSec: 0,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Avant-pied souple, réception silencieuse ; éviter dans les 30–60 min suivant le réveil (pression discale matinale).',
+        note: 'Debout · 45–60 s'
+      },
+      {
+        id: 'm_e2_moulin',
+        name: 'Moulin tibétain',
+        block: 'E2',
+        stage: '0. ÉCHAUFFEMENT (~1,5–2 min complet / ~0,5–1 min rush)',
+        priority: 'Socle',
+        chain: 'epaules',
+        sets: 1, repMin: 30, repMax: 45, defaultReps: 40, restSec: 0,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: "Pivoter sur la pointe du pied opposé si rotation du buste ; limiter l'amplitude arrière sur l'épaule droite.",
+        note: 'Debout · 30–45 s (modéré)'
+      },
+      {
+        id: 'm_01_band_pull_apart',
+        name: 'Band Pull-Apart (paumes vers le haut)',
+        block: '#1',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Socle',
+        chain: 'tirage',
+        sets: 2, repMin: 12, repMax: 15, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: false, isBand: true, isBodyweight: false,
+        cue: 'Pause 1–2 s omoplates serrées, épaules basses.',
+        note: 'Élastique (debout) · 2 × 12–15 lents'
+      },
+      {
+        id: 'm_02_band_dislocates',
+        name: 'Band Dislocates partiels',
+        block: '#2',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Socle',
+        chain: 'epaules',
+        sets: 2, repMin: 10, repMax: 10, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: false, isBand: true, isBodyweight: false,
+        cue: 'Prise large, arrêt au-dessus de la tête, côtes rentrées.',
+        note: 'Élastique (debout) · 2 × 10 lents'
+      },
+      {
+        id: 'm_03_pull_apart_x',
+        name: 'Pull-Apart en diagonale (X)',
+        block: '#3',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Option',
+        chain: 'tirage',
+        sets: 2, repMin: 8, repMax: 10, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: true, isBand: true, isBodyweight: false,
+        cue: "Un bras haut/extérieur, l'autre bas/extérieur ; alterner le sens.",
+        note: 'Élastique (debout) · 2 × 8–10 / diagonale'
+      },
+      {
+        id: 'm_04_bow_thoracic',
+        name: "Tir à l'arc thoracique (suivi du regard)",
+        block: '#4',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Socle',
+        chain: 'tirage',
+        sets: 2, repMin: 8, repMax: 8, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: true, isBand: true, isBodyweight: false,
+        cue: 'Bassin figé, bras avant tendu, suivre le coude arrière des yeux.',
+        note: 'Élastique (chevalier) · 2 × 8 / côté'
+      },
+      {
+        id: 'm_05_kb_halo',
+        name: 'Kettlebell Halo',
+        block: '#5',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Socle',
+        chain: 'epaules',
+        sets: 2, repMin: 6, repMax: 6, defaultWeight: 6, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: false,
+        cue: 'Fessier arrière serré pour verrouiller le bassin sans cambrer.',
+        note: 'KB 6 kg (chevalier) · 2 × 6 tours / sens'
+      },
+      {
+        id: 'm_06_cossack_squat',
+        name: 'Cossack Squat lent',
+        block: '#6',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Option',
+        chain: 'jambes',
+        sets: 2, repMin: 6, repMax: 6, defaultWeight: 6, restSec: 45,
+        isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: false,
+        cue: 'Pause 1–2 s en bas ; stop avant la bascule du bassin.',
+        note: 'KB 6 kg (debout) · 2 × 6 / côté'
+      },
+      {
+        id: 'm_07_wall_sit',
+        name: 'Chaise contre le mur',
+        block: '#7',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Socle',
+        chain: 'jambes',
+        sets: 2, repMin: 45, repMax: 60, defaultReps: 45, restSec: 30,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Dos neutre plaqué. (Variante soléaire : montées lentes sur pointes pendant la tenue).',
+        note: 'Mur · 2 × 45–60 s (repos 30 s)'
+      },
+      {
+        id: 'm_08_tibialis_raises',
+        name: 'Tibialis Raises au mur',
+        block: '#8',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Option',
+        chain: 'jambes',
+        sets: 2, repMin: 15, repMax: 20, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: true,
+        cue: 'Talons à ~30–40 cm du mur, pause 1 s pointes relevées.',
+        note: 'Mur · 2 × 15–20 lents'
+      },
+      {
+        id: 'm_09_shin_box',
+        name: 'Shin Box Switches (90/90)',
+        block: '#9',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Socle',
+        chain: 'jambes',
+        sets: 2, repMin: 8, repMax: 8, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: true,
+        cue: 'Bascule fluide rotation interne/externe, buste grand.',
+        note: 'Sol (assis) · 2 × 8 passages lents'
+      },
+      {
+        id: 'm_10_fire_hydrant',
+        name: 'Fire Hydrant lent',
+        block: '#10',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Option',
+        chain: 'jambes',
+        sets: 2, repMin: 6, repMax: 8, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: true,
+        cue: 'Bassin horizontal, amplitude strictement sous le frein ; reculer légèrement le genou mobile si besoin.',
+        note: 'Sol (4 pattes) · 2 × 6–8 / côté (pause 2 s)'
+      },
+      {
+        id: 'm_11_knuckle_raises',
+        name: 'First Knuckle Raises',
+        block: '#11',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Option',
+        chain: 'bras',
+        sets: 2, repMin: 10, repMax: 10, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: true,
+        cue: 'Doigts écartés, coudes tendus, descente freinée ; doser en avançant/reculant les genoux.',
+        note: 'Sol (4 pattes) · 2 × 10 lents'
+      },
+      {
+        id: 'm_11b_crow_pose',
+        name: 'Corbeau (Bakasana)',
+        block: '#11b',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Option',
+        chain: 'gainage',
+        sets: 2, repMin: 15, repMax: 30, defaultReps: 20, restSec: 30,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Doigts écartés, regard devant les mains (jamais vers les pieds), genoux haut sur les triceps ; pousser fort le sol. Coussin devant si besoin.',
+        note: 'Sol / tapis · 2 × 15–30 s'
+      },
+      {
+        id: 'm_12_scapular_pushups',
+        name: 'Scapular Push-ups',
+        block: '#12',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Socle',
+        chain: 'poussee',
+        sets: 2, repMin: 12, repMax: 12, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: true,
+        cue: 'Bras tendus, glissement pur des omoplates.',
+        note: 'Poignées (sol) · 2 × 12 lents'
+      },
+      {
+        id: 'm_12b_pseudo_planche_lean',
+        name: 'Pseudo-Planche Lean',
+        block: '#12b',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Option',
+        chain: 'poussee',
+        sets: 2, repMin: 15, repMax: 20, defaultReps: 15, restSec: 45,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: "Poignées en prise neutre (ou légèrement tournées vers l'extérieur pour ouvrir les épaules). Planche haute, fessiers serrés + légère rétroversion du bassin (hollow body : zéro creux lombaire pour L5-S1). Pousse le sol vers le bas pour arrondir légèrement le haut du dos (protraction), puis avance doucement les épaules devant les mains. À ~90 kg, quelques cm suffisent au début : recule dès que les lombaires creusent ou que les coudes se plient.",
+        note: 'Poignées (sol) · 2–3 × 15–20 s (repos 45 s)'
+      },
+      {
+        id: 'm_13_chevalier_3t',
+        name: 'Chevalier servant en 3 temps',
+        block: '#13',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+        priority: 'Socle',
+        chain: 'jambes',
+        sets: 1, repMin: 70, repMax: 70, defaultReps: 70, restSec: 0,
+        isAssisted: false, isTimed: true, perSide: true, isBand: false, isBodyweight: false,
+        phases: [
+          { label: 'Neutre', sec: 30, cue: '30 s bassin neutre, sans creuser les lombaires' },
+          { label: 'Rétroversion', sec: 30, cue: '30 s rétroversion du bassin, fessier engagé' },
+          { label: 'Anté / Rétro', sec: 10, cue: '10 s bascules douces antéversion et rétroversion' }
+        ],
+        cue: 'Éviter de creuser les lombaires pendant les 30 s initiales et en fin de bascule.',
+        note: 'Sol (genou) · Par jambe : 30 s neutre + 30 s rétro + 10 s anté/rétro (~2m30)'
+      },
+      {
+        id: 'm_14_cat_cow',
+        name: 'Chat-vache',
+        block: '#14',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+        priority: 'Socle',
+        chain: 'gainage',
+        sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: "Rester dans les ~70–80 % centraux de l'amplitude (pas de butée forcée sur L5-S1).",
+        note: 'Sol (4 pattes) · 10 cycles lents (~1 min)'
+      },
+      {
+        id: 'm_15_child_pose',
+        name: "Posture de l'enfant",
+        block: '#15',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+        priority: 'Socle',
+        chain: 'gainage',
+        sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Genoux largement écartés pour limiter la flexion lombaire passive.',
+        note: 'Sol (4 pattes) · ~1 min'
+      },
+      {
+        id: 'm_16_frog_rocking',
+        name: 'Frog Rocking (en sortie de #15)',
+        block: '#16',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+        priority: 'Socle',
+        chain: 'jambes',
+        sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: "Repars genoux déjà écartés, buste légèrement relevé sur mains ou avant-bras (gros orteils proches au début). Recule le bassin vers les talons sur l'expiration et stoppe avant que L5-S1 ne s'arrondisse.",
+        note: 'Sol (4 pattes) · 8–10 va-et-vient lents (~1 min)'
+      },
+      {
+        id: 'm_17_elephant_walk',
+        name: 'Elephant Walk',
+        block: '#17',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+        priority: 'Option',
+        chain: 'jambes',
+        sets: 2, repMin: 10, repMax: 12, restSec: 20,
+        isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: true,
+        cue: 'Mains assez hautes pour garder le dos plat ; tendre une jambe à la fois. Stop si picotement électrique (tension sciatique).',
+        note: 'Canapé / chaise (debout) · 2 × 10 alternances (ou 1 × 12 / jambe, ~1m30–2 min)'
+      },
+      {
+        id: 'm_18_thoracic_ext',
+        name: 'Extension thoracique',
+        block: '#18',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+        priority: 'Option',
+        chain: 'epaules',
+        sets: 2, repMin: 6, repMax: 8, restSec: 20,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: true,
+        cue: "Fessiers engagés (légère rétroversion) ; coudes serrés et amplitude réduite si l'épaule droite tire.",
+        note: 'Canapé / chaise (à genoux) · 2 × 6–8 cycles respiratoires (~2 min)'
+      },
+      {
+        id: 'm_19_decomp_90_90',
+        name: 'Décompression 90/90',
+        block: '#19',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
+        priority: 'Finition',
+        chain: 'gainage',
+        sets: 1, repMin: 120, repMax: 120, defaultReps: 120, restSec: 0,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Mollets sur le support, hanches et genoux à 90°, respiration lente (4 s inspi / 6 s expi).',
+        note: 'Canapé / chaise (dos au sol) · 2 min (4 s inspi / 6 s expi)'
+      }
+    ]
+  }
+};
+
+export const EXERCISE_ALIASES = {
+  a_leg_curl_opt: 'leg_curl_shared',
+  b_leg_curl: 'leg_curl_shared',
+  a_dead_hang: 'dead_hang_shared',
+  b_dead_hang: 'dead_hang_shared'
+};
+
+export const PRESET_EXERCISE_LIBRARY = [
+  {
+    id: 'lib_preacher_curl',
+    name: 'Preacher curl (pupitre / machine)',
+    chain: 'bras',
+    sets: 3, repMin: 10, repMax: 12, restSec: 60,
+    isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+    cue: 'Bras calés sur le pupitre, coudes fixes, descente contrôlée sans verrouiller complètement en bas.',
+    note: 'Siège : '
+  },
+  {
+    id: 'lib_shoulder_press',
+    name: 'Shoulder press (machine)',
+    chain: 'epaules',
+    sets: 3, repMin: 10, repMax: 12, restSec: 90,
+    isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+    cue: 'Dos bien calé au dossier, coudes légèrement en avant (~30°), pousser sans hausser les trapèzes.',
+    note: 'Siège : '
+  },
+  {
+    id: 'lib_lat_pulldown',
+    name: 'Tirage vertical (poulie haute)',
+    chain: 'tirage',
+    sets: 3, repMin: 10, repMax: 12, restSec: 90,
+    isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+    cue: 'Poitrine sortie, tirer les coudes vers le bas sans basculer excessivement en arrière.',
+    note: 'Prise : '
+  },
+  {
+    id: 'lib_lateral_raise',
+    name: 'Élévations latérales (haltères / poulie)',
+    chain: 'epaules',
+    sets: 3, repMin: 12, repMax: 15, restSec: 60,
+    isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+    cue: 'Coudes légèrement fléchis, monter dans le plan scapulaire sans dépasser la hauteur d’épaule.',
+    note: 'Charge légère'
+  },
+  {
+    id: 'lib_pec_fly',
+    name: 'Pec Deck / Butterfly (machine)',
+    chain: 'poussee',
+    sets: 3, repMin: 12, repMax: 15, restSec: 60,
+    isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+    cue: 'Omoplates fixées au dossier, bras légèrement fléchis, contrôle sur l’ouverture.',
+    note: 'Siège : '
+  },
+  {
+    id: 'lib_calf_raise',
+    name: 'Mollets assis / presse',
+    chain: 'jambes',
+    sets: 3, repMin: 12, repMax: 15, restSec: 60,
+    isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+    cue: 'Amplitude complète avec 1 s de pause en bas et en haut, zéro rebond.',
+    note: 'Contrôle'
+  }
+];
+
+export function cloneDefaultPlans() {
+  return JSON.parse(JSON.stringify(DEFAULT_PLANS));
+}
+
+export function getCanonicalExerciseKey(exerciseId) {
+  return EXERCISE_ALIASES[exerciseId] || exerciseId;
+}
+
+export function hydratePlanDefaults(plans) {
+  if (!plans) return;
+  const defA0 = DEFAULT_PLANS.A.exercises[0];
+  const target = (plans.A?.exercises || []).find((e) => e.id === 'a_incline_press');
+  if (target && (!Array.isArray(target.variants) || target.variants.length < 2)) {
+    target.variants = JSON.parse(JSON.stringify(defA0.variants));
+    if (target.note) target.variants[0].note = target.note;
+    if (target.name) target.variants[0].name = target.name;
+  }
+
+  const listB = plans.B?.exercises;
+  if (Array.isArray(listB)) {
+    const lungeIdx = listB.findIndex((e) => e.id === 'b_rev_lunge_opt');
+    const hasHipThrust = listB.some((e) => e.id === 'b_hip_thrust_opt');
+    const defHipThrust = DEFAULT_PLANS.B.exercises.find((e) => e.id === 'b_hip_thrust_opt');
+    if (lungeIdx !== -1 && !hasHipThrust && defHipThrust) {
+      listB.splice(lungeIdx, 1);
+      const stage2Idx = listB.findIndex((e) => (e.stage || '').includes('ÉTAPE 2'));
+      const copy = JSON.parse(JSON.stringify(defHipThrust));
+      if (stage2Idx !== -1) listB.splice(stage2Idx, 0, copy);
+      else listB.push(copy);
+    }
+  }
+
+  if (plans.A && typeof plans.A.warmup === 'string' && !plans.A.warmup.toLowerCase().includes('halo')) {
+    plans.A.warmup = DEFAULT_PLANS.A.warmup;
+  }
+  if (plans.B && typeof plans.B.warmup === 'string' && !plans.B.warmup.toLowerCase().includes('halo')) {
+    plans.B.warmup = DEFAULT_PLANS.B.warmup;
+  }
+
+  const listA = plans.A?.exercises;
+  if (Array.isArray(listA)) {
+    const existingSuitcase = listA.find((e) => e.id === 'a_suitcase_carry_opt');
+    if (!existingSuitcase) {
+      const defSuitcase = DEFAULT_PLANS.A.exercises.find((e) => e.id === 'a_suitcase_carry_opt');
+      if (defSuitcase) {
+        const finIdx = listA.findIndex((e) => e.priority === 'Finition');
+        const copy = JSON.parse(JSON.stringify(defSuitcase));
+        if (finIdx !== -1) listA.splice(finIdx, 0, copy);
+        else listA.push(copy);
+      }
+    } else if (existingSuitcase.hasWeight === undefined) {
+      existingSuitcase.hasWeight = true;
+    }
+  }
+
+  if (!plans.M || !Array.isArray(plans.M.exercises) || plans.M.exercises.length === 0) {
+    plans.M = JSON.parse(JSON.stringify(DEFAULT_PLANS.M));
+  } else {
+    const defChevalier = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_13_chevalier_3t');
+    const curChevalier = plans.M.exercises.find((e) => e.id === 'm_13_chevalier_3t');
+    if (defChevalier && curChevalier && !Array.isArray(curChevalier.phases)) {
+      curChevalier.phases = JSON.parse(JSON.stringify(defChevalier.phases));
+    }
+
+    const listM = plans.M.exercises;
+    if (!listM.some((e) => e.id === 'm_11b_crow_pose')) {
+      const defCrow = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_11b_crow_pose');
+      if (defCrow) {
+        const knuckleIdx = listM.findIndex((e) => e.id === 'm_11_knuckle_raises');
+        const scapIdx = listM.findIndex((e) => e.id === 'm_12_scapular_pushups');
+        const copy = JSON.parse(JSON.stringify(defCrow));
+        if (knuckleIdx !== -1) listM.splice(knuckleIdx + 1, 0, copy);
+        else if (scapIdx !== -1) listM.splice(scapIdx, 0, copy);
+        else listM.push(copy);
+      }
+    }
+
+    if (!listM.some((e) => e.id === 'm_12b_pseudo_planche_lean')) {
+      const defPpl = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_12b_pseudo_planche_lean');
+      if (defPpl) {
+        const scapIdx = listM.findIndex((e) => e.id === 'm_12_scapular_pushups');
+        const chevIdx = listM.findIndex((e) => e.id === 'm_13_chevalier_3t');
+        const copy = JSON.parse(JSON.stringify(defPpl));
+        if (scapIdx !== -1) listM.splice(scapIdx + 1, 0, copy);
+        else if (chevIdx !== -1) listM.splice(chevIdx, 0, copy);
+        else listM.push(copy);
+      }
+    }
+  }
+
+  ['A', 'B', 'M'].forEach((pKey) => {
+    (plans[pKey]?.exercises || []).forEach((ex) => {
+      if (BAND_EXERCISE_IDS.has(ex.id) && ex.isBand === undefined) {
+        ex.isBand = true;
+      }
+      if (BODYWEIGHT_EXERCISE_IDS.has(ex.id) && ex.isBodyweight === undefined) {
+        ex.isBodyweight = true;
+      }
+    });
+  });
+}
+
+export function toIsoUtc(val, fallbackIso = null) {
+  if (!val) return fallbackIso || new Date().toISOString();
+  const str = String(val).trim();
+  const sqliteLike = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(str);
+  const parsed = new Date(sqliteLike ? str.replace(' ', 'T') + 'Z' : str);
+  if (Number.isNaN(parsed.getTime())) return fallbackIso || new Date().toISOString();
+  return parsed.toISOString();
+}
+
+export function normalizeSessionRecord(s) {
+  const started = toIsoUtc(s?.started_at);
+  const ended = s?.ended_at ? toIsoUtc(s.ended_at, started) : null;
+  return {
+    id: s.id,
+    name: s.name || 'Séance de Musculation',
+    started_at: started,
+    ended_at: ended,
+    duration_seconds: Number(s.duration_seconds) || 0,
+    notes: s.notes || '',
+    created_at: toIsoUtc(s.created_at, ended || started)
+  };
+}
+
+export function normalizeSetRecord(st) {
+  return {
+    id: st.id,
+    session_id: st.session_id,
+    exercise_id: st.exercise_id,
+    set_number: Number(st.set_number) || 1,
+    weight_kg: Number(st.weight_kg) || 0,
+    reps: parseInt(st.reps, 10) || 0,
+    is_failure: st.is_failure ? 1 : 0,
+    is_warmup: st.is_warmup ? 1 : 0,
+    created_at: toIsoUtc(st.created_at)
+  };
+}
+
+export function inferPlanFromName(name) {
+  const n = (name || '').toLowerCase();
+  if (n.includes('maison')) return 'M';
+  if (n.includes('séance a') || n.includes('seance a')) return 'A';
+  if (n.includes('séance b') || n.includes('seance b')) return 'B';
+  return null;
+}
+
+export function parseSessionMeta(session) {
+  if (!session) return { plan: null, sauna: false, options: false, text: '' };
+  const raw = session.notes || '';
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw);
+      return {
+        plan: parsed.plan || inferPlanFromName(session.name),
+        sauna: Boolean(parsed.sauna),
+        options: Boolean(parsed.options),
+        text: parsed.text || ''
+      };
+    } catch (_) { /* fallback below */ }
+  }
+  return {
+    plan: inferPlanFromName(session.name),
+    sauna: false,
+    options: false,
+    text: raw
+  };
+}
+
+export function generateUid(prefix) {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function getLocalDateKey(dateInput) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function formatDuration(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h > 0) return `${h}h${String(m).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+export function formatMinutes(sec) {
+  return Math.round((sec || 0) / 60) + ' min';
+}
+
+export function formatDateFr(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+export function formatTimeFr(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
+
+export function formatTargetRange(ex) {
+  const unit = ex.isTimed ? 's' : '';
+  const side = ex.perSide ? ' / côté' : '';
+  const range = ex.repMin === ex.repMax ? `${ex.repMin}${unit}` : `${ex.repMin}–${ex.repMax}${unit}`;
+  const setsCount = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 3);
+  return `${setsCount} × ${range}${side}`;
+}
+
+export function getBandInfo(val) {
+  const lvl = Math.round(Number(val) || 0);
+  return BAND_LEVELS.find((b) => b.level === lvl) || null;
+}
+
+export function formatBandLabel(val, withDot = false) {
+  const info = getBandInfo(val);
+  if (!info) return '—';
+  return withDot ? `${info.dot} ${info.label}` : info.label;
+}
+
+export function formatPrevSetText(ex, prevSet) {
+  if (!prevSet) return '—';
+  if (ex?.isTimed) {
+    const w = Number(prevSet.weight_kg) || 0;
+    if (ex?.hasWeight && w > 0) return `${w}kg·${prevSet.reps}s`;
+    return `${prevSet.reps}s`;
+  }
+  if (ex?.isBand) {
+    const lbl = formatBandLabel(prevSet.weight_kg, false);
+    return lbl !== '—' ? `${lbl}×${prevSet.reps}` : `${prevSet.reps} reps`;
+  }
+  if (ex?.isBodyweight) {
+    return `${prevSet.reps} reps`;
+  }
+  return `${prevSet.weight_kg}×${prevSet.reps}`;
+}
+
+export function formatRest(sec) {
+  if (!sec) return '0s';
+  const m = Math.floor(sec / 60);
+  const r = sec % 60;
+  if (m > 0 && r > 0) return `${m}m${String(r).padStart(2, '0')}`;
+  if (m > 0) return `${m}m`;
+  return `${r}s`;
+}
+
+export function findPlanExercise(plans, exerciseId) {
+  for (const pKey of ['A', 'B', 'M']) {
+    const list = plans?.[pKey]?.exercises || [];
+    for (const ex of list) {
+      if (ex.id === exerciseId) return ex;
+      if (Array.isArray(ex.variants)) {
+        const v = ex.variants.find((item) => item.id === exerciseId);
+        if (v) return { ...ex, id: v.id, name: v.name, note: v.note ?? ex.note };
+      }
+    }
+  }
+  return PRESET_EXERCISE_LIBRARY.find((p) => p.id === exerciseId) || null;
+}
+
+export function getAllConfiguredExercises(plans, allSets, options = {}) {
+  const { deduplicateAliases = false, scope = 'all' } = options;
+  const map = new Map();
+  const seenCanon = new Set();
+
+  const planKeys = scope === 'gym' ? ['A', 'B'] : (scope === 'M' ? ['M'] : ['A', 'B', 'M']);
+
+  const addEntry = (entry) => {
+    if (map.has(entry.id)) return;
+    if (deduplicateAliases) {
+      const canon = getCanonicalExerciseKey(entry.id);
+      if (seenCanon.has(canon)) return;
+      seenCanon.add(canon);
+    }
+    map.set(entry.id, entry);
+  };
+
+  planKeys.forEach((pKey) => {
+    (plans?.[pKey]?.exercises || []).forEach((ex) => {
+      if (Array.isArray(ex.variants) && ex.variants.length > 0) {
+        ex.variants.forEach((v) => {
+          addEntry({ ...ex, id: v.id, name: v.name, note: v.note ?? ex.note, plan: pKey });
+        });
+      } else {
+        addEntry({ ...ex, plan: pKey });
+      }
+    });
+  });
+
+  if (scope !== 'M') {
+    (allSets || []).forEach((s) => {
+      if (!map.has(s.exercise_id)) {
+        const inOtherPlan = findPlanExercise(plans, s.exercise_id);
+        if (scope === 'gym' && inOtherPlan) {
+          const isInM = (plans?.M?.exercises || []).some(
+            (e) => e.id === s.exercise_id || (Array.isArray(e.variants) && e.variants.some((v) => v.id === s.exercise_id))
+          );
+          const isInGym = ['A', 'B'].some((pk) =>
+            (plans?.[pk]?.exercises || []).some(
+              (e) => e.id === s.exercise_id || (Array.isArray(e.variants) && e.variants.some((v) => v.id === s.exercise_id))
+            )
+          );
+          if (isInM && !isInGym) return;
+        }
+        const preset = PRESET_EXERCISE_LIBRARY.find((p) => p.id === s.exercise_id);
+        addEntry(preset
+          ? { ...preset, plan: 'Libre' }
+          : {
+              id: s.exercise_id,
+              name: s.exercise_id,
+              chain: 'poussee',
+              isAssisted: false,
+              isTimed: false,
+              isBand: false,
+              isBodyweight: false,
+              perSide: false,
+              plan: 'Libre'
+            });
+      }
+    });
+  }
+
+  return Array.from(map.values());
+}
+
+export function getLibraryCatalog(plans) {
+  const map = new Map();
+  PRESET_EXERCISE_LIBRARY.forEach((p) => map.set(p.id, { ...p, source: 'Bibliothèque' }));
+  ['A', 'B', 'M'].forEach((pKey) => {
+    const srcLabel = pKey === 'M' ? 'Maison' : `Séance ${pKey}`;
+    (plans?.[pKey]?.exercises || []).forEach((ex) => {
+      if (Array.isArray(ex.variants) && ex.variants.length > 0) {
+        ex.variants.forEach((v) => {
+          if (!map.has(v.id)) {
+            map.set(v.id, { ...ex, id: v.id, name: v.name, note: v.note ?? ex.note, source: srcLabel });
+          }
+        });
+      } else if (!map.has(ex.id)) {
+        map.set(ex.id, { ...ex, source: srcLabel });
+      }
+    });
+  });
+  return Array.from(map.values());
+}

@@ -1,713 +1,90 @@
+import {
+  KEYS,
+  ACCENTS,
+  CHAIN_LABELS,
+  BAND_LEVELS,
+  DEFAULT_PLANS,
+  cloneDefaultPlans,
+  hydratePlanDefaults,
+  toIsoUtc,
+  normalizeSessionRecord,
+  normalizeSetRecord,
+  parseSessionMeta,
+  generateUid,
+  getLocalDateKey,
+  formatDuration,
+  formatMinutes,
+  formatDateFr,
+  formatTimeFr,
+  formatTargetRange,
+  getBandInfo,
+  formatBandLabel,
+  formatPrevSetText,
+  formatRest,
+  findPlanExercise,
+  getAllConfiguredExercises,
+  getLibraryCatalog
+} from './js/plans.js';
+
+import {
+  estimate1RM,
+  getPeriodCutoff,
+  getSetTonnage,
+  getExerciseSessionHistory,
+  analyzeExerciseProgression,
+  getPreviousExerciseData,
+  computeChronologicalSessionInsights,
+  computeHistoryPulse
+} from './js/engine.js';
+
+import {
+  playShortCueBeep,
+  playCountdownTick,
+  playExerciseCompleteChime,
+  playTimerDoneFeedback,
+  cleanSpeechName,
+  pickFrenchVoice,
+  unlockAudioAndSpeech,
+  speakText,
+  cancelSpeech,
+  buildTimedSteps,
+  triggerStepFeedback,
+  advanceTimedStateForElapsed
+} from './js/audio.js';
+
+import {
+  getEffectiveUserId,
+  loadUserLocalCache,
+  saveUserLocalCache,
+  loadActiveWorkoutStorage,
+  saveActiveWorkoutStorage,
+  postSessionPayload,
+  postPlanConfigPayload,
+  deleteSessionRemote,
+  syncCloudState
+} from './js/sync.js';
+
 (() => {
   'use strict';
 
   /* ═══════════════════════════════════════════════
-     1. CONSTANTS & DEFAULT PLAN A/B
-     ═══════════════════════════════════════════════ */
-  const KEY_ACTIVE_USER = 'spinfoundry_mcm_active_user';
-  const KEY_CACHE = 'spinfoundry_mcm_cache_v2';
-  const KEY_ACTIVE_WORKOUT = 'spinfoundry_mcm_active_workout_v2';
-  const KEY_THEME = 'spinfoundry_mcm_theme';
-  const KEY_ACCENT = 'spinfoundry_mcm_accent';
-  const KEY_TTS = 'spinfoundry_mcm_tts';
-
-  const ACCENTS = [
-    { id: 'blue', label: 'Bleu', hex: '#3b82f6' },
-    { id: 'emerald', label: 'Émeraude', hex: '#10b981' },
-    { id: 'orange', label: 'Orange', hex: '#f97316' },
-    { id: 'rose', label: 'Rose', hex: '#f43f5e' },
-    { id: 'purple', label: 'Violet', hex: '#a855f7' }
-  ];
-
-  const CHAIN_LABELS = {
-    poussee: 'Poussée',
-    tirage: 'Tirage',
-    jambes: 'Jambes / Fessiers',
-    bras: 'Bras',
-    epaules: 'Épaules / Coiffe',
-    gainage: 'Gainage L5-S1'
-  };
-
-  const BAND_LEVELS = [
-    { level: 1, label: 'Rouge', dot: '🔴', cls: 'band-1' },
-    { level: 2, label: 'Vert', dot: '🟢', cls: 'band-2' },
-    { level: 3, label: 'Bleu', dot: '🔵', cls: 'band-3' },
-    { level: 4, label: 'Noir', dot: '⚫', cls: 'band-4' }
-  ];
-
-  const DEFAULT_PLANS = {
-    A: {
-      id: 'A',
-      shortName: 'Séance A',
-      title: 'Séance A — Développé Incliné 45°, Presse & Gainage',
-      subtitle: 'Full body équilibré (45–50 min socle / ~55–60 min complet) • Adapté L5-S1 & Épaules',
-      warmup: 'Mobilité articulaire 2 min (épaules, poignets, hanches) + suggestion Kettlebell halo léger (1–2 × 8–10 / sens) + 1 série légère 12–15 reps à ~50 % sur Développé incliné & Tirage horizontal.',
-      exercises: [
-        {
-          id: 'a_incline_press',
-          name: 'Développé incliné 45° (machine)',
-          block: 'SUPERSET A1',
-          stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
-          priority: 'Socle',
-          chain: 'poussee',
-          sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false, isBand: false,
-          cue: "Bas du dos calé, omoplates serrées ; pousse à 45° (haut des pecs + deltoïde antérieur sans risque épaule).",
-          note: 'Siège : ',
-          variants: [
-            { id: 'a_incline_press', label: 'Incliné 45°', name: 'Développé incliné 45° (machine)', note: 'Siège : ' },
-            { id: 'a_flat_press', label: 'Pecs Flat', name: 'Développé assis / flat (machine)', note: 'Siège : ' }
-          ]
-        },
-        {
-          id: 'a_horiz_row',
-          name: 'Tirage horizontal (machine)',
-          block: 'SUPERSET A1',
-          stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
-          priority: 'Socle',
-          chain: 'tirage',
-          sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false, isBand: false,
-          cue: 'Buste parfaitement fixe (appui thoracique si dispo), zéro balancier lombaire.',
-          note: 'Appui : '
-        },
-        {
-          id: 'a_leg_press',
-          name: 'Presse à cuisses (Leg press)',
-          block: 'BLOC A2',
-          stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
-          priority: 'Socle',
-          chain: 'jambes',
-          sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false, isBand: false,
-          cue: 'L5-S1 : pieds hauts sur le plateau ; stopper avant que le sacrum ne décolle du dossier.',
-          note: 'Dossier : '
-        },
-        {
-          id: 'a_leg_curl_opt',
-          name: 'Leg curl (machine)',
-          block: 'OPTION (+5 min)',
-          stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
-          priority: 'Option',
-          chain: 'jambes',
-          sets: 3, repMin: 10, repMax: 12, restSec: 75,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: 'Complète la presse à cuisses sur les ischio-jambiers sans quitter la salle machines. Hanches calées.',
-          note: 'Optionnel'
-        },
-        {
-          id: 'a_triceps_rope',
-          name: 'Triceps poulie haute (corde)',
-          block: 'TRISET A3',
-          stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
-          priority: 'Socle',
-          chain: 'bras',
-          sets: 3, repMin: 10, repMax: 12, restSec: 60,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: 'Coudes verrouillés contre les côtes ; écarter légèrement la corde en bas.',
-          note: 'Poulie haute'
-        },
-        {
-          id: 'a_face_pull',
-          name: 'Face pull (corde, hauteur front)',
-          block: 'TRISET A3',
-          stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
-          priority: 'Socle',
-          chain: 'epaules',
-          sets: 3, repMin: 12, repMax: 15, restSec: 60,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: "Tirer vers le front en écartant la corde, pouces vers l'arrière (rotation externe).",
-          note: 'Poulie haute'
-        },
-        {
-          id: 'a_pallof_press',
-          name: 'Pallof press (corde, hauteur sternum)',
-          block: 'TRISET A3',
-          stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
-          priority: 'Socle',
-          chain: 'gainage',
-          sets: 3, repMin: 10, repMax: 10, restSec: 60,
-          isAssisted: false, isTimed: false, perSide: true,
-          cue: 'Gauche puis droite enchaînés = 1 tour. Bloquer 2 s bras tendus, buste immobile.',
-          note: 'Hauteur sternum'
-        },
-        {
-          id: 'a_hammer_curl',
-          name: 'Curl marteau (haltères)',
-          block: 'SUPERSET A4',
-          stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
-          priority: 'Socle',
-          chain: 'bras',
-          sets: 3, repMin: 10, repMax: 12, restSec: 45,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: 'Pieds décalés, fessiers contractés pour verrouiller le bassin et éviter de cambrer.',
-          note: 'Poids / haltère'
-        },
-        {
-          id: 'a_side_plank',
-          name: 'Planche latérale (tapis)',
-          block: 'SUPERSET A4',
-          stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
-          priority: 'Socle',
-          chain: 'gainage',
-          sets: 3, repMin: 25, repMax: 30, restSec: 45,
-          isAssisted: false, isTimed: true, perSide: true,
-          cue: 'Alignement strict épaules-bassin-chevilles, hanches hautes, respiration fluide.',
-          note: 'Poids du corps'
-        },
-        {
-          id: 'a_suitcase_carry_opt',
-          name: 'Suitcase carry (haltère ou kettlebell)',
-          block: 'OPTION (+4 min)',
-          stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
-          priority: 'Option',
-          chain: 'gainage',
-          sets: 3, repMin: 30, repMax: 40, restSec: 45,
-          isAssisted: false, isTimed: true, perSide: true, hasWeight: true,
-          cue: 'Marche lente buste parfaitement droit (zéro inclinaison latérale), épaule basse, poignée ferme et gainage actif.',
-          note: 'Optionnel · 12–20 kg'
-        },
-        {
-          id: 'a_dead_hang',
-          name: 'Dead hang (suspension passive)',
-          block: 'FINITION',
-          stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
-          priority: 'Finition',
-          chain: 'epaules',
-          sets: 2, repMin: 20, repMax: 30, restSec: 45,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: 'Décompression axiale douce, ouverture scapulaire, pieds en appui léger si besoin.',
-          note: 'Relâchement'
-        }
-      ]
-    },
-    B: {
-      id: 'B',
-      shortName: 'Séance B',
-      title: 'Séance B — Dominante Verticale, Isolation & Gainage',
-      subtitle: 'Full body équilibré (45–50 min socle / ~60 min complet) • Adapté L5-S1 & Épaules',
-      warmup: 'Mobilité articulaire 2 min (épaules, poignets, hanches) + suggestion Kettlebell halo léger (1–2 × 8–10 / sens) + 1 série facile 10 reps (gros contrepoids) sur Tractions & Dips assistés.',
-      exercises: [
-        {
-          id: 'b_assisted_pullup',
-          name: 'Tractions assistées',
-          block: 'SUPERSET B1',
-          stage: 'ÉTAPE 1 — SALLE MACHINES',
-          priority: 'Socle',
-          chain: 'tirage',
-          sets: 3, repMin: 8, repMax: 10, restSec: 120,
-          isAssisted: true, isTimed: false, perSide: false,
-          cue: 'Tirer les coudes vers les hanches, poitrine sortie. Légère décompression lombaire.',
-          note: 'Contrepoids : '
-        },
-        {
-          id: 'b_assisted_dip',
-          name: 'Dips assistés',
-          block: 'SUPERSET B1',
-          stage: 'ÉTAPE 1 — SALLE MACHINES',
-          priority: 'Socle',
-          chain: 'poussee',
-          sets: 3, repMin: 8, repMax: 10, restSec: 120,
-          isAssisted: true, isTimed: false, perSide: false,
-          cue: 'Épaules : arrêter la descente à ~90° aux coudes, épaules basses et stables.',
-          note: 'Contrepoids : '
-        },
-        {
-          id: 'b_leg_ext',
-          name: 'Leg extension',
-          block: 'SUPERSET B2',
-          stage: 'ÉTAPE 1 — SALLE MACHINES',
-          priority: 'Socle',
-          chain: 'jambes',
-          sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false, isBand: false,
-          cue: 'Bassin plaqué au fond du siège ; contrôle de la descente sans rebond.',
-          note: 'Siège : '
-        },
-        {
-          id: 'b_leg_curl',
-          name: 'Leg curl',
-          block: 'SUPERSET B2',
-          stage: 'ÉTAPE 1 — SALLE MACHINES',
-          priority: 'Socle',
-          chain: 'jambes',
-          sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false, isBand: false,
-          cue: 'Garder les hanches calées sans cambrer le bas du dos sur les dernières reps.',
-          note: 'Coussin : '
-        },
-        {
-          id: 'b_uni_row',
-          name: 'Tirage horizontal unilatéral',
-          block: 'SUPERSET B3',
-          stage: 'ÉTAPE 1 — SALLE MACHINES',
-          priority: 'Socle',
-          chain: 'tirage',
-          sets: 3, repMin: 10, repMax: 12, restSec: 60,
-          isAssisted: false, isTimed: false, perSide: true,
-          cue: 'Buste immobile (privilégier une machine avec appui thoracique pour L5-S1).',
-          note: 'Appui thoracique'
-        },
-        {
-          id: 'b_reverse_pec',
-          name: 'Oiseau machine (Pec Deck inversé)',
-          block: 'SUPERSET B3',
-          stage: 'ÉTAPE 1 — SALLE MACHINES',
-          priority: 'Socle',
-          chain: 'epaules',
-          sets: 3, repMin: 12, repMax: 15, restSec: 60,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: 'Prise neutre (paumes face à face), mouvement lent sans hausser les épaules.',
-          note: 'Prise neutre'
-        },
-        {
-          id: 'b_hip_thrust_opt',
-          name: 'Hip thrust (machine)',
-          block: 'OPTION (+6 min)',
-          stage: 'ÉTAPE 1 — SALLE MACHINES',
-          priority: 'Option',
-          chain: 'jambes',
-          sets: 3, repMin: 10, repMax: 12, restSec: 75,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: 'Dos calé sous les omoplates, tibias verticaux en haut, contraction fessiers sans cambrer les lombaires.',
-          note: 'Optionnel'
-        },
-        {
-          id: 'b_zottman_curl',
-          name: 'Curl Zottman (haltères)',
-          block: 'SUPERSET B4',
-          stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
-          priority: 'Socle',
-          chain: 'bras',
-          sets: 3, repMin: 10, repMax: 12, restSec: 45,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: 'Montée supination, rotation en haut, descente pronation lente (~3 s). Pieds décalés.',
-          note: '~15-20% < marteau'
-        },
-        {
-          id: 'b_plank_pull',
-          name: 'Plank pull-through (tapis + 1 haltère)',
-          block: 'SUPERSET B4',
-          stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
-          priority: 'Socle',
-          chain: 'gainage',
-          sets: 3, repMin: 6, repMax: 8, restSec: 45,
-          isAssisted: false, isTimed: false, perSide: true,
-          cue: "Planche haute, pieds largeur d'épaules ; tirer l'haltère (6–10 kg) sous le buste sans vriller le bassin.",
-          note: 'Haltère 6–10 kg'
-        },
-        {
-          id: 'b_ext_rot_opt',
-          name: 'Rotations externes épaule (élastique)',
-          block: 'OPTION (+4 min)',
-          stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
-          priority: 'Option',
-          chain: 'epaules',
-          sets: 2, repMin: 15, repMax: 15, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: true, isBand: true,
-          cue: 'Coude collé au flanc (serviette si besoin), rotation lente pour renforcer la coiffe.',
-          note: 'Élastique léger'
-        },
-        {
-          id: 'b_dead_hang',
-          name: 'Dead hang (suspension passive)',
-          block: 'FINITION',
-          stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
-          priority: 'Finition',
-          chain: 'epaules',
-          sets: 2, repMin: 20, repMax: 30, restSec: 45,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: 'Décompression de fin de séance (enchaîner avec le sauna ensuite si disponible).',
-          note: 'Relâchement'
-        }
-      ]
-    },
-    M: {
-      id: 'M',
-      shortName: 'Séance Maison',
-      title: 'Séance Maison — Mobilité, Épaules & Décompression',
-      subtitle: 'Complet ~32–39 min / Rush ~19–23 min • Enchaînement auto & guidage vocal sur les exos timés',
-      warmup: 'Voix & enchaînement automatique actifs sur tous les exercices timés : touchez ▶ sur E1 (ou E2 en mode Rush) et sur #13 pour enchaîner sans toucher l’écran.',
-      exercises: [
-        // 0. Échauffement (~1,5–2 min complet / ~0,5–1 min rush)
-        {
-          id: 'm_e1_hop',
-          name: 'Sautiller sur place (rebonds doux)',
-          block: 'E1',
-          stage: '0. ÉCHAUFFEMENT (~1,5–2 min complet / ~0,5–1 min rush)',
-          priority: 'Option',
-          chain: 'jambes',
-          sets: 1, repMin: 45, repMax: 60, defaultReps: 45, restSec: 0,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: 'Avant-pied souple, réception silencieuse ; éviter dans les 30–60 min suivant le réveil (pression discale matinale).',
-          note: 'Debout · 45–60 s'
-        },
-        {
-          id: 'm_e2_moulin',
-          name: 'Moulin tibétain',
-          block: 'E2',
-          stage: '0. ÉCHAUFFEMENT (~1,5–2 min complet / ~0,5–1 min rush)',
-          priority: 'Socle',
-          chain: 'epaules',
-          sets: 1, repMin: 30, repMax: 45, defaultReps: 40, restSec: 0,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: "Pivoter sur la pointe du pied opposé si rotation du buste ; limiter l'amplitude arrière sur l'épaule droite.",
-          note: 'Debout · 30–45 s (modéré)'
-        },
-        // 1. Socle actif (~20–25 min complet / ~11–14 min rush)
-        {
-          id: 'm_01_band_pull_apart',
-          name: 'Band Pull-Apart (paumes vers le haut)',
-          block: '#1',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Socle',
-          chain: 'tirage',
-          sets: 2, repMin: 12, repMax: 15, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: false, isBand: true,
-          cue: 'Pause 1–2 s omoplates serrées, épaules basses.',
-          note: 'Élastique (debout) · 2 × 12–15 lents'
-        },
-        {
-          id: 'm_02_band_dislocates',
-          name: 'Band Dislocates partiels',
-          block: '#2',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Socle',
-          chain: 'epaules',
-          sets: 2, repMin: 10, repMax: 10, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: false, isBand: true,
-          cue: 'Prise large, arrêt au-dessus de la tête, côtes rentrées.',
-          note: 'Élastique (debout) · 2 × 10 lents'
-        },
-        {
-          id: 'm_03_pull_apart_x',
-          name: 'Pull-Apart en diagonale (X)',
-          block: '#3',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Option',
-          chain: 'tirage',
-          sets: 2, repMin: 8, repMax: 10, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: true, isBand: true,
-          cue: "Un bras haut/extérieur, l'autre bas/extérieur ; alterner le sens.",
-          note: 'Élastique (debout) · 2 × 8–10 / diagonale'
-        },
-        {
-          id: 'm_04_bow_thoracic',
-          name: "Tir à l'arc thoracique (suivi du regard)",
-          block: '#4',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Socle',
-          chain: 'tirage',
-          sets: 2, repMin: 8, repMax: 8, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: true, isBand: true,
-          cue: 'Bassin figé, bras avant tendu, suivre le coude arrière des yeux.',
-          note: 'Élastique (chevalier) · 2 × 8 / côté'
-        },
-        {
-          id: 'm_05_kb_halo',
-          name: 'Kettlebell Halo',
-          block: '#5',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Socle',
-          chain: 'epaules',
-          sets: 2, repMin: 6, repMax: 6, defaultWeight: 6, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: true,
-          cue: 'Fessier arrière serré pour verrouiller le bassin sans cambrer.',
-          note: 'KB 6 kg (chevalier) · 2 × 6 tours / sens'
-        },
-        {
-          id: 'm_06_cossack_squat',
-          name: 'Cossack Squat lent',
-          block: '#6',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Option',
-          chain: 'jambes',
-          sets: 2, repMin: 6, repMax: 6, defaultWeight: 6, restSec: 45,
-          isAssisted: false, isTimed: false, perSide: true,
-          cue: 'Pause 1–2 s en bas ; stop avant la bascule du bassin.',
-          note: 'KB 6 kg (debout) · 2 × 6 / côté'
-        },
-        {
-          id: 'm_07_wall_sit',
-          name: 'Chaise contre le mur',
-          block: '#7',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Socle',
-          chain: 'jambes',
-          sets: 2, repMin: 45, repMax: 60, defaultReps: 45, restSec: 30,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: 'Dos neutre plaqué. (Variante soléaire : montées lentes sur pointes pendant la tenue).',
-          note: 'Mur · 2 × 45–60 s (repos 30 s)'
-        },
-        {
-          id: 'm_08_tibialis_raises',
-          name: 'Tibialis Raises au mur',
-          block: '#8',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Option',
-          chain: 'jambes',
-          sets: 2, repMin: 15, repMax: 20, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: 'Talons à ~30–40 cm du mur, pause 1 s pointes relevées.',
-          note: 'Mur · 2 × 15–20 lents'
-        },
-        {
-          id: 'm_09_shin_box',
-          name: 'Shin Box Switches (90/90)',
-          block: '#9',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Socle',
-          chain: 'jambes',
-          sets: 2, repMin: 8, repMax: 8, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: 'Bascule fluide rotation interne/externe, buste grand.',
-          note: 'Sol (assis) · 2 × 8 passages lents'
-        },
-        {
-          id: 'm_10_fire_hydrant',
-          name: 'Fire Hydrant lent',
-          block: '#10',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Option',
-          chain: 'jambes',
-          sets: 2, repMin: 6, repMax: 8, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: true,
-          cue: 'Bassin horizontal, amplitude strictement sous le frein ; reculer légèrement le genou mobile si besoin.',
-          note: 'Sol (4 pattes) · 2 × 6–8 / côté (pause 2 s)'
-        },
-        {
-          id: 'm_11_knuckle_raises',
-          name: 'First Knuckle Raises',
-          block: '#11',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Option',
-          chain: 'bras',
-          sets: 2, repMin: 10, repMax: 10, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: 'Doigts écartés, coudes tendus, descente freinée ; doser en avançant/reculant les genoux.',
-          note: 'Sol (4 pattes) · 2 × 10 lents'
-        },
-        {
-          id: 'm_11b_crow_pose',
-          name: 'Corbeau (Bakasana)',
-          block: '#11b',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Option',
-          chain: 'gainage',
-          sets: 2, repMin: 15, repMax: 30, defaultReps: 20, restSec: 30,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: 'Doigts écartés, regard devant les mains (jamais vers les pieds), genoux haut sur les triceps ; pousser fort le sol. Coussin devant si besoin.',
-          note: 'Sol / tapis · 2 × 15–30 s'
-        },
-        {
-          id: 'm_12_scapular_pushups',
-          name: 'Scapular Push-ups',
-          block: '#12',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Socle',
-          chain: 'poussee',
-          sets: 2, repMin: 12, repMax: 12, restSec: 30,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: 'Bras tendus, glissement pur des omoplates.',
-          note: 'Poignées (sol) · 2 × 12 lents'
-        },
-        {
-          id: 'm_12b_pseudo_planche_lean',
-          name: 'Pseudo-Planche Lean',
-          block: '#12b',
-          stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
-          priority: 'Option',
-          chain: 'poussee',
-          sets: 2, repMin: 15, repMax: 20, defaultReps: 15, restSec: 45,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: "Poignées en prise neutre (ou légèrement tournées vers l'extérieur pour ouvrir les épaules). Planche haute, fessiers serrés + légère rétroversion du bassin (hollow body : zéro creux lombaire pour L5-S1). Pousse le sol vers le bas pour arrondir légèrement le haut du dos (protraction), puis avance doucement les épaules devant les mains. À ~90 kg, quelques cm suffisent au début : recule dès que les lombaires creusent ou que les coudes se plient.",
-          note: 'Poignées (sol) · 2–3 × 15–20 s (repos 45 s)'
-        },
-        // 2. Étirements & décompression (~10,5–12 min complet / ~7–8 min rush)
-        {
-          id: 'm_13_chevalier_3t',
-          name: 'Chevalier servant en 3 temps',
-          block: '#13',
-          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
-          priority: 'Socle',
-          chain: 'jambes',
-          sets: 1, repMin: 70, repMax: 70, defaultReps: 70, restSec: 0,
-          isAssisted: false, isTimed: true, perSide: true,
-          phases: [
-            { label: 'Neutre', sec: 30, cue: '30 s bassin neutre, sans creuser les lombaires' },
-            { label: 'Rétroversion', sec: 30, cue: '30 s rétroversion du bassin, fessier engagé' },
-            { label: 'Anté / Rétro', sec: 10, cue: '10 s bascules douces antéversion et rétroversion' }
-          ],
-          cue: 'Éviter de creuser les lombaires pendant les 30 s initiales et en fin de bascule.',
-          note: 'Sol (genou) · Par jambe : 30 s neutre + 30 s rétro + 10 s anté/rétro (~2m30)'
-        },
-        {
-          id: 'm_14_cat_cow',
-          name: 'Chat-vache',
-          block: '#14',
-          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
-          priority: 'Socle',
-          chain: 'gainage',
-          sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: "Rester dans les ~70–80 % centraux de l'amplitude (pas de butée forcée sur L5-S1).",
-          note: 'Sol (4 pattes) · 10 cycles lents (~1 min)'
-        },
-        {
-          id: 'm_15_child_pose',
-          name: "Posture de l'enfant",
-          block: '#15',
-          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
-          priority: 'Socle',
-          chain: 'gainage',
-          sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: 'Genoux largement écartés pour limiter la flexion lombaire passive.',
-          note: 'Sol (4 pattes) · ~1 min'
-        },
-        {
-          id: 'm_16_frog_rocking',
-          name: 'Frog Rocking (en sortie de #15)',
-          block: '#16',
-          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
-          priority: 'Socle',
-          chain: 'jambes',
-          sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: "Repars genoux déjà écartés, buste légèrement relevé sur mains ou avant-bras (gros orteils proches au début). Recule le bassin vers les talons sur l'expiration et stoppe avant que L5-S1 ne s'arrondisse.",
-          note: 'Sol (4 pattes) · 8–10 va-et-vient lents (~1 min)'
-        },
-        {
-          id: 'm_17_elephant_walk',
-          name: 'Elephant Walk',
-          block: '#17',
-          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
-          priority: 'Option',
-          chain: 'jambes',
-          sets: 2, repMin: 10, repMax: 12, restSec: 20,
-          isAssisted: false, isTimed: false, perSide: true,
-          cue: 'Mains assez hautes pour garder le dos plat ; tendre une jambe à la fois. Stop si picotement électrique (tension sciatique).',
-          note: 'Canapé / chaise (debout) · 2 × 10 alternances (ou 1 × 12 / jambe, ~1m30–2 min)'
-        },
-        {
-          id: 'm_18_thoracic_ext',
-          name: 'Extension thoracique',
-          block: '#18',
-          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
-          priority: 'Option',
-          chain: 'epaules',
-          sets: 2, repMin: 6, repMax: 8, restSec: 20,
-          isAssisted: false, isTimed: false, perSide: false,
-          cue: "Fessiers engagés (légère rétroversion) ; coudes serrés et amplitude réduite si l'épaule droite tire.",
-          note: 'Canapé / chaise (à genoux) · 2 × 6–8 cycles respiratoires (~2 min)'
-        },
-        {
-          id: 'm_19_decomp_90_90',
-          name: 'Décompression 90/90',
-          block: '#19',
-          stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
-          priority: 'Finition',
-          chain: 'gainage',
-          sets: 1, repMin: 120, repMax: 120, defaultReps: 120, restSec: 0,
-          isAssisted: false, isTimed: true, perSide: false,
-          cue: 'Mollets sur le support, hanches et genoux à 90°, respiration lente (4 s inspi / 6 s expi).',
-          note: 'Canapé / chaise (dos au sol) · 2 min (4 s inspi / 6 s expi)'
-        }
-      ]
-    }
-  };
-
-  function cloneDefaultPlans() {
-    return JSON.parse(JSON.stringify(DEFAULT_PLANS));
-  }
-
-  const EXERCISE_ALIASES = {
-    a_leg_curl_opt: 'leg_curl_shared',
-    b_leg_curl: 'leg_curl_shared',
-    a_dead_hang: 'dead_hang_shared',
-    b_dead_hang: 'dead_hang_shared'
-  };
-
-  const PRESET_EXERCISE_LIBRARY = [
-    {
-      id: 'lib_preacher_curl',
-      name: 'Preacher curl (pupitre / machine)',
-      chain: 'bras',
-      sets: 3, repMin: 10, repMax: 12, restSec: 60,
-      isAssisted: false, isTimed: false, perSide: false,
-      cue: 'Bras calés sur le pupitre, coudes fixes, descente contrôlée sans verrouiller complètement en bas.',
-      note: 'Siège : '
-    },
-    {
-      id: 'lib_shoulder_press',
-      name: 'Shoulder press (machine)',
-      chain: 'epaules',
-      sets: 3, repMin: 10, repMax: 12, restSec: 90,
-      isAssisted: false, isTimed: false, perSide: false,
-      cue: 'Dos bien calé au dossier, coudes légèrement en avant (~30°), pousser sans hausser les trapèzes.',
-      note: 'Siège : '
-    },
-    {
-      id: 'lib_lat_pulldown',
-      name: 'Tirage vertical (poulie haute)',
-      chain: 'tirage',
-      sets: 3, repMin: 10, repMax: 12, restSec: 90,
-      isAssisted: false, isTimed: false, perSide: false,
-      cue: 'Poitrine sortie, tirer les coudes vers le bas sans basculer excessivement en arrière.',
-      note: 'Prise : '
-    },
-    {
-      id: 'lib_lateral_raise',
-      name: 'Élévations latérales (haltères / poulie)',
-      chain: 'epaules',
-      sets: 3, repMin: 12, repMax: 15, restSec: 60,
-      isAssisted: false, isTimed: false, perSide: false,
-      cue: 'Coudes légèrement fléchis, monter dans le plan scapulaire sans dépasser la hauteur d’épaule.',
-      note: 'Charge légère'
-    },
-    {
-      id: 'lib_pec_fly',
-      name: 'Pec Deck / Butterfly (machine)',
-      chain: 'poussee',
-      sets: 3, repMin: 12, repMax: 15, restSec: 60,
-      isAssisted: false, isTimed: false, perSide: false,
-      cue: 'Omoplates fixées au dossier, bras légèrement fléchis, contrôle sur l’ouverture.',
-      note: 'Siège : '
-    },
-    {
-      id: 'lib_calf_raise',
-      name: 'Mollets assis / presse',
-      chain: 'jambes',
-      sets: 3, repMin: 12, repMax: 15, restSec: 60,
-      isAssisted: false, isTimed: false, perSide: false,
-      cue: 'Amplitude complète avec 1 s de pause en bas et en haut, zéro rebond.',
-      note: 'Contrôle'
-    }
-  ];
-
-  function getCanonicalExerciseKey(exerciseId) {
-    return EXERCISE_ALIASES[exerciseId] || exerciseId;
-  }
-
-  /* ═══════════════════════════════════════════════
-     2. APPLICATION STATE
+     1. APPLICATION STATE
      ═══════════════════════════════════════════════ */
   let currentTab = 'workout';
   let currentPlanTab = 'A';
+  let statsScope = 'gym'; // 'gym' | 'M' | 'all'
   let statsPeriod = 'month';
   let statsMetric = 'weight'; // 'weight' | '1rm' | 'volume'
   let selectedChartPointIdx = null;
-  let lastChartPoints = [];
   let historyFilter = 'all';
   let selectedStatsExoId = 'a_incline_press';
   let editingVariants = [];
-  let sharedAudioCtx = null;
+  let editSessionState = null;
 
-  let currentUsername = localStorage.getItem(KEY_ACTIVE_USER) || '';
-  let theme = localStorage.getItem(KEY_THEME) || 'dark';
-  let accent = localStorage.getItem(KEY_ACCENT) || '#3b82f6';
-  let ttsEnabled = localStorage.getItem(KEY_TTS) !== 'false';
-  let cachedFrVoice = null;
+  let currentUsername = localStorage.getItem(KEYS.ACTIVE_USER) || '';
+  let theme = localStorage.getItem(KEYS.THEME) || 'dark';
+  let accent = localStorage.getItem(KEYS.ACCENT) || '#3b82f6';
+  let ttsEnabled = localStorage.getItem(KEYS.TTS) !== 'false';
 
   let plans = cloneDefaultPlans();
   let sessions = [];
@@ -725,14 +102,13 @@
   let restEndTime = 0;
   let restSecondsLeft = 0;
   let timedInterval = null;
-  let activeTimedSet = null; // { exIdx, sIdx, phase, phaseStartTime, phaseEndTime, durationSec, perSide }
+  let activeTimedSet = null;
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
-  let syncState = 'local'; // 'online' | 'syncing' | 'offline' | 'local'
   let deferredInstallPrompt = null;
 
   /* ═══════════════════════════════════════════════
-     3. HELPERS & STORAGE
+     2. DOM & UI HELPERS
      ═══════════════════════════════════════════════ */
   const $ = (id) => document.getElementById(id);
 
@@ -753,14 +129,6 @@
     el._timer = setTimeout(() => el.classList.add('hidden'), 2600);
   }
 
-  function getEffectiveUserId() {
-    if (currentUsername && currentUsername.trim()) {
-      const clean = currentUsername.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-      return 'usr_' + clean;
-    }
-    return 'anonymous_default';
-  }
-
   function applyThemeAndAccent() {
     if (theme === 'light') {
       document.documentElement.setAttribute('data-theme', 'light');
@@ -770,8 +138,8 @@
       $('metaThemeColor').setAttribute('content', '#111111');
     }
     document.documentElement.style.setProperty('--accent', accent);
-    localStorage.setItem(KEY_THEME, theme);
-    localStorage.setItem(KEY_ACCENT, accent);
+    localStorage.setItem(KEYS.THEME, theme);
+    localStorage.setItem(KEYS.ACCENT, accent);
 
     const darkBtn = $('btnThemeDark');
     const lightBtn = $('btnThemeLight');
@@ -783,63 +151,22 @@
   }
 
   function saveLocalCache() {
-    try {
-      localStorage.setItem(KEY_CACHE, JSON.stringify({
-        plans,
-        sessions,
-        allSets,
-        pendingDeletes,
-        planUpdatedAt,
-        planDirty,
-        theme,
-        accent
-      }));
-    } catch (err) {
-      console.warn('Cache write failed', err);
-    }
+    saveUserLocalCache(currentUsername, {
+      plans,
+      sessions,
+      allSets,
+      pendingDeletes,
+      planUpdatedAt,
+      planDirty,
+      theme,
+      accent
+    });
   }
 
   function markPlanDirty() {
     planUpdatedAt = Date.now();
     planDirty = true;
     saveLocalCache();
-  }
-
-  function toIsoUtc(val, fallbackIso = null) {
-    if (!val) return fallbackIso || new Date().toISOString();
-    const str = String(val).trim();
-    const sqliteLike = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(str);
-    const parsed = new Date(sqliteLike ? str.replace(' ', 'T') + 'Z' : str);
-    if (Number.isNaN(parsed.getTime())) return fallbackIso || new Date().toISOString();
-    return parsed.toISOString();
-  }
-
-  function normalizeSessionRecord(s) {
-    const started = toIsoUtc(s?.started_at);
-    const ended = s?.ended_at ? toIsoUtc(s.ended_at, started) : null;
-    return {
-      id: s.id,
-      name: s.name || 'Séance de Musculation',
-      started_at: started,
-      ended_at: ended,
-      duration_seconds: Number(s.duration_seconds) || 0,
-      notes: s.notes || '',
-      created_at: toIsoUtc(s.created_at, ended || started)
-    };
-  }
-
-  function normalizeSetRecord(st) {
-    return {
-      id: st.id,
-      session_id: st.session_id,
-      exercise_id: st.exercise_id,
-      set_number: Number(st.set_number) || 1,
-      weight_kg: Number(st.weight_kg) || 0,
-      reps: parseInt(st.reps, 10) || 0,
-      is_failure: st.is_failure ? 1 : 0,
-      is_warmup: st.is_warmup ? 1 : 0,
-      created_at: toIsoUtc(st.created_at)
-    };
   }
 
   function normalizeStoreRecords() {
@@ -850,452 +177,45 @@
       .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.set_number - b.set_number));
   }
 
-  function hydratePlanDefaults() {
-    const defA0 = DEFAULT_PLANS.A.exercises[0];
-    const target = (plans.A?.exercises || []).find((e) => e.id === 'a_incline_press');
-    if (target && (!Array.isArray(target.variants) || target.variants.length < 2)) {
-      target.variants = JSON.parse(JSON.stringify(defA0.variants));
-      if (target.note) target.variants[0].note = target.note;
-      if (target.name) target.variants[0].name = target.name;
-    }
-
-    const listB = plans.B?.exercises;
-    if (Array.isArray(listB)) {
-      const lungeIdx = listB.findIndex((e) => e.id === 'b_rev_lunge_opt');
-      const hasHipThrust = listB.some((e) => e.id === 'b_hip_thrust_opt');
-      const defHipThrust = DEFAULT_PLANS.B.exercises.find((e) => e.id === 'b_hip_thrust_opt');
-      if (lungeIdx !== -1 && !hasHipThrust && defHipThrust) {
-        listB.splice(lungeIdx, 1);
-        const stage2Idx = listB.findIndex((e) => (e.stage || '').includes('ÉTAPE 2'));
-        const copy = JSON.parse(JSON.stringify(defHipThrust));
-        if (stage2Idx !== -1) listB.splice(stage2Idx, 0, copy);
-        else listB.push(copy);
+  function hydrateActiveWorkoutFlags(workout) {
+    if (!workout || !Array.isArray(workout.exercises)) return;
+    workout.exercises.forEach((wEx) => {
+      const pEx = findPlanExercise(plans, wEx.planExerciseId || wEx.exerciseId);
+      if (!wEx.variants && pEx && Array.isArray(pEx.variants)) {
+        wEx.variants = JSON.parse(JSON.stringify(pEx.variants));
       }
-    }
-
-    if (plans.A && typeof plans.A.warmup === 'string' && !plans.A.warmup.toLowerCase().includes('halo')) {
-      plans.A.warmup = DEFAULT_PLANS.A.warmup;
-    }
-    if (plans.B && typeof plans.B.warmup === 'string' && !plans.B.warmup.toLowerCase().includes('halo')) {
-      plans.B.warmup = DEFAULT_PLANS.B.warmup;
-    }
-
-    const listA = plans.A?.exercises;
-    if (Array.isArray(listA)) {
-      const existingSuitcase = listA.find((e) => e.id === 'a_suitcase_carry_opt');
-      if (!existingSuitcase) {
-        const defSuitcase = DEFAULT_PLANS.A.exercises.find((e) => e.id === 'a_suitcase_carry_opt');
-        if (defSuitcase) {
-          const finIdx = listA.findIndex((e) => e.priority === 'Finition');
-          const copy = JSON.parse(JSON.stringify(defSuitcase));
-          if (finIdx !== -1) listA.splice(finIdx, 0, copy);
-          else listA.push(copy);
-        }
-      } else if (existingSuitcase.hasWeight === undefined) {
-        existingSuitcase.hasWeight = true;
+      if (!wEx.phases && pEx && Array.isArray(pEx.phases)) {
+        wEx.phases = JSON.parse(JSON.stringify(pEx.phases));
       }
-    }
-
-    // Non-destructive injection of Séance Spéciale Maison (Plan M)
-    if (!plans.M || !Array.isArray(plans.M.exercises) || plans.M.exercises.length === 0) {
-      plans.M = JSON.parse(JSON.stringify(DEFAULT_PLANS.M));
-    } else {
-      // Ensure multi-phase metadata stays intact on Chevalier servant en 3 temps
-      const defChevalier = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_13_chevalier_3t');
-      const curChevalier = plans.M.exercises.find((e) => e.id === 'm_13_chevalier_3t');
-      if (defChevalier && curChevalier && !Array.isArray(curChevalier.phases)) {
-        curChevalier.phases = JSON.parse(JSON.stringify(defChevalier.phases));
-      }
-
-      // Inject optional Corbeau (Bakasana) right after First Knuckle Raises if missing
-      const listM = plans.M.exercises;
-      if (!listM.some((e) => e.id === 'm_11b_crow_pose')) {
-        const defCrow = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_11b_crow_pose');
-        if (defCrow) {
-          const knuckleIdx = listM.findIndex((e) => e.id === 'm_11_knuckle_raises');
-          const scapIdx = listM.findIndex((e) => e.id === 'm_12_scapular_pushups');
-          const copy = JSON.parse(JSON.stringify(defCrow));
-          if (knuckleIdx !== -1) listM.splice(knuckleIdx + 1, 0, copy);
-          else if (scapIdx !== -1) listM.splice(scapIdx, 0, copy);
-          else listM.push(copy);
-        }
-      }
-
-      // Inject optional Pseudo-Planche Lean right after Scapular Push-ups if missing
-      if (!listM.some((e) => e.id === 'm_12b_pseudo_planche_lean')) {
-        const defPpl = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_12b_pseudo_planche_lean');
-        if (defPpl) {
-          const scapIdx = listM.findIndex((e) => e.id === 'm_12_scapular_pushups');
-          const chevIdx = listM.findIndex((e) => e.id === 'm_13_chevalier_3t');
-          const copy = JSON.parse(JSON.stringify(defPpl));
-          if (scapIdx !== -1) listM.splice(scapIdx + 1, 0, copy);
-          else if (chevIdx !== -1) listM.splice(chevIdx, 0, copy);
-          else listM.push(copy);
-        }
-      }
-    }
-
-    // Ensure elastic band exercises default to isBand: true
-    const bandIds = new Set([
-      'b_ext_rot_opt',
-      'm_01_band_pull_apart',
-      'm_02_band_dislocates',
-      'm_03_pull_apart_x',
-      'm_04_bow_thoracic'
-    ]);
-    ['B', 'M'].forEach((pKey) => {
-      (plans[pKey]?.exercises || []).forEach((ex) => {
-        if (bandIds.has(ex.id) && ex.isBand === undefined) {
-          ex.isBand = true;
-        }
-      });
+      if (wEx.isBand === undefined && pEx?.isBand) wEx.isBand = true;
+      if (wEx.hasWeight === undefined && pEx?.hasWeight) wEx.hasWeight = true;
+      if (wEx.isBodyweight === undefined && pEx?.isBodyweight) wEx.isBodyweight = true;
     });
   }
 
-  function loadLocalCache() {
-    try {
-      const raw = localStorage.getItem(KEY_CACHE);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed.plans && parsed.plans.A && parsed.plans.B) plans = parsed.plans;
-        if (Array.isArray(parsed.sessions)) sessions = parsed.sessions;
-        if (Array.isArray(parsed.allSets)) allSets = parsed.allSets;
-        if (Array.isArray(parsed.pendingDeletes)) pendingDeletes = parsed.pendingDeletes;
-        if (typeof parsed.planUpdatedAt === 'number') planUpdatedAt = parsed.planUpdatedAt;
-        if (typeof parsed.planDirty === 'boolean') planDirty = parsed.planDirty;
-        if (parsed.theme) theme = parsed.theme;
-        if (parsed.accent) accent = parsed.accent;
-      }
-    } catch (err) {
-      console.warn('Cache read failed', err);
-    }
-    hydratePlanDefaults();
-    normalizeStoreRecords();
+  function loadLocalCache(username = currentUsername) {
+    const loaded = loadUserLocalCache(username);
+    plans = loaded.plans;
+    sessions = loaded.sessions;
+    allSets = loaded.allSets;
+    pendingDeletes = loaded.pendingDeletes;
+    planUpdatedAt = loaded.planUpdatedAt;
+    planDirty = loaded.planDirty;
+    theme = loaded.theme;
+    accent = loaded.accent;
 
-    try {
-      const rawActive = localStorage.getItem(KEY_ACTIVE_WORKOUT);
-      if (rawActive) {
-        const parsed = JSON.parse(rawActive);
-        if (parsed && parsed.id && Array.isArray(parsed.exercises)) {
-          activeWorkout = parsed;
-          activeWorkout.exercises.forEach((wEx) => {
-            const pEx = findPlanExercise(wEx.planExerciseId || wEx.exerciseId);
-            if (!wEx.variants && pEx && Array.isArray(pEx.variants)) {
-              wEx.variants = JSON.parse(JSON.stringify(pEx.variants));
-            }
-            if (!wEx.phases && pEx && Array.isArray(pEx.phases)) {
-              wEx.phases = JSON.parse(JSON.stringify(pEx.phases));
-            }
-            if (wEx.isBand === undefined && pEx?.isBand) {
-              wEx.isBand = true;
-            }
-            if (wEx.hasWeight === undefined && pEx?.hasWeight) {
-              wEx.hasWeight = true;
-            }
-          });
-        }
-      }
-    } catch (_) {
-      activeWorkout = null;
-    }
+    activeWorkout = loadActiveWorkoutStorage();
+    hydrateActiveWorkoutFlags(activeWorkout);
   }
 
   function saveActiveWorkout() {
-    if (activeWorkout) {
-      localStorage.setItem(KEY_ACTIVE_WORKOUT, JSON.stringify(activeWorkout));
-    } else {
-      localStorage.removeItem(KEY_ACTIVE_WORKOUT);
-    }
+    saveActiveWorkoutStorage(activeWorkout);
   }
 
   function setSyncStatus(state, labelText) {
-    syncState = state;
-    const dot = $('syncDot');
-    dot.className = 'sync-dot ' + state;
+    $('syncDot').className = 'sync-dot ' + state;
     $('syncLabel').textContent = labelText;
     $('syncAccountInfo').textContent = 'Identifiant D1 : ' + (currentUsername || 'anonyme');
-  }
-
-  function parseSessionMeta(session) {
-    if (!session) return { plan: null, sauna: false, l5s1: 0, options: false, text: '' };
-    const raw = session.notes || '';
-    if (raw.startsWith('{')) {
-      try {
-        const parsed = JSON.parse(raw);
-        return {
-          plan: parsed.plan || inferPlanFromName(session.name),
-          sauna: Boolean(parsed.sauna),
-          l5s1: Number(parsed.l5s1 || 0),
-          options: Boolean(parsed.options),
-          text: parsed.text || ''
-        };
-      } catch (_) { /* fallback below */ }
-    }
-    return {
-      plan: inferPlanFromName(session.name),
-      sauna: false,
-      l5s1: 0,
-      options: false,
-      text: raw
-    };
-  }
-
-  function inferPlanFromName(name) {
-    const n = (name || '').toLowerCase();
-    if (n.includes('maison')) return 'M';
-    if (n.includes('séance a') || n.includes('seance a')) return 'A';
-    if (n.includes('séance b') || n.includes('seance b')) return 'B';
-    return null;
-  }
-
-  function generateUid(prefix) {
-    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-      return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-    }
-    return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  }
-
-  function getLocalDateKey(dateInput) {
-    const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
-    if (Number.isNaN(d.getTime())) return '';
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }
-
-  function getAllConfiguredExercises(options = {}) {
-    const { deduplicateAliases = false } = options;
-    const map = new Map();
-    const seenCanon = new Set();
-
-    const addEntry = (entry) => {
-      if (map.has(entry.id)) return;
-      if (deduplicateAliases) {
-        const canon = getCanonicalExerciseKey(entry.id);
-        if (seenCanon.has(canon)) return;
-        seenCanon.add(canon);
-      }
-      map.set(entry.id, entry);
-    };
-
-    ['A', 'B', 'M'].forEach((pKey) => {
-      (plans[pKey]?.exercises || []).forEach((ex) => {
-        if (Array.isArray(ex.variants) && ex.variants.length > 0) {
-          ex.variants.forEach((v) => {
-            addEntry({ ...ex, id: v.id, name: v.name, note: v.note ?? ex.note, plan: pKey });
-          });
-        } else {
-          addEntry({ ...ex, plan: pKey });
-        }
-      });
-    });
-
-    allSets.forEach((s) => {
-      if (!map.has(s.exercise_id)) {
-        const preset = PRESET_EXERCISE_LIBRARY.find((p) => p.id === s.exercise_id);
-        addEntry(preset
-          ? { ...preset, plan: 'Libre' }
-          : {
-              id: s.exercise_id,
-              name: s.exercise_id,
-              chain: 'poussee',
-              isAssisted: false,
-              isTimed: false,
-              perSide: false,
-              plan: 'Libre'
-            });
-      }
-    });
-    return Array.from(map.values());
-  }
-
-  function findPlanExercise(exerciseId) {
-    for (const pKey of ['A', 'B', 'M']) {
-      const list = plans[pKey]?.exercises || [];
-      for (const ex of list) {
-        if (ex.id === exerciseId) return ex;
-        if (Array.isArray(ex.variants)) {
-          const v = ex.variants.find((item) => item.id === exerciseId);
-          if (v) return { ...ex, id: v.id, name: v.name, note: v.note ?? ex.note };
-        }
-      }
-    }
-    const preset = PRESET_EXERCISE_LIBRARY.find((p) => p.id === exerciseId);
-    if (preset) return preset;
-    return null;
-  }
-
-  function formatDuration(sec) {
-    const s = Math.max(0, Math.floor(sec || 0));
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const r = s % 60;
-    if (h > 0) return `${h}h${String(m).padStart(2, '0')}`;
-    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-  }
-
-  function formatMinutes(sec) {
-    return Math.round((sec || 0) / 60) + ' min';
-  }
-
-  function formatDateFr(iso) {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return '—';
-    return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
-  }
-
-  function formatTargetRange(ex) {
-    const unit = ex.isTimed ? 's' : '';
-    const side = ex.perSide ? ' / côté' : '';
-    const range = ex.repMin === ex.repMax ? `${ex.repMin}${unit}` : `${ex.repMin}–${ex.repMax}${unit}`;
-    const setsCount = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 3);
-    return `${setsCount} × ${range}${side}`;
-  }
-
-  function getBandInfo(val) {
-    const lvl = Math.round(Number(val) || 0);
-    return BAND_LEVELS.find((b) => b.level === lvl) || null;
-  }
-
-  function formatBandLabel(val, withDot = false) {
-    const info = getBandInfo(val);
-    if (!info) return '—';
-    return withDot ? `${info.dot} ${info.label}` : info.label;
-  }
-
-  function formatPrevSetText(ex, prevSet) {
-    if (!prevSet) return '—';
-    if (ex?.isTimed) {
-      const w = Number(prevSet.weight_kg) || 0;
-      if (ex?.hasWeight && w > 0) return `${w}kg·${prevSet.reps}s`;
-      return `${prevSet.reps}s`;
-    }
-    if (ex?.isBand) {
-      const lbl = formatBandLabel(prevSet.weight_kg, false);
-      return lbl !== '—' ? `${lbl}×${prevSet.reps}` : `${prevSet.reps} reps`;
-    }
-    return `${prevSet.weight_kg}×${prevSet.reps}`;
-  }
-
-  function formatRest(sec) {
-    if (!sec) return '0s';
-    const m = Math.floor(sec / 60);
-    const r = sec % 60;
-    if (m > 0 && r > 0) return `${m}m${String(r).padStart(2, '0')}`;
-    if (m > 0) return `${m}m`;
-    return `${r}s`;
-  }
-
-  /* ═══════════════════════════════════════════════
-     4. AUDIO CUES (SINGLETON), TTS, HAPTIC & WAKE LOCK
-     ═══════════════════════════════════════════════ */
-  function getSharedAudioContext() {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return null;
-    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
-      sharedAudioCtx = new Ctx();
-    }
-    if (sharedAudioCtx.state === 'suspended') {
-      sharedAudioCtx.resume().catch(() => {});
-    }
-    return sharedAudioCtx;
-  }
-
-  function playToneSequence(notes, volume = 0.08, type = 'sine') {
-    try {
-      const ctx = getSharedAudioContext();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      notes.forEach(([freq, offsetSec, durSec]) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, now + offsetSec);
-        gain.gain.setValueAtTime(volume, now + offsetSec);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + offsetSec + durSec);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + offsetSec);
-        osc.stop(now + offsetSec + durSec + 0.015);
-      });
-    } catch (_) {}
-  }
-
-  function playShortCueBeep(freq = 660) {
-    try { if (navigator.vibrate) navigator.vibrate(45); } catch (_) {}
-    playToneSequence([[freq, 0, 0.1]], 0.07, 'sine');
-  }
-
-  function playCountdownTick() {
-    try { if (navigator.vibrate) navigator.vibrate(25); } catch (_) {}
-    playToneSequence([[523.25, 0, 0.075]], 0.07, 'triangle');
-  }
-
-  function playGoBeep() {
-    try { if (navigator.vibrate) navigator.vibrate(80); } catch (_) {}
-    playToneSequence([[659.25, 0, 0.09], [880, 0.09, 0.16]], 0.1, 'sine');
-  }
-
-  function playPhaseSwitchBeep() {
-    try { if (navigator.vibrate) navigator.vibrate([60, 50, 60]); } catch (_) {}
-    playToneSequence([[739.99, 0, 0.1], [987.77, 0.12, 0.15]], 0.09, 'sine');
-  }
-
-  function playExerciseCompleteChime() {
-    try { if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 140]); } catch (_) {}
-    playToneSequence([
-      [880, 0, 0.11],
-      [1046.5, 0.12, 0.11],
-      [1318.51, 0.24, 0.22]
-    ], 0.095, 'sine');
-  }
-
-  function cleanSpeechName(raw) {
-    return String(raw || '')
-      .replace(/\(en sortie de #[0-9]+\)/gi, '')
-      .replace(/#[0-9]+/g, '')
-      .replace(/90\/90/g, '90 90')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  function pickFrenchVoice() {
-    if (!('speechSynthesis' in window)) return null;
-    try {
-      const voices = window.speechSynthesis.getVoices() || [];
-      if (!voices.length) return cachedFrVoice;
-      const frVoices = voices.filter((v) => (v.lang || '').toLowerCase().startsWith('fr'));
-      if (!frVoices.length) return null;
-      cachedFrVoice =
-        frVoices.find((v) => (v.lang || '').toLowerCase() === 'fr-fr' && v.localService)
-        || frVoices.find((v) => (v.lang || '').toLowerCase() === 'fr-fr')
-        || frVoices[0];
-      return cachedFrVoice;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function unlockAudioAndSpeech() {
-    getSharedAudioContext();
-    pickFrenchVoice();
-  }
-
-  function speakText(text) {
-    if (!ttsEnabled || !text || !('speechSynthesis' in window)) return;
-    try {
-      const synth = window.speechSynthesis;
-      synth.cancel();
-      const utter = new SpeechSynthesisUtterance(String(text));
-      utter.lang = 'fr-FR';
-      const voice = pickFrenchVoice();
-      if (voice) utter.voice = voice;
-      utter.rate = 1.04;
-      utter.pitch = 1.0;
-      utter.volume = 1.0;
-      synth.speak(utter);
-    } catch (_) {}
   }
 
   function updateTtsToggleButton() {
@@ -1346,154 +266,48 @@
     }
   }
 
-  function playTimerDoneFeedback() {
-    try {
-      if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
-    } catch (_) {}
-    try {
-      const ctx = getSharedAudioContext();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      [880, 1046.5].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + i * 0.14);
-        gain.gain.setValueAtTime(0.08, now + i * 0.14);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.12);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + i * 0.14);
-        osc.stop(now + i * 0.14 + 0.13);
-      });
-    } catch (_) {}
-  }
-
   /* ═══════════════════════════════════════════════
-     5. CLOUDFLARE D1 BIDIRECTIONAL NON-DESTRUCTIVE SYNC
+     3. CLOUD SYNC WRAPPERS
      ═══════════════════════════════════════════════ */
-  async function postSessionPayload(uid, session, sets) {
-    const res = await fetch('/api/workouts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
-      body: JSON.stringify({ session, sets })
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-  }
-
-  async function postPlanConfigPayload(uid) {
-    const res = await fetch('/api/workouts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
-      body: JSON.stringify({
-        planConfig: { plans, theme, accent, updatedAt: planUpdatedAt || Date.now() }
-      })
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-  }
-
   async function syncWithCloud(silent = false) {
     if (isSyncing) return;
     isSyncing = true;
     lastSyncAttemptAt = Date.now();
-    const uid = getEffectiveUserId();
+    const uid = getEffectiveUserId(currentUsername);
     setSyncStatus('syncing', 'Synchro...');
 
     try {
-      // 1. Flush any explicit offline deletions first
-      if (pendingDeletes.length > 0) {
-        const stillPending = [];
-        for (const delId of pendingDeletes) {
-          try {
-            const delRes = await fetch(`/api/workouts?session_id=${encodeURIComponent(delId)}`, {
-              method: 'DELETE',
-              headers: { 'X-User-Id': uid }
-            });
-            if (!delRes.ok) stillPending.push(delId);
-          } catch (_) {
-            stillPending.push(delId);
-          }
-        }
-        pendingDeletes = stillPending;
-      }
-
-      // 2. Fetch remote state from D1
-      const res = await fetch('/api/workouts', {
-        headers: { 'X-User-Id': uid }
+      const merged = await syncCloudState(uid, {
+        plans,
+        sessions,
+        allSets,
+        pendingDeletes,
+        theme,
+        accent,
+        planUpdatedAt,
+        planDirty
       });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
 
-      const remoteSessions = Array.isArray(data.sessions) ? data.sessions : [];
-      const remoteSets = Array.isArray(data.sets) ? data.sets : [];
-      const remoteSessionIds = new Set(remoteSessions.map((s) => s.id));
-      const deletedSet = new Set(pendingDeletes);
+      plans = merged.plans;
+      sessions = merged.sessions;
+      allSets = merged.allSets;
+      pendingDeletes = merged.pendingDeletes;
+      theme = merged.theme;
+      accent = merged.accent;
+      planUpdatedAt = merged.planUpdatedAt;
+      planDirty = merged.planDirty;
 
-      // 3. Upload local-only sessions to D1 (never drop local data)
-      let uploadedCount = 0;
-      let failedUploads = 0;
-      for (const localSess of sessions) {
-        if (!remoteSessionIds.has(localSess.id) && !deletedSet.has(localSess.id)) {
-          const localSessSets = allSets.filter((st) => st.session_id === localSess.id);
-          try {
-            await postSessionPayload(uid, localSess, localSessSets);
-            uploadedCount++;
-          } catch (_) {
-            failedUploads++;
-          }
-        }
-      }
-
-      // 4. Non-destructive merge of remote sessions & sets into local
-      const localSessionMap = new Map(sessions.map((s) => [s.id, normalizeSessionRecord(s)]));
-      let downloadedCount = 0;
-      for (const rs of remoteSessions) {
-        if (!localSessionMap.has(rs.id) && !deletedSet.has(rs.id)) {
-          localSessionMap.set(rs.id, normalizeSessionRecord(rs));
-          downloadedCount++;
-        }
-      }
-      sessions = Array.from(localSessionMap.values());
-
-      const localSetIds = new Set(allSets.map((st) => st.id));
-      const localSetSessionIds = new Set(allSets.map((st) => st.session_id));
-      for (const rst of remoteSets) {
-        if (deletedSet.has(rst.session_id)) continue;
-        if (!localSetIds.has(rst.id) && !localSetSessionIds.has(rst.session_id)) {
-          allSets.push(normalizeSetRecord(rst));
-          localSetIds.add(rst.id);
-        }
-      }
-      normalizeStoreRecords();
-
-      // 5. Bidirectional planConfig sync (local dirty wins; otherwise newer timestamp wins)
-      const remoteCfg = data.planConfig;
-      const remotePlansValid = Boolean(remoteCfg?.plans?.A && remoteCfg?.plans?.B);
-      const remoteUpdatedAt = Number(remoteCfg?.updatedAt || 0);
-
-      if (planDirty || !remotePlansValid || (planUpdatedAt > 0 && remoteUpdatedAt === 0)) {
-        if (!planUpdatedAt) planUpdatedAt = Date.now();
-        await postPlanConfigPayload(uid);
-        planDirty = false;
-      } else if (remotePlansValid && (planUpdatedAt === 0 || remoteUpdatedAt > planUpdatedAt)) {
-        plans = remoteCfg.plans;
-        hydratePlanDefaults();
-        if (remoteCfg.theme) theme = remoteCfg.theme;
-        if (remoteCfg.accent) accent = remoteCfg.accent;
-        planUpdatedAt = remoteUpdatedAt || Date.now();
-        planDirty = false;
-        applyThemeAndAccent();
-      }
-
+      if (merged.themeChanged) applyThemeAndAccent();
       saveLocalCache();
-      if (failedUploads > 0) {
-        setSyncStatus('offline', `${failedUploads} en attente`);
+
+      if (merged.failedUploads > 0) {
+        setSyncStatus('offline', `${merged.failedUploads} en attente`);
       } else {
         setSyncStatus('online', currentUsername ? currentUsername : 'D1 OK');
       }
 
-      if (uploadedCount > 0 || downloadedCount > 0) {
-        showToast(`Synchro D1 : ${uploadedCount} envoyée(s), ${downloadedCount} reçue(s)`);
+      if (merged.uploadedCount > 0 || merged.downloadedCount > 0) {
+        showToast(`Synchro D1 : ${merged.uploadedCount} envoyée(s), ${merged.downloadedCount} reçue(s)`);
       } else if (!silent) {
         showToast('À jour avec Cloudflare D1');
       }
@@ -1509,10 +323,10 @@
 
   async function pushPlanConfigToCloud() {
     markPlanDirty();
-    const uid = getEffectiveUserId();
+    const uid = getEffectiveUserId(currentUsername);
     setSyncStatus('syncing', 'Envoi...');
     try {
-      await postPlanConfigPayload(uid);
+      await postPlanConfigPayload(uid, { plans, theme, accent, planUpdatedAt });
       planDirty = false;
       saveLocalCache();
       setSyncStatus('online', currentUsername ? currentUsername : 'D1 OK');
@@ -1523,7 +337,7 @@
   }
 
   async function pushSessionToCloud(session, sets) {
-    const uid = getEffectiveUserId();
+    const uid = getEffectiveUserId(currentUsername);
     setSyncStatus('syncing', 'Sauvegarde...');
     try {
       await postSessionPayload(uid, session, sets);
@@ -1537,424 +351,7 @@
   }
 
   /* ═══════════════════════════════════════════════
-     6. PROGRESSION & STATS ENGINE
-     ═══════════════════════════════════════════════ */
-  function getExerciseSessionHistory(exerciseId) {
-    const sessionMap = new Map();
-    sessions.forEach((s) => sessionMap.set(s.id, s));
-    const targetKey = getCanonicalExerciseKey(exerciseId);
-
-    const grouped = new Map();
-    allSets.forEach((set) => {
-      if (getCanonicalExerciseKey(set.exercise_id) !== targetKey || set.is_warmup) return;
-      const sess = sessionMap.get(set.session_id);
-      if (!sess) return;
-      if (!grouped.has(sess.id)) {
-        grouped.set(sess.id, { session: sess, sets: [] });
-      }
-      grouped.get(sess.id).sets.push(set);
-    });
-
-    return Array.from(grouped.values()).sort(
-      (a, b) => new Date(a.session.started_at) - new Date(b.session.started_at)
-    );
-  }
-
-  function detectExerciseStep(hist, ex) {
-    const weights = new Set();
-    hist.forEach((entry) => {
-      entry.sets.forEach((s) => {
-        const w = Number(s.weight_kg);
-        if (w > 0) weights.add(w);
-      });
-    });
-    const sortedW = Array.from(weights).sort((a, b) => a - b);
-    let minStep = Infinity;
-    for (let i = 1; i < sortedW.length; i++) {
-      const diff = Math.round((sortedW[i] - sortedW[i - 1]) * 4) / 4;
-      if (diff >= 0.5 && diff <= 10 && diff < minStep) minStep = diff;
-    }
-    if (minStep !== Infinity) return minStep;
-
-    const lastW = sortedW.length ? sortedW[sortedW.length - 1] : 0;
-    if (ex?.isAssisted) return lastW > 0 && lastW <= 15 ? 2.5 : 5;
-    if (ex?.chain === 'jambes') return lastW >= 60 ? 5 : 2.5;
-    if (ex?.chain === 'poussee' || ex?.chain === 'tirage') return lastW >= 40 ? 2.5 : 2;
-    return lastW >= 10 ? 2 : 1;
-  }
-
-  function roundToStep(value, step) {
-    if (!step || step <= 0) return Math.round(value * 2) / 2;
-    return Math.max(0, Math.round(value / step) * step);
-  }
-
-  function computeLinearSlopePerMonth(samples) {
-    // samples: [{ tDays, value }]
-    if (samples.length < 2) return null;
-    const n = samples.length;
-    const meanX = samples.reduce((acc, p) => acc + p.tDays, 0) / n;
-    const meanY = samples.reduce((acc, p) => acc + p.value, 0) / n;
-    let num = 0, den = 0;
-    samples.forEach((p) => {
-      const dx = p.tDays - meanX;
-      num += dx * (p.value - meanY);
-      den += dx * dx;
-    });
-    if (den < 1e-6) return 0;
-    return Math.round(((num / den) * 30) * 10) / 10;
-  }
-
-  function analyzeExerciseProgression(exerciseId, planExoOverride) {
-    const ex = planExoOverride || findPlanExercise(exerciseId) || {
-      id: exerciseId, sets: 3, repMin: 10, repMax: 12, isAssisted: false, isTimed: false, chain: 'poussee'
-    };
-    const hist = getExerciseSessionHistory(exerciseId);
-    if (!hist.length) {
-      return {
-        status: 'Nouveau',
-        badgeType: 'accent',
-        showBanner: false,
-        title: '',
-        reason: 'Première séance sur cet exercice : trouvez une charge propre.',
-        actionLabel: '',
-        suggestedWeight: null,
-        suggestedReps: ex.repMin || 10,
-        stepKg: detectExerciseStep([], ex),
-        trendPerMonth: null,
-        daysSinceLast: null
-      };
-    }
-
-    const latest = hist[hist.length - 1];
-    const lastSets = [...latest.sets].sort((a, b) => a.set_number - b.set_number);
-    const daysSinceLast = Math.floor((Date.now() - new Date(latest.session.started_at).getTime()) / 86400000);
-    const step = detectExerciseStep(hist, ex);
-
-    // Compute session-level performance scores for trend regression (last 6 sessions)
-    const recent = hist.slice(-6);
-    const t0 = new Date(recent[0].session.started_at).getTime();
-    const trendSamples = recent.map((entry) => {
-      const tDays = (new Date(entry.session.started_at).getTime() - t0) / 86400000;
-      if (ex.isTimed) {
-        const bestSec = Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
-        return { tDays, value: bestSec };
-      }
-      if (ex.isBand) {
-        const bestLvl = Math.max(...entry.sets.map((s) => Math.round(Number(s.weight_kg) || 0)));
-        const maxR = Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
-        return { tDays, value: bestLvl * 10 + maxR * 0.2 };
-      }
-      if (ex.isAssisted) {
-        const minW = Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0));
-        const maxR = Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
-        // Lower counterweight = higher score
-        return { tDays, value: -minW + maxR * 0.25 };
-      }
-      const best1RM = Math.max(...entry.sets.map((s) => estimate1RM(s.weight_kg, s.reps)));
-      return { tDays, value: best1RM };
-    });
-    const trendPerMonth = computeLinearSlopePerMonth(trendSamples);
-
-    // Timed exercise heuristic (Planche latérale / Dead hang / Maison)
-    if (ex.isTimed) {
-      const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 2);
-      const repMax = ex.repMax || 30;
-      const allHitMax = lastSets.length >= targetSets && lastSets.every((s) => Number(s.reps) >= repMax);
-      if (allHitMax) {
-        const nextSec = Math.max(...lastSets.map((s) => Number(s.reps) || repMax)) + 5;
-        return {
-          status: 'Prêt à allonger',
-          badgeType: 'ok',
-          showBanner: true,
-          title: `+5 s conseillé (${nextSec}s)`,
-          reason: `Toutes les séries tenues ≥ ${repMax}s la dernière fois.`,
-          actionLabel: `Viser ${nextSec}s`,
-          suggestedWeight: 0,
-          suggestedReps: nextSec,
-          stepKg: 0,
-          trendPerMonth,
-          daysSinceLast
-        };
-      }
-      return {
-        status: trendPerMonth > 0 ? 'En progression' : 'Consolidation',
-        badgeType: 'accent',
-        showBanner: false,
-        title: '',
-        reason: `Dernière séance : ${lastSets.map((s) => s.reps + 's').join(' / ')}`,
-        actionLabel: '',
-        suggestedWeight: 0,
-        suggestedReps: ex.repMin || 25,
-        stepKg: 0,
-        trendPerMonth,
-        daysSinceLast
-      };
-    }
-
-    // Elastic band heuristic (1=Rouge, 2=Vert, 3=Bleu, 4=Noir)
-    if (ex.isBand) {
-      const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 2);
-      const repMin = ex.repMin || 10;
-      const repMax = ex.repMax || 12;
-      const lastLvl = Math.max(...lastSets.map((s) => Math.round(Number(s.weight_kg) || 0)));
-      const repsListBand = lastSets.map((s) => Number(s.reps) || 0);
-      const repsSummaryBand = repsListBand.join('/');
-      const bandName = formatBandLabel(lastLvl);
-      const allHitMaxBand = lastSets.length >= targetSets && repsListBand.every((r) => r >= repMax);
-
-      if (daysSinceLast >= 14 && lastLvl > 1) {
-        const prevBandName = formatBandLabel(lastLvl - 1);
-        return {
-          status: 'Reprise douce',
-          badgeType: 'warn',
-          showBanner: true,
-          title: `Reprise après ${daysSinceLast} j`,
-          reason: `Élastique ${prevBandName} conseillé pour reprendre en douceur.`,
-          actionLabel: `Passer en ${prevBandName}`,
-          suggestedWeight: lastLvl - 1,
-          suggestedReps: repMin,
-          stepKg: 1,
-          trendPerMonth,
-          daysSinceLast
-        };
-      }
-      if (allHitMaxBand && lastLvl >= 1 && lastLvl < 4) {
-        const nextLvl = lastLvl + 1;
-        const nextBandName = formatBandLabel(nextLvl);
-        return {
-          status: 'Prêt à monter',
-          badgeType: 'ok',
-          showBanner: true,
-          title: `↑ Passer à l’élastique ${nextBandName}`,
-          reason: `Plafond validé (${repsSummaryBand} en ${bandName}) • repartez à ${repMin} reps.`,
-          actionLabel: `Passer en ${nextBandName} × ${repMin}`,
-          suggestedWeight: nextLvl,
-          suggestedReps: repMin,
-          stepKg: 1,
-          trendPerMonth,
-          daysSinceLast
-        };
-      }
-      if (allHitMaxBand && lastLvl === 4) {
-        return {
-          status: 'Maîtrisé',
-          badgeType: 'ok',
-          showBanner: false,
-          title: '',
-          reason: `Élastique Noir maîtrisé (${repsSummaryBand} reps).`,
-          actionLabel: '',
-          suggestedWeight: 4,
-          suggestedReps: repMax,
-          stepKg: 1,
-          trendPerMonth,
-          daysSinceLast
-        };
-      }
-      return {
-        status: trendPerMonth > 0 ? 'En progression' : 'Consolidation',
-        badgeType: trendPerMonth > 0 ? 'ok' : 'accent',
-        showBanner: false,
-        title: '',
-        reason: `Dernière séance : ${repsSummaryBand}${lastLvl ? ' • élastique ' + bandName : ''}`,
-        actionLabel: '',
-        suggestedWeight: lastLvl || 1,
-        suggestedReps: repMin,
-        stepKg: 1,
-        trendPerMonth,
-        daysSinceLast
-      };
-    }
-
-    // Weighted / Assisted exercises
-    const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 3);
-    const repMin = ex.repMin || 10;
-    const repMax = ex.repMax || 12;
-    const lastWeights = lastSets.map((s) => Number(s.weight_kg) || 0);
-    const refWeight = ex.isAssisted ? Math.min(...lastWeights) : Math.max(...lastWeights);
-    const repsList = lastSets.map((s) => Number(s.reps) || 0);
-    const repsSummary = repsList.join('/');
-
-    // SIGNAL 1: Reprise après pause (>= 14 jours)
-    if (daysSinceLast >= 14 && refWeight > 0) {
-      const rawTarget = ex.isAssisted ? refWeight * 1.1 : refWeight * 0.9;
-      let repriseWeight = roundToStep(rawTarget, step);
-      if (repriseWeight === refWeight) {
-        repriseWeight = ex.isAssisted ? refWeight + step : Math.max(0, refWeight - step);
-      }
-      return {
-        status: 'Reprise douce',
-        badgeType: 'warn',
-        showBanner: true,
-        title: `Reprise après ${daysSinceLast} j`,
-        reason: `Charge allégée de ~10 % conseillée pour protéger les tendons.`,
-        actionLabel: `Appliquer ${repriseWeight} kg`,
-        suggestedWeight: repriseWeight,
-        suggestedReps: repMin,
-        stepKg: step,
-        trendPerMonth,
-        daysSinceLast
-      };
-    }
-
-    // Helper: compute Epley-matched target reps for newWeight
-    const computeTargetReps = (newW) => {
-      if (ex.isAssisted || newW <= 0 || refWeight <= 0) return repMin;
-      const prev1RM = estimate1RM(refWeight, repMax);
-      const rawReps = Math.round(((prev1RM / newW) - 1) * 30);
-      return Math.max(repMin, Math.min(repMax, rawReps || repMin));
-    };
-
-    // SIGNAL 2: Double progression validée (toutes séries >= repMax)
-    const allHitMax = lastSets.length >= targetSets && repsList.every((r) => r >= repMax);
-    if (allHitMax && (refWeight > 0 || !ex.isAssisted)) {
-      const newW = ex.isAssisted ? Math.max(0, roundToStep(refWeight - step, step)) : roundToStep(refWeight + step, step);
-      const targetR = computeTargetReps(newW);
-      const sign = ex.isAssisted ? '-' : '+';
-      return {
-        status: 'Prêt à monter',
-        badgeType: 'ok',
-        showBanner: true,
-        title: `${ex.isAssisted ? '↓' : '↑'} ${sign}${step} kg conseillé`,
-        reason: `Plafond validé (${repsSummary} @ ${refWeight} kg) • cible ${targetR} reps.`,
-        actionLabel: `Appliquer ${newW} kg × ${targetR}`,
-        suggestedWeight: newW,
-        suggestedReps: targetR,
-        stepKg: step,
-        trendPerMonth,
-        daysSinceLast
-      };
-    }
-
-    // SIGNAL 3: Quasi-plafond sur 2 séances consécutives (ex: 12/12/11 deux fois)
-    if (hist.length >= 2) {
-      const prevEntry = hist[hist.length - 2];
-      const prevSets = [...prevEntry.sets].sort((a, b) => a.set_number - b.set_number);
-      const prevW = ex.isAssisted
-        ? Math.min(...prevSets.map((s) => Number(s.weight_kg) || 0))
-        : Math.max(...prevSets.map((s) => Number(s.weight_kg) || 0));
-      const sameWeight = Math.abs(prevW - refWeight) < 0.01;
-      const nearCap = (setsArr) => {
-        if (setsArr.length < targetSets) return false;
-        const totalReps = setsArr.slice(0, targetSets).reduce((a, s) => a + (Number(s.reps) || 0), 0);
-        const capTotal = targetSets * repMax;
-        return totalReps >= capTotal - 1 && setsArr[0].reps >= repMax;
-      };
-      if (sameWeight && nearCap(lastSets) && nearCap(prevSets)) {
-        const newW = ex.isAssisted ? Math.max(0, roundToStep(refWeight - step, step)) : roundToStep(refWeight + step, step);
-        return {
-          status: 'Prêt à tenter',
-          badgeType: 'accent',
-          showBanner: true,
-          title: `Quasi-plafond depuis 2 séances`,
-          reason: `À 1 rep du max (${repsSummary}) → tentez ${newW} kg × ${repMin} aujourd’hui.`,
-          actionLabel: `Tenter ${newW} kg × ${repMin}`,
-          suggestedWeight: newW,
-          suggestedReps: repMin,
-          stepKg: step,
-          trendPerMonth,
-          daysSinceLast
-        };
-      }
-    }
-
-    // SIGNAL 4: Plateau ou fatigue (3+ séances, pente 1RM <= 0)
-    if (hist.length >= 3 && trendPerMonth !== null && trendPerMonth <= 0) {
-      const last3 = trendSamples.slice(-3);
-      const dropPct = last3[0].value > 0
-        ? ((last3[last3.length - 1].value - last3[0].value) / last3[0].value) * 100
-        : 0;
-      if (!ex.isAssisted && dropPct <= -5 && refWeight > step) {
-        const deloadW = roundToStep(refWeight * 0.9, step);
-        return {
-          status: 'Fatigue / Deload',
-          badgeType: 'warn',
-          showBanner: true,
-          title: `Baisse récente détectée`,
-          reason: `1RM en recul sur 3 séances → séance de décharge légère conseillée.`,
-          actionLabel: `Deload ${deloadW} kg`,
-          suggestedWeight: deloadW,
-          suggestedReps: repMin,
-          stepKg: step,
-          trendPerMonth,
-          daysSinceLast
-        };
-      }
-      const nextRepS1 = Math.min(repMax, (repsList[0] || repMin) + 1);
-      return {
-        status: 'Plateau',
-        badgeType: 'warn',
-        showBanner: true,
-        title: `Plateau sur 3+ séances`,
-        reason: `Charge stable (${refWeight} kg) → visez +1 rep sur la série 1 (${nextRepS1} reps).`,
-        actionLabel: `Viser ${nextRepS1} reps en S1`,
-        suggestedWeight: refWeight,
-        suggestedReps: nextRepS1,
-        onlyFirstSetRep: true,
-        stepKg: step,
-        trendPerMonth,
-        daysSinceLast
-      };
-    }
-
-    return {
-      status: trendPerMonth > 0 ? 'En progression' : 'Consolidation',
-      badgeType: trendPerMonth > 0 ? 'ok' : 'accent',
-      showBanner: false,
-      title: '',
-      reason: `Dernière séance : ${repsSummary} @ ${refWeight} kg • pas détecté ${step} kg.`,
-      actionLabel: '',
-      suggestedWeight: null,
-      suggestedReps: repMin,
-      stepKg: step,
-      trendPerMonth,
-      daysSinceLast
-    };
-  }
-
-  function getPreviousExerciseData(exerciseId) {
-    const hist = getExerciseSessionHistory(exerciseId);
-    if (hist.length === 0) return { lastSets: [], advice: analyzeExerciseProgression(exerciseId) };
-    const latest = hist[hist.length - 1];
-    const sortedSets = [...latest.sets].sort((a, b) => a.set_number - b.set_number);
-    return { lastSets: sortedSets, advice: analyzeExerciseProgression(exerciseId), lastDate: latest.session.started_at };
-  }
-
-  function estimate1RM(weight, reps) {
-    const w = Number(weight) || 0;
-    const r = Number(reps) || 0;
-    if (w <= 0 || r <= 0) return 0;
-    if (r === 1) return w;
-    return Math.round(w * (1 + r / 30) * 10) / 10;
-  }
-
-  function getPeriodCutoff(period) {
-    const now = new Date();
-    if (period === 'week') {
-      const d = new Date(now);
-      const day = d.getDay();
-      const diffToMon = (day === 0 ? 6 : day - 1);
-      d.setDate(d.getDate() - diffToMon);
-      d.setHours(0, 0, 0, 0);
-      return d;
-    }
-    if (period === 'month') {
-      return new Date(now.getFullYear(), now.getMonth(), 1);
-    }
-    if (period === 'year') {
-      return new Date(now.getFullYear(), 0, 1);
-    }
-    return null;
-  }
-
-  function getSetTonnage(set, planExo) {
-    if (set.is_warmup) return 0;
-    if (planExo?.isTimed || planExo?.isAssisted || planExo?.isBand) return 0;
-    const mult = planExo?.perSide ? 2 : 1;
-    return (Number(set.weight_kg) || 0) * (Number(set.reps) || 0) * mult;
-  }
-
-  /* ═══════════════════════════════════════════════
-     7. RENDER : WORKOUT VIEW (IDLE + ACTIVE)
+     4. WORKOUT VIEW (IDLE + ACTIVE)
      ═══════════════════════════════════════════════ */
   function syncChromeVisibility() {
     const isActive = Boolean(activeWorkout);
@@ -1968,11 +365,8 @@
     $('workoutActive').classList.toggle('hidden', !isActive);
     syncChromeVisibility();
 
-    if (!isActive) {
-      renderWorkoutIdle();
-    } else {
-      renderActiveWorkout();
-    }
+    if (!isActive) renderWorkoutIdle();
+    else renderActiveWorkout();
   }
 
   function renderWorkoutIdle() {
@@ -1981,7 +375,6 @@
     );
     const lastSess = sortedSessions[0] || null;
     const lastMeta = parseSessionMeta(lastSess);
-    // Keep A <-> B gym rotation unaffected by Maison (M) sessions
     const lastGymSess = sortedSessions.find((s) => {
       const p = parseSessionMeta(s).plan;
       return p === 'A' || p === 'B';
@@ -2004,19 +397,22 @@
       lastCard.innerHTML = `
         <div style="font-size:14px;font-weight:700;">Prêt à démarrer</div>
         <p class="og-muted" style="margin:4px 0 0;">
-          Votre programme Séance A &amp; Séance B est chargé avec tous vos repères L5-S1 et Épaules.
+          Votre programme Séance A, Séance B &amp; Maison est chargé avec tous vos repères L5-S1 et Épaules.
         </p>
       `;
     } else {
       const sessSets = allSets.filter((s) => s.session_id === lastSess.id && !s.is_warmup);
       let ton = 0;
-      sessSets.forEach((s) => { ton += getSetTonnage(s, findPlanExercise(s.exercise_id)); });
+      sessSets.forEach((s) => { ton += getSetTonnage(s, findPlanExercise(plans, s.exercise_id)); });
+      const tonPart = lastMeta.plan === 'M' && ton === 0
+        ? ''
+        : ` • ${Math.round(ton).toLocaleString('fr-FR')} kg`;
       lastCard.innerHTML = `
         <div class="flex-between">
           <div>
             <div class="og-label-sm">Dernière séance</div>
             <div style="font-size:15px;font-weight:700;margin-top:2px;">${escapeHtml(lastSess.name)}</div>
-            <div class="og-muted" style="font-size:12px;">${formatDateFr(lastSess.started_at)} • ${formatMinutes(lastSess.duration_seconds)} • ${sessSets.length} séries • ${Math.round(ton).toLocaleString('fr-FR')} kg</div>
+            <div class="og-muted" style="font-size:12px;">${formatDateFr(lastSess.started_at)} • ${formatMinutes(lastSess.duration_seconds)} • ${sessSets.length} séries${tonPart}</div>
           </div>
           <div class="flex-row">
             ${lastMeta.sauna ? '<span class="og-badge og-badge-warn">Sauna</span>' : ''}
@@ -2032,16 +428,15 @@
     const rushMode = Boolean(options.rush);
     unlockAudioAndSpeech();
 
-    // Always load ALL exercises including Option blocks (in Rush mode, Options start skipped and remain 1-tap restorable)
     const workoutExercises = plan.exercises.map((ex) => {
       const hasVariants = Array.isArray(ex.variants) && ex.variants.length > 1;
       const activeVar = hasVariants ? ex.variants[0] : null;
       const activeId = activeVar ? activeVar.id : ex.id;
       const activeName = activeVar ? activeVar.name : ex.name;
       const activeNote = activeVar ? (activeVar.note ?? ex.note ?? '') : (ex.note || '');
-      const prev = getPreviousExerciseData(activeId);
+      const prev = getPreviousExerciseData(sessions, allSets, plans, activeId);
       const sets = [];
-      const fallbackWeight = ex.isTimed && !ex.hasWeight
+      const fallbackWeight = (ex.isBodyweight || (ex.isTimed && !ex.hasWeight))
         ? '0'
         : (ex.isBand
             ? String(ex.defaultWeight || 1)
@@ -2073,6 +468,7 @@
         isAssisted: Boolean(ex.isAssisted),
         isTimed: Boolean(ex.isTimed),
         isBand: Boolean(ex.isBand),
+        isBodyweight: Boolean(ex.isBodyweight),
         hasWeight: Boolean(ex.hasWeight),
         perSide: Boolean(ex.perSide),
         phases: Array.isArray(ex.phases) ? JSON.parse(JSON.stringify(ex.phases)) : null,
@@ -2138,7 +534,7 @@
           block: ex.block || 'BLOC',
           stage: ex.stage || '',
           priority: ex.priority || 'Socle',
-          restSec: ex.restSec || 90,
+          restSec: ex.restSec ?? 90,
           indices: [idx]
         });
       }
@@ -2153,6 +549,16 @@
     return targetSets.every((s) => s.done);
   }
 
+  function areAllActiveSetsCompleted() {
+    if (!activeWorkout) return false;
+    const activeExos = activeWorkout.exercises.filter((e) => !e.skipped);
+    if (!activeExos.length) return false;
+    return activeExos.every((ex) => {
+      const ws = ex.sets.filter((s) => !s.warmup);
+      return ws.length > 0 ? ws.every((s) => s.done) : ex.sets.every((s) => s.done);
+    });
+  }
+
   function formatCompletedSummary(ex) {
     const doneSets = ex.sets.filter((s) => s.done && !s.warmup);
     if (!doneSets.length) return 'Échauffement validé';
@@ -2164,16 +570,26 @@
       }
       return `${doneSets.length} × ${maxS}s${ex.perSide ? ' / côté' : ''}`;
     }
-    const weights = doneSets.map((s) => parseFloat(s.weight_kg) || 0);
     const reps = doneSets.map((s) => parseInt(s.reps, 10) || 0);
-    const bestW = ex.isAssisted ? Math.min(...weights) : Math.max(...weights);
     const minR = Math.min(...reps);
     const maxR = Math.max(...reps);
     const rStr = minR === maxR ? `${minR}` : `${minR}–${maxR}`;
+    if (ex.isBodyweight) {
+      return `${doneSets.length}×${rStr} reps`;
+    }
+    const weights = doneSets.map((s) => parseFloat(s.weight_kg) || 0);
+    const bestW = ex.isAssisted ? Math.min(...weights) : Math.max(...weights);
     if (ex.isBand) {
       return `${doneSets.length}×${rStr} • ${formatBandLabel(bestW, true)}`;
     }
     return `${doneSets.length}×${rStr} @ ${bestW} kg${ex.isAssisted ? ' (contrepoids)' : ''}`;
+  }
+
+  function getTimedButtonLabel(ex, repsVal) {
+    const sec = repsVal || ex.repMin || (Array.isArray(ex.phases) && ex.phases.length ? 70 : 30);
+    return (Array.isArray(ex.phases) && ex.phases.length)
+      ? `▶ 3 temps (${sec}s)`
+      : `▶ ${sec}s`;
   }
 
   function renderSingleExerciseMarkup(ex, exIdx, inGroup) {
@@ -2204,7 +620,10 @@
     }
 
     const targetStr = formatTargetRange(ex);
+    const hasRest = Number(ex.restSec) > 0;
     const restStr = formatRest(ex.restSec);
+    const isBw = Boolean(ex.isBodyweight);
+    const gridModeClass = isBw ? 'bodyweight-mode' : (ex.isTimed ? 'timed-mode' : '');
     const colWeightLabel = ex.isTimed
       ? (ex.hasWeight ? 'Chrono / kg' : 'Minuteur')
       : (ex.isBand ? 'Élastique' : (ex.isAssisted ? 'Contrepoids' : 'Charge (kg)'));
@@ -2246,7 +665,7 @@
           `).join('')}
         </div>
       `;
-    } else if (!ex.isTimed || ex.hasWeight) {
+    } else if (!isBw && (!ex.isTimed || ex.hasWeight)) {
       quickWeightHtml = `
         <div class="quick-weight-bar" aria-label="Ajustement rapide de la charge">
           <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-5">-5</button>
@@ -2265,36 +684,38 @@
       if (!s.warmup) workCounter++;
       const badgeLabel = s.warmup ? 'W' : String(workCounter);
       let thirdColHtml = '';
-      if (ex.isTimed) {
-        const timerBtnHtml = `<button type="button" class="timed-start-btn" data-start-timed="${exIdx}:${sIdx}">▶ ${Array.isArray(ex.phases) && ex.phases.length ? `3 temps (${escapeHtml(s.reps || ex.repMin || 70)}s)` : `${escapeHtml(s.reps || ex.repMin || 30)}s`}</button>`;
-        if (ex.hasWeight) {
-          thirdColHtml = `<div class="timed-weight-cell">
-            ${timerBtnHtml}
-            <div class="timed-weight-wrap">
-              <input type="number" step="0.5" min="0" inputmode="decimal"
-                class="og-input og-input-num"
-                placeholder="kg"
-                value="${escapeHtml(s.weight_kg)}"
-                data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">
-              <span class="timed-weight-unit">kg</span>
-            </div>
-          </div>`;
+      if (!isBw) {
+        if (ex.isTimed) {
+          const timerBtnHtml = `<button type="button" class="timed-start-btn" data-start-timed="${exIdx}:${sIdx}">${escapeHtml(getTimedButtonLabel(ex, s.reps))}</button>`;
+          if (ex.hasWeight) {
+            thirdColHtml = `<div class="timed-weight-cell">
+              ${timerBtnHtml}
+              <div class="timed-weight-wrap">
+                <input type="number" step="0.5" min="0" inputmode="decimal"
+                  class="og-input og-input-num"
+                  placeholder="kg"
+                  value="${escapeHtml(s.weight_kg)}"
+                  data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">
+                <span class="timed-weight-unit">kg</span>
+              </div>
+            </div>`;
+          } else {
+            thirdColHtml = timerBtnHtml;
+          }
+        } else if (ex.isBand) {
+          const bInfo = getBandInfo(s.weight_kg);
+          thirdColHtml = `<button type="button" class="band-set-btn ${bInfo ? bInfo.cls : ''}" data-cycle-band="${exIdx}:${sIdx}" title="Changer la couleur d’élastique">${bInfo ? `${bInfo.dot} ${bInfo.label}` : 'Choisir'}</button>`;
         } else {
-          thirdColHtml = timerBtnHtml;
+          thirdColHtml = `<input type="number" step="0.5" min="0" inputmode="decimal"
+              class="og-input og-input-num"
+              placeholder="kg"
+              value="${escapeHtml(s.weight_kg)}"
+              data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">`;
         }
-      } else if (ex.isBand) {
-        const bInfo = getBandInfo(s.weight_kg);
-        thirdColHtml = `<button type="button" class="band-set-btn ${bInfo ? bInfo.cls : ''}" data-cycle-band="${exIdx}:${sIdx}" title="Changer la couleur d’élastique">${bInfo ? `${bInfo.dot} ${bInfo.label}` : 'Choisir'}</button>`;
-      } else {
-        thirdColHtml = `<input type="number" step="0.5" min="0" inputmode="decimal"
-            class="og-input og-input-num"
-            placeholder="kg"
-            value="${escapeHtml(s.weight_kg)}"
-            data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">`;
       }
 
       return `
-        <div class="set-grid-row ${ex.isTimed ? 'timed-mode' : ''} ${s.warmup ? 'warmup' : ''} ${s.done ? 'done' : ''}">
+        <div class="set-grid-row ${gridModeClass} ${s.warmup ? 'warmup' : ''} ${s.done ? 'done' : ''}">
           <button type="button" class="set-num-btn ${s.warmup ? 'is-warmup' : ''}" data-toggle-warmup="${exIdx}:${sIdx}" title="Basculer série d’échauffement (W)">${badgeLabel}</button>
           <div class="set-prev">${s.warmup ? 'Échauf.' : escapeHtml(s.prevText)}</div>
           ${thirdColHtml}
@@ -2318,6 +739,7 @@
         ${!inGroup ? `<span class="og-badge og-badge-accent">${escapeHtml(ex.block || 'BLOC')}</span>` : ''}
         <span class="og-badge chain-${escapeHtml(ex.chain)}">${escapeHtml(CHAIN_LABELS[ex.chain] || ex.chain)}</span>
         ${ex.isTimed && activeWorkout?.planKey === 'M' ? '<span class="og-badge og-badge-maison">🔁 Auto</span>' : ''}
+        ${isBw ? '<span class="og-badge">Poids du corps</span>' : ''}
         ${ex.priority === 'Option' ? '<span class="og-badge og-badge-warn">OPTION · Zappable</span>' : ''}
         ${ex.priority === 'Finition' ? '<span class="og-badge og-badge-ok">Finition</span>' : ''}
         ${ex.cue ? `<button type="button" class="og-btn og-btn-xs og-btn-ghost" data-toggle-cue="${exIdx}" style="padding:2px 6px;font-size:11px;">ⓘ Repère</button>` : ''}
@@ -2348,7 +770,7 @@
           <h3 class="og-h2">${escapeHtml(ex.name)}</h3>
           ${variantSwitchHtml}
           <div class="og-label-sm" style="margin-top:2px;">
-            Cible : <strong style="color:var(--text);">${escapeHtml(targetStr)}</strong>${!inGroup ? ` • Repos : <strong style="color:var(--text);">${escapeHtml(restStr)}</strong>` : ''}
+            Cible : <strong style="color:var(--text);">${escapeHtml(targetStr)}</strong>${!inGroup && hasRest ? ` • Repos : <strong style="color:var(--text);">${escapeHtml(restStr)}</strong>` : ''}
           </div>
         </div>
         ${singleTopActions}
@@ -2365,10 +787,10 @@
 
       ${quickWeightHtml}
 
-      <div class="set-grid-head ${ex.isTimed ? 'timed-mode' : ''}">
+      <div class="set-grid-head ${gridModeClass}">
         <div>#</div>
         <div>Préc.</div>
-        <div>${colWeightLabel}</div>
+        ${!isBw ? `<div>${colWeightLabel}</div>` : ''}
         <div>${colRepLabel}</div>
         <div>OK</div>
       </div>
@@ -2376,13 +798,11 @@
 
       <div class="flex-between" style="margin-top:6px;">
         <div class="flex-row" style="gap:4px;">
-          ${!ex.isTimed && !ex.isBand ? `<button type="button" class="og-btn og-btn-xs" data-add-warmup="${exIdx}" title="Ajouter une série d’échauffement ~50 %">+ Échauff.</button>` : ''}
+          ${!ex.isTimed && !ex.isBand && !isBw ? `<button type="button" class="og-btn og-btn-xs" data-add-warmup="${exIdx}" title="Ajouter une série d’échauffement ~50 %">+ Échauff.</button>` : ''}
           <button type="button" class="og-btn og-btn-xs" data-add-set="${exIdx}">+ Série</button>
           <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-del-set="${exIdx}">- Série</button>
         </div>
-        <button type="button" class="og-btn og-btn-xs" data-start-rest="${ex.restSec || 90}">
-          Chrono ${escapeHtml(restStr)}
-        </button>
+        ${hasRest ? `<button type="button" class="og-btn og-btn-xs" data-start-rest="${ex.restSec}">Chrono ${escapeHtml(restStr)}</button>` : ''}
       </div>
     `;
 
@@ -2391,6 +811,17 @@
       return `<div class="block-exo-item" data-exo-idx="${exIdx}">${innerHtml}</div>`;
     }
     return `<article class="og-card ${ex.priority === 'Option' ? 'is-option' : ''} ${isRunningTimed ? 'timed-running' : ''}" data-exo-idx="${exIdx}">${innerHtml}</article>`;
+  }
+
+  function findFirstTimedInStage(stageName) {
+    if (!activeWorkout || !stageName) return null;
+    for (let i = 0; i < activeWorkout.exercises.length; i++) {
+      const ex = activeWorkout.exercises[i];
+      if (ex.stage !== stageName || ex.skipped || !ex.isTimed) continue;
+      const sIdx = ex.sets.findIndex((s) => !s.done && !s.warmup);
+      if (sIdx !== -1) return { exIdx: i, sIdx };
+    }
+    return null;
   }
 
   function renderActiveWorkout() {
@@ -2411,6 +842,10 @@
     updateTtsToggleButton();
 
     $('activePlanTitle').textContent = activeWorkout.name;
+    const warmupTitle = $('warmupCardTitle');
+    if (warmupTitle) {
+      warmupTitle.textContent = isMaison ? '🏠 Guidage vocal & enchaînement auto' : 'Échauffement (4 min)';
+    }
     $('activeWarmupText').textContent = activeWorkout.warmup || '';
     $('warmupCard').classList.toggle('hidden', Boolean(activeWorkout.warmupDone) || !activeWorkout.warmup);
 
@@ -2424,14 +859,23 @@
     groups.forEach((group) => {
       if (group.stage && group.stage !== lastStage) {
         lastStage = group.stage;
-        html += `<div class="og-section-label">${escapeHtml(group.stage)}</div>`;
+        const stageTimedStart = isMaison ? findFirstTimedInStage(group.stage) : null;
+        if (stageTimedStart) {
+          html += `
+            <div class="stage-head-row">
+              <div class="og-section-label">${escapeHtml(group.stage)}</div>
+              <button type="button" class="og-btn og-btn-xs og-btn-maison" data-start-stage-timed="${stageTimedStart.exIdx}:${stageTimedStart.sIdx}" style="flex-shrink:0;">▶ Lancer le bloc</button>
+            </div>
+          `;
+        } else {
+          html += `<div class="og-section-label">${escapeHtml(group.stage)}</div>`;
+        }
       }
 
       if (group.indices.length === 1) {
         const idx = group.indices[0];
         html += renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, false);
       } else {
-        // Grouped Superset / Triset card (tour count based on working sets)
         const groupExos = group.indices.map((i) => activeWorkout.exercises[i]);
         const workSetsOf = (e) => e.sets.filter((s) => !s.warmup);
         const maxRounds = Math.max(1, ...groupExos.map((e) => workSetsOf(e).length));
@@ -2486,7 +930,9 @@
     });
     const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
     $('activeProgressLabel').textContent = `${done} / ${total} séries validées`;
-    $('activeTonnageLabel').textContent = `${Math.round(tonnage).toLocaleString('fr-FR')} kg`;
+    $('activeTonnageLabel').textContent = activeWorkout.planKey === 'M' && tonnage === 0
+      ? 'Mobilité'
+      : `${Math.round(tonnage).toLocaleString('fr-FR')} kg`;
     $('activeProgressFill').style.width = pct + '%';
   }
 
@@ -2504,7 +950,7 @@
   /* Timestamp-based Lock-Screen-Proof Rest Timer */
   function startRestTimer(seconds) {
     clearInterval(restTimerInterval);
-    const sec = Math.max(0, Math.round(seconds || 90));
+    const sec = Math.max(0, Math.round(seconds ?? 90));
     if (sec <= 0) {
       stopRestTimer();
       return;
@@ -2549,11 +995,9 @@
       renderRestTimer();
       playTimerDoneFeedback();
       showToast('Repos terminé ! Série suivante.');
-    } else {
-      if (remaining !== restSecondsLeft) {
-        restSecondsLeft = remaining;
-        renderRestTimer();
-      }
+    } else if (remaining !== restSecondsLeft) {
+      restSecondsLeft = remaining;
+      renderRestTimer();
     }
   }
 
@@ -2571,12 +1015,17 @@
     }
   }
 
-  /* Smart Superset / Triset Rest Trigger */
   function handlePostSetChecked(exIdx, sIdx) {
     if (!activeWorkout) return;
     const ex = activeWorkout.exercises[exIdx];
     const setObj = ex?.sets[sIdx];
     if (!ex || !setObj) return;
+
+    if (areAllActiveSetsCompleted()) {
+      stopRestTimer();
+      showToast('Toutes les séries sont validées ! Touchez Terminer.');
+      return;
+    }
 
     if (setObj.warmup) {
       startRestTimer(45);
@@ -2615,7 +1064,9 @@
     }
   }
 
-  /* Built-in Timed Exercise Runner with Multi-Phase, Auto-Chain, Audio Signals & TTS */
+  /* ═══════════════════════════════════════════════
+     5. AUTO-CHAIN TIMED RUNNER (WITH STAGE BOUNDARY & CATCH-UP)
+     ═══════════════════════════════════════════════ */
   function getNextChainInfo(exIdx, sIdx) {
     if (!activeWorkout) return { type: 'none' };
     const ex = activeWorkout.exercises[exIdx];
@@ -2623,7 +1074,7 @@
     const grp = groups.find((g) => g.indices.includes(exIdx));
     const inSuperset = Boolean(grp && grp.indices.length > 1);
 
-    // 1. Next unchecked working set in the same solo timed exercise (e.g. Chaise contre le mur S1 -> S2)
+    // 1. Next unchecked working set in the same solo timed exercise
     if (ex && !inSuperset) {
       for (let i = sIdx + 1; i < ex.sets.length; i++) {
         if (!ex.sets[i].done && !ex.sets[i].warmup) {
@@ -2644,8 +1095,9 @@
       if (!nextEx || nextEx.skipped) continue;
       const nextSIdx = nextEx.sets.findIndex((st) => !st.done && !st.warmup);
       if (nextSIdx !== -1) {
+        const sameStage = !ex?.stage || !nextEx.stage || nextEx.stage === ex.stage;
         return {
-          type: nextEx.isTimed ? 'next-timed-exo' : 'next-manual-exo',
+          type: (nextEx.isTimed && sameStage) ? 'next-timed-exo' : 'next-manual-exo',
           exIdx: i,
           sIdx: nextSIdx,
           ex: nextEx
@@ -2654,124 +1106,6 @@
     }
 
     return { type: 'workout-done' };
-  }
-
-  function buildTimedSteps(ex, sIdx, durationSec, options = {}) {
-    const steps = [];
-    const spokenName = cleanSpeechName(ex.name);
-    const shortSupport = ex.note ? ex.note.split('·')[0].trim() : '';
-
-    // Initial prep / rest / transition step
-    if (options.autoChain === 'same-exo-rest') {
-      const rSec = Math.max(5, Number(options.restSec) || Number(ex.restSec) || 30);
-      steps.push({
-        kind: 'rest',
-        badge: 'REPOS',
-        sub: `Repos ${rSec} s avant série ${sIdx + 1}/${ex.sets.length} — ${ex.name}`,
-        sec: rSec,
-        speech: `Terminé ! Repos ${rSec} secondes. Prochaine série : ${spokenName}.`,
-        sound: 'complete'
-      });
-    } else if (options.autoChain === 'next-exo') {
-      const tSec = Number(options.transitionSec) || 8;
-      steps.push({
-        kind: 'transition',
-        badge: 'SUIVANT',
-        sub: `Mise en place : ${ex.name}${shortSupport ? ' (' + shortSupport + ')' : ''}`,
-        sec: tSec,
-        speech: `Terminé ! Prochain exercice : ${spokenName}. En place !`,
-        sound: 'complete'
-      });
-    } else {
-      steps.push({
-        kind: 'prep',
-        badge: 'PRÊT',
-        sub: `Mettez-vous en position${shortSupport ? ' — ' + shortSupport : ''}...`,
-        sec: 3,
-        speech: `${spokenName}. En position !`,
-        sound: 'prep'
-      });
-    }
-
-    // Multi-phase exercise (e.g. Chevalier servant en 3 temps: 30s neutre + 30s rétro + 10s anté/rétro)
-    if (Array.isArray(ex.phases) && ex.phases.length > 0) {
-      const totalSides = ex.perSide ? 2 : 1;
-      for (let side = 1; side <= totalSides; side++) {
-        if (side === 2) {
-          steps.push({
-            kind: 'switch',
-            badge: 'CHANGER',
-            sub: 'Changez de jambe, mettez-vous en place...',
-            sec: 6,
-            speech: 'Changez de jambe !',
-            sound: 'switch'
-          });
-        }
-        ex.phases.forEach((p, pIdx) => {
-          const pSec = Math.max(3, Number(p.sec) || 15);
-          const sidePrefix = totalSides > 1 ? `JAMBE ${side} · ` : '';
-          const spokenSide = totalSides > 1 && pIdx === 0 ? `Jambe ${side}, ` : '';
-          steps.push({
-            kind: 'hold',
-            badge: `${sidePrefix}${String(p.label || 'PHASE').toUpperCase()}`,
-            sub: p.cue || p.label || ex.cue || '',
-            sec: pSec,
-            speech: `${pIdx === 0 && side === 1 ? 'C’est parti ! ' : ''}${spokenSide}${p.label}, ${pSec} secondes.`,
-            sound: pIdx === 0 ? 'go' : 'switch'
-          });
-        });
-      }
-      return steps;
-    }
-
-    // Standard perSide timed hold
-    if (ex.perSide) {
-      steps.push({
-        kind: 'hold',
-        badge: 'CÔTÉ 1',
-        sub: ex.cue || 'Alignement et respiration fluide',
-        sec: durationSec,
-        speech: `C’est parti ! Côté 1, ${durationSec} secondes.`,
-        sound: 'go'
-      });
-      steps.push({
-        kind: 'switch',
-        badge: 'CHANGER',
-        sub: 'Passez sur l’autre côté...',
-        sec: 5,
-        speech: 'Changez de côté !',
-        sound: 'switch'
-      });
-      steps.push({
-        kind: 'hold',
-        badge: 'CÔTÉ 2',
-        sub: ex.cue || 'Dernier côté, tenez bon !',
-        sec: durationSec,
-        speech: `Côté 2, c’est parti ! ${durationSec} secondes.`,
-        sound: 'go'
-      });
-      return steps;
-    }
-
-    // Single timed hold
-    steps.push({
-      kind: 'hold',
-      badge: 'EN COURS',
-      sub: ex.cue || 'Respiration fluide et contrôle',
-      sec: durationSec,
-      speech: `C’est parti ! ${durationSec} secondes.`,
-      sound: 'go'
-    });
-    return steps;
-  }
-
-  function triggerStepFeedback(step) {
-    if (!step) return;
-    if (step.sound === 'complete') playExerciseCompleteChime();
-    else if (step.sound === 'go') playGoBeep();
-    else if (step.sound === 'switch') playPhaseSwitchBeep();
-    else playShortCueBeep(520);
-    if (step.speech) speakText(step.speech);
   }
 
   function startTimedSet(exIdx, sIdx, options = {}) {
@@ -2808,13 +1142,13 @@
     const pauseBtn = $('btnTimedPause');
     if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
 
-    triggerStepFeedback(firstStep);
+    triggerStepFeedback(firstStep, ttsEnabled);
     renderActiveWorkout();
     if (options.autoChain === 'next-exo') {
       const cardEl = document.querySelector(`[data-exo-idx="${exIdx}"]`);
       if (cardEl) cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    tickTimedSet();
+    renderTimedBanner();
     timedInterval = setInterval(tickTimedSet, 150);
   }
 
@@ -2828,9 +1162,7 @@
       t.pausedRemainingMs = Math.max(500, t.phaseEndTime - Date.now());
       banner.classList.add('is-paused');
       if (pauseBtn) pauseBtn.textContent = '▶ Reprendre';
-      if ('speechSynthesis' in window) {
-        try { window.speechSynthesis.cancel(); } catch (_) {}
-      }
+      cancelSpeech();
     } else {
       const now = Date.now();
       const step = t.steps[t.stepIndex];
@@ -2845,29 +1177,9 @@
     }
   }
 
-  function advanceTimedPhase() {
+  function completeCurrentTimedSet() {
     if (!activeTimedSet) return;
-    const t = activeTimedSet;
-    const now = Date.now();
-
-    if (t.stepIndex + 1 < t.steps.length) {
-      t.stepIndex++;
-      const nextStep = t.steps[t.stepIndex];
-      t.paused = false;
-      t.pausedRemainingMs = 0;
-      t.lastTickSec = null;
-      t.phaseStartTime = now;
-      t.phaseEndTime = now + nextStep.sec * 1000;
-      $('timedBanner').classList.remove('is-paused');
-      const pauseBtn = $('btnTimedPause');
-      if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
-      triggerStepFeedback(nextStep);
-      tickTimedSet();
-      return;
-    }
-
-    // Current timed set completed! Mark done and decide auto-chain vs stop
-    const { exIdx, sIdx } = t;
+    const { exIdx, sIdx } = activeTimedSet;
     const ex = activeWorkout?.exercises[exIdx];
     const s = ex?.sets[sIdx];
     if (s) {
@@ -2889,46 +1201,60 @@
       return;
     }
 
-    // End of timed chain
     stopTimedSet(false);
     renderActiveWorkout();
     playExerciseCompleteChime();
 
     if (next.type === 'next-manual-exo' && next.ex) {
       const nextSpoken = cleanSpeechName(next.ex.name);
-      speakText(`Terminé ! Prochain exercice : ${nextSpoken}.`);
+      speakText(`Terminé ! Prochain exercice : ${nextSpoken}.`, ttsEnabled);
       showToast(`✓ ${ex?.name || 'Terminé'} • Suite → ${next.ex.name}`);
       handlePostSetChecked(exIdx, sIdx);
       const nextCard = document.querySelector(`[data-exo-idx="${next.exIdx}"]`);
       if (nextCard) nextCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else if (next.type === 'workout-done') {
-      speakText('Séance terminée, bravo !');
+      speakText('Séance terminée, bravo !', ttsEnabled);
       showToast('Séance terminée ! Touchez Terminer pour enregistrer.');
     } else {
-      speakText('Terminé !');
+      speakText('Terminé !', ttsEnabled);
       handlePostSetChecked(exIdx, sIdx);
     }
   }
 
-  function tickTimedSet() {
+  function advanceTimedPhase() {
     if (!activeTimedSet) return;
     const t = activeTimedSet;
-    if (t.paused) return;
-
     const now = Date.now();
-    const remainingMs = t.phaseEndTime - now;
 
-    if (remainingMs <= 0) {
-      advanceTimedPhase();
+    if (t.stepIndex + 1 < t.steps.length) {
+      t.stepIndex++;
+      const nextStep = t.steps[t.stepIndex];
+      t.paused = false;
+      t.pausedRemainingMs = 0;
+      t.lastTickSec = null;
+      t.phaseStartTime = now;
+      t.phaseEndTime = now + nextStep.sec * 1000;
+      $('timedBanner').classList.remove('is-paused');
+      const pauseBtn = $('btnTimedPause');
+      if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
+      triggerStepFeedback(nextStep, ttsEnabled);
+      renderTimedBanner();
       return;
     }
 
+    completeCurrentTimedSet();
+  }
+
+  function renderTimedBanner() {
+    if (!activeTimedSet) return;
+    const t = activeTimedSet;
+    const now = Date.now();
+    const remainingMs = Math.max(0, t.phaseEndTime - now);
     const step = t.steps[t.stepIndex];
     const totalMs = Math.max(1000, t.phaseEndTime - t.phaseStartTime);
     const pct = Math.min(100, Math.max(0, Math.round(((totalMs - remainingMs) / totalMs) * 100)));
     const secLeft = Math.ceil(remainingMs / 1000);
 
-    // 3-2-1 audio countdown ticks (once per second)
     if (secLeft <= 3 && secLeft >= 1 && t.lastTickSec !== secLeft) {
       t.lastTickSec = secLeft;
       playCountdownTick();
@@ -2946,7 +1272,6 @@
     $('timedClockDisplay').textContent = secLeft >= 60 ? formatDuration(secLeft) : String(secLeft).padStart(2, '0');
     $('timedProgressFill').style.width = pct + '%';
 
-    // Show next-up auto-chain preview
     const nextEl = $('timedNextLabel');
     if (nextEl) {
       const nextInfo = getNextChainInfo(t.exIdx, t.sIdx);
@@ -2965,7 +1290,24 @@
     }
   }
 
-  function stopTimedSet(cancelSpeech = true) {
+  function tickTimedSet() {
+    if (!activeTimedSet || activeTimedSet.paused) return;
+    const t = activeTimedSet;
+    const now = Date.now();
+    if (now >= t.phaseEndTime) {
+      const result = advanceTimedStateForElapsed(t, now);
+      if (result.completed) {
+        completeCurrentTimedSet();
+        return;
+      }
+      if (result.advanced > 0) {
+        triggerStepFeedback(result.currentStep, ttsEnabled);
+      }
+    }
+    renderTimedBanner();
+  }
+
+  function stopTimedSet(cancelSpeechFlag = true) {
     clearInterval(timedInterval);
     timedInterval = null;
     activeTimedSet = null;
@@ -2974,18 +1316,24 @@
       banner.classList.add('hidden');
       banner.classList.remove('is-transition', 'is-paused');
     }
-    if (cancelSpeech && 'speechSynthesis' in window) {
-      try { window.speechSynthesis.cancel(); } catch (_) {}
-    }
+    if (cancelSpeechFlag) cancelSpeech();
     document.querySelectorAll('.og-card.timed-running').forEach((el) => el.classList.remove('timed-running'));
   }
 
   function openFinishModal() {
     if (!activeWorkout) return;
     const durationSec = Math.max(60, Math.floor((Date.now() - new Date(activeWorkout.started_at).getTime()) / 1000));
+    const isMaison = activeWorkout.planKey === 'M';
     let doneSets = 0;
     let tonnage = 0;
+    let doneExos = 0;
+    let activeExos = 0;
+
     activeWorkout.exercises.forEach((ex) => {
+      if (!ex.skipped) {
+        activeExos++;
+        if (ex.sets.some((s) => s.done && !s.warmup)) doneExos++;
+      }
       ex.sets.forEach((s) => {
         if (s.done && !s.warmup) {
           doneSets++;
@@ -2994,14 +1342,19 @@
       });
     });
 
+    const thirdTile = isMaison && tonnage === 0
+      ? `<div class="kpi-tile"><div class="og-label-sm">Exercices</div><div class="kpi-val">${doneExos}/${activeExos}</div></div>`
+      : `<div class="kpi-tile"><div class="og-label-sm">Volume</div><div class="kpi-val">${Math.round(tonnage)} kg</div></div>`;
+
     $('finishSummaryGrid').innerHTML = `
       <div class="kpi-tile"><div class="og-label-sm">Durée</div><div class="kpi-val">${formatMinutes(durationSec)}</div></div>
       <div class="kpi-tile"><div class="og-label-sm">Séries</div><div class="kpi-val">${doneSets}</div></div>
-      <div class="kpi-tile"><div class="og-label-sm">Volume</div><div class="kpi-val">${Math.round(tonnage)} kg</div></div>
+      ${thirdTile}
     `;
 
     finishModalState = { sauna: false };
     $('switchFinishSauna').classList.remove('on');
+    $('finishSaunaRow').classList.toggle('hidden', isMaison);
     $('finishNotesInput').value = '';
     $('modalFinish').classList.remove('hidden');
   }
@@ -3040,7 +1393,7 @@
     );
     const metaPayload = {
       plan: activeWorkout.planKey,
-      sauna: finishModalState.sauna,
+      sauna: activeWorkout.planKey === 'M' ? false : finishModalState.sauna,
       options: didAnyOption,
       text: $('finishNotesInput').value.trim()
     };
@@ -3055,7 +1408,6 @@
       created_at: endedAt
     };
 
-    // Persist modified machine notes back into plans (including variants)
     let planChanged = false;
     activeWorkout.exercises.forEach((wEx) => {
       const planList = plans[activeWorkout.planKey]?.exercises || [];
@@ -3075,6 +1427,7 @@
       }
     });
 
+    const finishedPlan = activeWorkout.planKey;
     sessions.unshift(newSession);
     allSets.push(...setsToSave);
     activeWorkout = null;
@@ -3085,6 +1438,7 @@
     releaseWakeLock();
     saveLocalCache();
 
+    statsScope = finishedPlan === 'M' ? 'M' : 'gym';
     $('modalFinish').classList.add('hidden');
     switchTab('stats');
 
@@ -3094,7 +1448,7 @@
   }
 
   /* ═══════════════════════════════════════════════
-     8. RENDER : PROGRAMME EDITOR (PLAN A / B)
+     6. PROGRAMME EDITOR (PLAN A / B / MAISON)
      ═══════════════════════════════════════════════ */
   function renderPlanView() {
     document.querySelectorAll('[data-plan-tab]').forEach((btn) => {
@@ -3125,11 +1479,13 @@
               <span class="og-badge">${escapeHtml(ex.priority)}</span>
               ${ex.isAssisted ? '<span class="og-badge">Contrepoids</span>' : ''}
               ${ex.isBand ? '<span class="og-badge">Élastique</span>' : ''}
+              ${ex.isBodyweight ? '<span class="og-badge">Poids du corps</span>' : ''}
+              ${ex.hasWeight ? '<span class="og-badge">Charge + durée</span>' : ''}
               ${Array.isArray(ex.variants) && ex.variants.length > 1 ? `<span class="og-badge">${ex.variants.length} variantes</span>` : ''}
             </div>
             <div style="font-size:15px;font-weight:700;">${escapeHtml(ex.name)}</div>
             <div class="og-label-sm" style="margin-top:3px;">
-              ${escapeHtml(formatTargetRange(ex))} • Repos ${escapeHtml(formatRest(ex.restSec))} • ${escapeHtml(ex.note || 'Sans note')}
+              ${escapeHtml(formatTargetRange(ex))}${Number(ex.restSec) > 0 ? ` • Repos ${escapeHtml(formatRest(ex.restSec))}` : ''} • ${escapeHtml(ex.note || 'Sans note')}
             </div>
           </div>
           <div class="flex-row" style="gap:4px;flex-shrink:0;">
@@ -3145,29 +1501,9 @@
     `).join('');
   }
 
-  function getLibraryCatalog() {
-    const map = new Map();
-    PRESET_EXERCISE_LIBRARY.forEach((p) => map.set(p.id, { ...p, source: 'Bibliothèque' }));
-    ['A', 'B', 'M'].forEach((pKey) => {
-      const srcLabel = pKey === 'M' ? 'Maison' : `Séance ${pKey}`;
-      (plans[pKey]?.exercises || []).forEach((ex) => {
-        if (Array.isArray(ex.variants) && ex.variants.length > 0) {
-          ex.variants.forEach((v) => {
-            if (!map.has(v.id)) {
-              map.set(v.id, { ...ex, id: v.id, name: v.name, note: v.note ?? ex.note, source: srcLabel });
-            }
-          });
-        } else if (!map.has(ex.id)) {
-          map.set(ex.id, { ...ex, source: srcLabel });
-        }
-      });
-    });
-    return Array.from(map.values());
-  }
-
   function populatePresetSelect(selectEl, placeholderText) {
     if (!selectEl) return;
-    const catalog = getLibraryCatalog();
+    const catalog = getLibraryCatalog(plans);
     const libItems = catalog.filter((c) => c.source === 'Bibliothèque');
     const planItems = catalog.filter((c) => c.source !== 'Bibliothèque');
     selectEl.innerHTML = `
@@ -3210,7 +1546,7 @@
           priority: 'Socle',
           chain: 'poussee',
           sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false, isBand: false,
+          isAssisted: false, isTimed: false, perSide: false, isBand: false, hasWeight: false, isBodyweight: false,
           cue: '', note: '',
           variants: null
         }
@@ -3235,6 +1571,8 @@
     $('editExoTimed').checked = Boolean(ex.isTimed);
     $('editExoPerSide').checked = Boolean(ex.perSide);
     $('editExoBand').checked = Boolean(ex.isBand);
+    $('editExoHasWeight').checked = Boolean(ex.hasWeight);
+    $('editExoBodyweight').checked = Boolean(ex.isBodyweight);
     $('editExoCue').value = ex.cue || '';
     $('editExoNote').value = ex.note || '';
 
@@ -3259,26 +1597,36 @@
   }
 
   /* ═══════════════════════════════════════════════
-     9. RENDER : STATISTICS (WEEK / MONTH / YEAR / ALL)
+     7. STATISTICS VIEW (SCOPED: SALLE A/B | MAISON | TOUT)
      ═══════════════════════════════════════════════ */
+  function matchesScope(planKey) {
+    if (statsScope === 'gym') return planKey === 'A' || planKey === 'B';
+    if (statsScope === 'M') return planKey === 'M';
+    return true;
+  }
+
   function renderStatsView() {
+    document.querySelectorAll('#statsScopeBar .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.scope === statsScope);
+    });
     document.querySelectorAll('#statsPeriodBar .seg-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.period === statsPeriod);
     });
 
     const cutoff = getPeriodCutoff(statsPeriod);
     const filteredSessions = sessions.filter((s) => {
-      if (!cutoff) return true;
-      return new Date(s.started_at) >= cutoff;
+      if (cutoff && new Date(s.started_at) < cutoff) return false;
+      return matchesScope(parseSessionMeta(s).plan);
     });
 
+    const scopeLabels = { gym: 'Salle (A/B)', M: 'Maison', all: 'Tout' };
     const periodLabels = {
-      week: 'Semaine en cours (depuis lundi)',
+      week: 'Semaine en cours',
       month: 'Mois en cours',
       year: 'Année en cours',
       all: 'Tout l’historique'
     };
-    $('statsPeriodCaption').textContent = periodLabels[statsPeriod] || '';
+    $('statsPeriodCaption').textContent = `${scopeLabels[statsScope] || ''} • ${periodLabels[statsPeriod] || ''}`;
 
     const filteredIds = new Set(filteredSessions.map((s) => s.id));
     const filteredSets = allSets.filter((st) => filteredIds.has(st.session_id) && !st.is_warmup);
@@ -3291,12 +1639,12 @@
       if (meta.plan === 'A') countA++;
       else if (meta.plan === 'B') countB++;
       else if (meta.plan === 'M') countM++;
-      if (meta.sauna) saunaCount++;
+      if (meta.sauna && meta.plan !== 'M') saunaCount++;
       totalDuration += Number(s.duration_seconds) || 0;
     });
 
     filteredSets.forEach((st) => {
-      const ex = findPlanExercise(st.exercise_id);
+      const ex = findPlanExercise(plans, st.exercise_id);
       totalVolume += getSetTonnage(st, ex);
       const c = ex?.chain || 'poussee';
       if (chainSets[c] !== undefined) chainSets[c]++;
@@ -3307,15 +1655,20 @@
       ? (totalVolume / 1000).toFixed(1).replace('.', ',') + ' t'
       : Math.round(totalVolume) + ' kg';
 
+    let sessionsSub = '';
+    if (statsScope === 'gym') sessionsSub = `${countA} A • ${countB} B${saunaCount ? ` • ${saunaCount} sauna` : ''}`;
+    else if (statsScope === 'M') sessionsSub = `${countM} séance(s) Maison`;
+    else sessionsSub = `${countA} A • ${countB} B • ${countM} Maison${saunaCount ? ` • ${saunaCount} sauna` : ''}`;
+
     $('statsKpiGrid').innerHTML = `
       <div class="kpi-tile">
         <div class="og-label-sm">Séances</div>
         <div class="kpi-val">${filteredSessions.length}</div>
-        <div class="kpi-sub">${countA} A • ${countB} B • ${countM} Maison${saunaCount ? ` • ${saunaCount} sauna` : ''}</div>
+        <div class="kpi-sub">${sessionsSub}</div>
       </div>
       <div class="kpi-tile">
         <div class="og-label-sm">Tonnage cumulé</div>
-        <div class="kpi-val">${volStr}</div>
+        <div class="kpi-val">${statsScope === 'M' && totalVolume === 0 ? '—' : volStr}</div>
         <div class="kpi-sub">${filteredSets.length} séries validées</div>
       </div>
       <div class="kpi-tile">
@@ -3330,13 +1683,17 @@
       </div>
     `;
 
-    // Pull / Push Ratio & Chain Bars
     const pull = chainSets.tirage;
     const push = chainSets.poussee;
-    const ratio = push > 0 ? (pull / push).toFixed(2).replace('.', ',') : (pull > 0 ? '∞' : '—');
     const ratioBadge = $('pullPushBadge');
-    ratioBadge.textContent = `Ratio Tirage/Poussée : ${ratio}`;
-    ratioBadge.className = 'og-badge ' + (push > 0 && pull / push >= 1.2 ? 'og-badge-ok' : 'og-badge-warn');
+    if (statsScope === 'M') {
+      ratioBadge.classList.add('hidden');
+    } else {
+      ratioBadge.classList.remove('hidden');
+      const ratio = push > 0 ? (pull / push).toFixed(2).replace('.', ',') : (pull > 0 ? '∞' : '—');
+      ratioBadge.textContent = `Ratio Tirage/Poussée : ${ratio}`;
+      ratioBadge.className = 'og-badge ' + (push > 0 && pull / push >= 1.2 ? 'og-badge-ok' : 'og-badge-warn');
+    }
 
     const maxChain = Math.max(1, ...Object.values(chainSets));
     $('statsChainBars').innerHTML = Object.keys(CHAIN_LABELS).map((c) => {
@@ -3351,8 +1708,7 @@
       `;
     }).join('');
 
-    // Exercise Progression Selector & Chart (deduplicated across A/B aliases)
-    const allExos = getAllConfiguredExercises({ deduplicateAliases: true });
+    const allExos = getAllConfiguredExercises(plans, allSets, { deduplicateAliases: true, scope: statsScope });
     const select = $('statsExoSelect');
     if (!allExos.some((e) => e.id === selectedStatsExoId) && allExos.length) {
       selectedStatsExoId = allExos[0].id;
@@ -3380,16 +1736,24 @@
         return ex.hasWeight && w > 0 ? `${w}kg×${s.reps}s` : `${s.reps}s`;
       }
       if (ex.isBand) return `${formatBandLabel(s.weight_kg)}×${s.reps}`;
+      if (ex.isBodyweight) return `${s.reps} reps`;
       return `${s.weight_kg}×${s.reps}`;
     }).join(' · ');
+
     const metricDisplay = ex.isBand ? formatBandLabel(p.metric, true) : `${p.metric} ${p.unit}`;
-    const extraInfo = ex.isTimed
-      ? `Max : ${p.maxReps}s${ex.hasWeight && p.bestWeight > 0 ? ` • Charge max : ${p.bestWeight} kg` : ''}`
-      : (ex.isBand
-          ? `Élastique max : ${formatBandLabel(p.bestWeight, true)}`
-          : (ex.isAssisted
-              ? `Contrepoids min : ${p.minWeight} kg`
-              : `1RM est. ${p.best1RM} kg • Vol. ${Math.round(p.volume).toLocaleString('fr-FR')} kg`));
+    let extraInfo = '';
+    if (ex.isTimed) {
+      extraInfo = `Max : ${p.maxReps}s${ex.hasWeight && p.bestWeight > 0 ? ` • Charge max : ${p.bestWeight} kg` : ''}`;
+    } else if (ex.isBand) {
+      extraInfo = `Élastique max : ${formatBandLabel(p.bestWeight, true)}`;
+    } else if (ex.isBodyweight) {
+      extraInfo = `Max : ${p.maxReps} reps`;
+    } else if (ex.isAssisted) {
+      extraInfo = `Contrepoids min : ${p.minWeight} kg`;
+    } else {
+      extraInfo = `1RM est. ${p.best1RM} kg • Vol. ${Math.round(p.volume).toLocaleString('fr-FR')} kg`;
+    }
+
     box.classList.remove('hidden');
     box.innerHTML = `
       <div>
@@ -3401,13 +1765,13 @@
   }
 
   function renderExerciseProgression(exerciseId) {
-    const ex = findPlanExercise(exerciseId) || { id: exerciseId, name: exerciseId, isAssisted: false, isTimed: false };
-    const hist = getExerciseSessionHistory(exerciseId);
-    const advice = analyzeExerciseProgression(exerciseId, ex);
+    const ex = findPlanExercise(plans, exerciseId) || { id: exerciseId, name: exerciseId, isAssisted: false, isTimed: false };
+    const hist = getExerciseSessionHistory(sessions, allSets, exerciseId);
+    const advice = analyzeExerciseProgression(sessions, allSets, plans, exerciseId, ex);
 
     const metricBar = $('statsMetricBar');
     if (metricBar) {
-      const showMetricSwitch = !ex.isTimed && !ex.isAssisted && !ex.isBand;
+      const showMetricSwitch = !ex.isTimed && !ex.isAssisted && !ex.isBand && !ex.isBodyweight;
       metricBar.classList.toggle('hidden', !showMetricSwitch);
       metricBar.querySelectorAll('.seg-btn').forEach((b) => {
         b.classList.toggle('active', b.dataset.metric === statsMetric);
@@ -3417,7 +1781,9 @@
     const adviceBox = $('statsExoAdvice');
     if (adviceBox) {
       const badgeCls = advice.badgeType === 'ok' ? 'og-badge-ok' : (advice.badgeType === 'warn' ? 'og-badge-warn' : 'og-badge-accent');
-      const trendUnit = ex.isTimed ? 's/mois' : (ex.isBand ? 'pts/mois' : 'kg/mois');
+      const trendUnit = ex.isTimed && !ex.hasWeight
+        ? 's/mois'
+        : (ex.isBand || (ex.isTimed && ex.hasWeight) ? 'pts/mois' : (ex.isBodyweight ? 'reps/mois' : 'kg/mois'));
       const trendText = advice.trendPerMonth !== null
         ? `Tendance : ${advice.trendPerMonth >= 0 ? '+' : ''}${String(advice.trendPerMonth).replace('.', ',')} ${trendUnit}`
         : 'Tendance : 2+ séances requises';
@@ -3435,7 +1801,6 @@
     }
 
     if (hist.length === 0) {
-      lastChartPoints = [];
       selectedChartPointIdx = null;
       $('statsChartPointInfo')?.classList.add('hidden');
       $('statsExoKpis').innerHTML = `
@@ -3447,8 +1812,8 @@
       return;
     }
 
-    const activeMetric = (ex.isTimed || ex.isAssisted || ex.isBand) ? 'weight' : statsMetric;
-    const unit = ex.isTimed ? 's' : (ex.isBand ? 'niv.' : 'kg');
+    const activeMetric = (ex.isTimed || ex.isAssisted || ex.isBand || ex.isBodyweight) ? 'weight' : statsMetric;
+    const unit = ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg'));
 
     const points = hist.map((entry) => {
       let bestWeight = 0;
@@ -3468,7 +1833,7 @@
         volume += getSetTonnage(s, ex);
       });
       let metric = bestWeight;
-      if (ex.isTimed) metric = maxReps;
+      if (ex.isTimed || ex.isBodyweight) metric = maxReps;
       else if (ex.isAssisted) metric = minWeight === Infinity ? 0 : minWeight;
       else if (activeMetric === '1rm') metric = best1RM;
       else if (activeMetric === 'volume') metric = Math.round(volume);
@@ -3487,7 +1852,6 @@
       };
     });
 
-    lastChartPoints = points;
     if (selectedChartPointIdx === null || selectedChartPointIdx >= points.length) {
       selectedChartPointIdx = points.length - 1;
     }
@@ -3501,8 +1865,16 @@
       ? (delta === 0 ? 'Stable' : `${delta > 0 ? '+' : ''}${Math.round(delta)} niv.`)
       : ((delta >= 0 ? '+' : '') + (Math.round(delta * 10) / 10) + ' ' + unit);
     const best1RMAll = Math.max(...points.map((p) => p.best1RM));
+    const bestCarryWeightAll = ex.isTimed && ex.hasWeight ? Math.max(...points.map((p) => p.bestWeight)) : 0;
     const firstKpiStr = ex.isBand ? formatBandLabel(firstVal, true) : `${firstVal} ${unit}`;
     const recordKpiStr = ex.isBand ? formatBandLabel(recordVal, true) : `${recordVal} ${unit}`;
+
+    let recordSubHtml = '';
+    if (bestCarryWeightAll > 0) recordSubHtml = `<div class="kpi-sub">Charge max ${bestCarryWeightAll} kg</div>`;
+    let evoSubHtml = '';
+    if (!ex.isTimed && !ex.isAssisted && !ex.isBand && !ex.isBodyweight) {
+      evoSubHtml = `<div class="kpi-sub">1RM est. ${best1RMAll} kg</div>`;
+    }
 
     $('statsExoKpis').innerHTML = `
       <div class="kpi-tile">
@@ -3512,17 +1884,17 @@
       <div class="kpi-tile">
         <div class="og-label-sm">${ex.isAssisted ? 'Meilleur (min)' : 'Record (PR)'}</div>
         <div class="kpi-val" style="color:var(--accent);">${escapeHtml(recordKpiStr)}</div>
+        ${recordSubHtml}
       </div>
       <div class="kpi-tile">
         <div class="og-label-sm">Évolution</div>
         <div class="kpi-val" style="color:${delta >= 0 ? 'var(--ok)' : 'var(--danger)'};">${escapeHtml(deltaStr)}</div>
-        ${!ex.isTimed && !ex.isAssisted && !ex.isBand ? `<div class="kpi-sub">1RM est. ${best1RMAll} kg</div>` : ''}
+        ${evoSubHtml}
       </div>
     `;
 
     renderSelectedChartPointInfo(ex, points);
 
-    // Interactive Pure SVG Line Chart
     const W = 560, H = 180, padL = ex.isBand ? 48 : 42, padR = 16, padT = 18, padB = 28;
     const vals = points.map((p) => p.metric);
     let minV = ex.isBand ? Math.min(1, ...vals) : Math.min(...vals);
@@ -3584,14 +1956,14 @@
     const wrap = $('statsPrTableWrap');
     if (!wrap) return;
     const rows = allExos.map((ex) => {
-      const hist = getExerciseSessionHistory(ex.id);
-      const advice = analyzeExerciseProgression(ex.id, ex);
-      const unit = ex.isTimed ? 's' : (ex.isBand ? 'niv.' : 'kg');
+      const hist = getExerciseSessionHistory(sessions, allSets, ex.id);
+      const advice = analyzeExerciseProgression(sessions, allSets, plans, ex.id, ex);
+      const unit = ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg'));
       if (!hist.length) {
-        return { ex, start: null, record: null, delta: null, unit, advice };
+        return { ex, start: null, record: null, recordCarryW: 0, delta: null, unit, advice };
       }
       const getVal = (entry) => {
-        if (ex.isTimed) return Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
+        if (ex.isTimed || ex.isBodyweight) return Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
         if (ex.isAssisted) return Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0));
         return Math.max(...entry.sets.map((s) => Number(s.weight_kg) || 0));
       };
@@ -3599,7 +1971,10 @@
       const start = vals[0];
       const record = ex.isAssisted ? Math.min(...vals) : Math.max(...vals);
       const delta = Math.round((ex.isAssisted ? (start - record) : (record - start)) * 10) / 10;
-      return { ex, start, record, delta, unit, advice };
+      const recordCarryW = ex.isTimed && ex.hasWeight
+        ? Math.max(...hist.flatMap((e) => e.sets.map((s) => Number(s.weight_kg) || 0)))
+        : 0;
+      return { ex, start, record, recordCarryW, delta, unit, advice };
     });
 
     wrap.innerHTML = `
@@ -3619,7 +1994,13 @@
             const deltaColor = r.delta === null ? 'var(--label)' : (r.delta > 0 ? 'var(--ok)' : (r.delta < 0 ? 'var(--danger)' : 'var(--text-muted)'));
             const badgeCls = r.advice.badgeType === 'ok' ? 'og-badge-ok' : (r.advice.badgeType === 'warn' ? 'og-badge-warn' : '');
             const startStr = r.start === null ? '—' : (r.ex.isBand ? formatBandLabel(r.start, true) : `${r.start} ${r.unit}`);
-            const recordStr = r.record === null ? '—' : (r.ex.isBand ? formatBandLabel(r.record, true) : `${r.record} ${r.unit}`);
+            const recordStr = r.record === null
+              ? '—'
+              : (r.ex.isBand
+                  ? formatBandLabel(r.record, true)
+                  : (r.ex.isTimed && r.ex.hasWeight && r.recordCarryW > 0
+                      ? `${r.recordCarryW}kg·${r.record}s`
+                      : `${r.record} ${r.unit}`));
             const deltaStr = r.delta === null ? '—' : (r.ex.isBand ? (r.delta === 0 ? '0' : `${r.delta > 0 ? '+' : ''}${r.delta}`) : `${r.delta >= 0 ? '+' : ''}${r.delta}`);
             return `
               <tr class="pr-row ${isSel ? 'selected' : ''}" data-select-pr-exo="${escapeHtml(r.ex.id)}">
@@ -3650,7 +2031,7 @@
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const dayOfWeek = (today.getDay() + 6) % 7; // Mon=0..Sun=6
+    const dayOfWeek = (today.getDay() + 6) % 7;
     const start = new Date(today);
     start.setDate(today.getDate() - dayOfWeek - 15 * 7);
 
@@ -3672,239 +2053,8 @@
   }
 
   /* ═══════════════════════════════════════════════
-     10. HISTORY HEURISTIC ENGINE & APPEARANCE
+     8. HISTORY VIEW, EDIT SESSION MODAL & APPEARANCE
      ═══════════════════════════════════════════════ */
-  function getIsoWeekKey(dateObj) {
-    const d = new Date(Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()));
-    const dayNum = d.getUTCDay() || 7;
-    d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-    const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
-    return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
-  }
-
-  function computeSessionPerfScore(sessSets) {
-    let score = 0;
-    sessSets.forEach((st) => {
-      const ex = findPlanExercise(st.exercise_id);
-      if (ex?.isTimed) {
-        score += (Number(st.reps) || 0) * (ex.perSide ? 2 : 1) * 2;
-      } else if (ex?.isBand) {
-        const lvl = Math.max(1, Math.round(Number(st.weight_kg) || 1));
-        score += lvl * 5 * (Number(st.reps) || 0);
-      } else if (ex?.isAssisted) {
-        // Lower counterweight = higher effective load (proxy relative to 100 kg reference)
-        const eff = Math.max(5, 100 - (Number(st.weight_kg) || 0));
-        score += eff * (Number(st.reps) || 0);
-      } else {
-        score += getSetTonnage(st, ex);
-      }
-    });
-    return score;
-  }
-
-  function computeChronologicalSessionInsights() {
-    const asc = [...sessions].sort((a, b) => new Date(a.started_at) - new Date(b.started_at));
-    const insights = new Map();
-    const bestByCanon = new Map(); // canonKey -> { bestWeight, best1RM, minAssist, bestSec, seenCount }
-    const prevScoreByPlan = { A: [], B: [], M: [] };
-    let prevGymTime = null;
-    let prevAnyTime = null;
-
-    asc.forEach((sess) => {
-      const meta = parseSessionMeta(sess);
-      const sessAllSets = allSets.filter((st) => st.session_id === sess.id);
-      const sessSets = sessAllSets.filter((st) => !st.is_warmup);
-      const score = computeSessionPerfScore(sessSets);
-
-      let tonnage = 0;
-      const byExo = new Map();
-      const byExoAll = new Map();
-      sessAllSets.forEach((st) => {
-        if (!byExoAll.has(st.exercise_id)) byExoAll.set(st.exercise_id, []);
-        byExoAll.get(st.exercise_id).push(st);
-      });
-      sessSets.forEach((st) => {
-        const ex = findPlanExercise(st.exercise_id);
-        tonnage += getSetTonnage(st, ex);
-        if (!byExo.has(st.exercise_id)) byExo.set(st.exercise_id, []);
-        byExo.get(st.exercise_id).push(st);
-      });
-
-      // Detect PRs beaten on this exact session (excluding very first execution of an exercise)
-      const prExerciseIds = new Set();
-      byExo.forEach((sets, exId) => {
-        const ex = findPlanExercise(exId);
-        const canon = getCanonicalExerciseKey(exId);
-        const rec = bestByCanon.get(canon) || {
-          bestWeight: 0, best1RM: 0, minAssist: Infinity, bestSec: 0, seenCount: 0
-        };
-
-        let beatPr = false;
-        if (ex?.isTimed) {
-          const sMax = Math.max(...sets.map((s) => Number(s.reps) || 0));
-          if (rec.seenCount > 0 && sMax > rec.bestSec) beatPr = true;
-          if (sMax > rec.bestSec) rec.bestSec = sMax;
-        } else if (ex?.isAssisted) {
-          const sMin = Math.min(...sets.map((s) => Number(s.weight_kg) || 0));
-          if (rec.seenCount > 0 && sMin < rec.minAssist) beatPr = true;
-          if (sMin < rec.minAssist) rec.minAssist = sMin;
-        } else {
-          const sMaxW = Math.max(...sets.map((s) => Number(s.weight_kg) || 0));
-          const sMax1RM = Math.max(...sets.map((s) => estimate1RM(s.weight_kg, s.reps)));
-          if (rec.seenCount > 0 && (sMaxW > rec.bestWeight || sMax1RM > rec.best1RM + 0.4)) {
-            beatPr = true;
-          }
-          if (sMaxW > rec.bestWeight) rec.bestWeight = sMaxW;
-          if (sMax1RM > rec.best1RM) rec.best1RM = sMax1RM;
-        }
-        rec.seenCount++;
-        bestByCanon.set(canon, rec);
-        if (beatPr) prExerciseIds.add(exId);
-      });
-
-      // Delta vs immediately previous session of same plan (A vs A, B vs B, M vs M)
-      let deltaPct = null;
-      if (meta.plan === 'A' || meta.plan === 'B' || meta.plan === 'M') {
-        const histScores = prevScoreByPlan[meta.plan];
-        if (histScores.length > 0 && histScores[histScores.length - 1] > 0 && score > 0) {
-          const prevScore = histScores[histScores.length - 1];
-          deltaPct = Math.round(((score - prevScore) / prevScore) * 100);
-        }
-        if (score > 0) histScores.push(score);
-      }
-
-      // Spacing context (reprise >= 14j on any session; quick turnaround < 48h only between gym A/B sessions)
-      const curTime = new Date(sess.started_at).getTime();
-      let gapHours = null;
-      let gymGapHours = null;
-      if (prevAnyTime !== null && !Number.isNaN(curTime)) {
-        gapHours = (curTime - prevAnyTime) / 3600000;
-      }
-      if ((meta.plan === 'A' || meta.plan === 'B') && !Number.isNaN(curTime)) {
-        if (prevGymTime !== null) gymGapHours = (curTime - prevGymTime) / 3600000;
-        prevGymTime = curTime;
-      }
-      if (!Number.isNaN(curTime)) prevAnyTime = curTime;
-
-      // Options / Density
-      const didOptions = meta.options || Array.from(byExo.keys()).some((id) => findPlanExercise(id)?.priority === 'Option');
-      const durationMin = Math.max(1, Math.round((sess.duration_seconds || 0) / 60));
-      const kgPerMin = Math.round(tonnage / durationMin);
-
-      insights.set(sess.id, {
-        tonnage,
-        score,
-        prExerciseIds,
-        deltaPct,
-        gapHours,
-        gymGapHours,
-        didOptions,
-        kgPerMin,
-        byExo,
-        byExoAll,
-        setsCount: sessSets.length
-      });
-    });
-
-    return { insights, prevScoreByPlan };
-  }
-
-  function computeHistoryPulse(insightsMap, scoresByPlan) {
-    const sortedDesc = [...sessions].sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
-    if (!sortedDesc.length) return null;
-
-    // 1. Cadence over last 30 days (or last 6 sessions)
-    const now = Date.now();
-    const last30 = sortedDesc.filter((s) => (now - new Date(s.started_at).getTime()) <= 30 * 86400000);
-    const cadenceSrc = last30.length >= 2 ? last30 : sortedDesc.slice(0, 6);
-    let avgGapDays = null;
-    if (cadenceSrc.length >= 2) {
-      let totalGap = 0;
-      for (let i = 0; i < cadenceSrc.length - 1; i++) {
-        totalGap += (new Date(cadenceSrc[i].started_at) - new Date(cadenceSrc[i + 1].started_at)) / 86400000;
-      }
-      avgGapDays = Math.round((totalGap / (cadenceSrc.length - 1)) * 10) / 10;
-    }
-
-    let rhythmLabel = 'Démarrage';
-    let rhythmTone = 'accent';
-    if (avgGapDays !== null) {
-      if (avgGapDays <= 4.5) { rhythmLabel = '🔥 Rythme 2×/sem'; rhythmTone = 'ok'; }
-      else if (avgGapDays <= 8.5) { rhythmLabel = '✅ Rythme 1×/sem'; rhythmTone = 'ok'; }
-      else { rhythmLabel = `⏱️ 1 séance / ${avgGapDays} j`; rhythmTone = 'warn'; }
-    }
-
-    // Weekly streak (consecutive ISO weeks with >= 1 session)
-    const weekSet = new Set(sortedDesc.map((s) => getIsoWeekKey(new Date(s.started_at))));
-    let streakWeeks = 0;
-    const probe = new Date();
-    if (!weekSet.has(getIsoWeekKey(probe))) {
-      probe.setDate(probe.getDate() - 7); // Allow current week not done yet
-    }
-    while (weekSet.has(getIsoWeekKey(probe))) {
-      streakWeeks++;
-      probe.setDate(probe.getDate() - 7);
-    }
-
-    const latestGymSess = sortedDesc.find((s) => {
-      const p = parseSessionMeta(s).plan;
-      return p === 'A' || p === 'B';
-    });
-    const latestGymGapH = latestGymSess ? insightsMap.get(latestGymSess.id)?.gymGapHours : null;
-    const shortRecoveryWarning = latestGymGapH !== null && latestGymGapH !== undefined && latestGymGapH < 48;
-
-    // 2. Form trend A vs mean(prev 3 A) and B vs mean(prev 3 B)
-    const calcPlanTrend = (arr) => {
-      if (!arr || arr.length < 2) return null;
-      const last = arr[arr.length - 1];
-      const base = arr.slice(-4, -1);
-      const avg = base.reduce((a, b) => a + b, 0) / base.length;
-      if (!avg) return null;
-      return Math.round(((last - avg) / avg) * 100);
-    };
-    const trendA = calcPlanTrend(scoresByPlan.A);
-    const trendB = calcPlanTrend(scoresByPlan.B);
-
-    // 3. Sauna effect on next-session performance (when >= 3 of each)
-    const asc = [...sortedDesc].reverse();
-    const afterSaunaDeltas = [];
-    const afterNoSaunaDeltas = [];
-    let saunaTotal = 0;
-    asc.forEach((s, i) => {
-      const m = parseSessionMeta(s);
-      if (m.sauna) saunaTotal++;
-      if (i < asc.length - 1) {
-        const nextDelta = insightsMap.get(asc[i + 1].id)?.deltaPct;
-        if (nextDelta !== null && nextDelta !== undefined) {
-          if (m.sauna) afterSaunaDeltas.push(nextDelta);
-          else afterNoSaunaDeltas.push(nextDelta);
-        }
-      }
-    });
-
-    let saunaSummary = `${saunaTotal} / ${sortedDesc.length} séances avec Sauna`;
-    if (afterSaunaDeltas.length >= 3 && afterNoSaunaDeltas.length >= 3) {
-      const avgS = Math.round(afterSaunaDeltas.reduce((a, b) => a + b, 0) / afterSaunaDeltas.length);
-      const avgN = Math.round(afterNoSaunaDeltas.reduce((a, b) => a + b, 0) / afterNoSaunaDeltas.length);
-      saunaSummary = `Perf séance suivante : ${avgS >= 0 ? '+' : ''}${avgS} % après Sauna vs ${avgN >= 0 ? '+' : ''}${avgN} % sans`;
-    }
-
-    const daysSinceLast = Math.floor((now - new Date(sortedDesc[0].started_at).getTime()) / 86400000);
-
-    return {
-      rhythmLabel,
-      rhythmTone,
-      avgGapDays,
-      streakWeeks,
-      shortRecoveryWarning,
-      trendA,
-      trendB,
-      saunaSummary,
-      daysSinceLast
-    };
-  }
-
   function renderAccentSwatches() {
     const wrap = $('accentSwatches');
     if (!wrap) return;
@@ -3932,8 +2082,8 @@
       return;
     }
 
-    const { insights, prevScoreByPlan } = computeChronologicalSessionInsights();
-    const pulse = computeHistoryPulse(insights, prevScoreByPlan);
+    const { insights, prevScoreByPlan } = computeChronologicalSessionInsights(plans, sessions, allSets);
+    const pulse = computeHistoryPulse(sessions, insights, prevScoreByPlan);
 
     const fmtTrend = (val) => {
       if (val === null) return '<span style="color:var(--label);">—</span>';
@@ -3954,17 +2104,17 @@
         <div class="pulse-item">
           <div class="og-label-sm">Série hebdo</div>
           <div style="font-size:16px;font-weight:800;margin-top:2px;" class="tabular">${pulse.streakWeeks} sem. de suite</div>
-          <div class="og-label-sm">${pulse.shortRecoveryWarning ? '⚡ Dernier écart < 48 h' : (pulse.avgGapDays ? `Écart moy. : ${pulse.avgGapDays} j` : 'Bon départ')}</div>
+          <div class="og-label-sm">${pulse.shortRecoveryWarning ? '⚡ Dernier écart salle < 48 h' : (pulse.avgGapDays ? `Écart moy. : ${pulse.avgGapDays} j` : 'Bon départ')}</div>
         </div>
         <div class="pulse-item">
-          <div class="og-label-sm">Forme A &amp; B (vs 3 préc.)</div>
+          <div class="og-label-sm">Forme (vs 3 préc.)</div>
           <div style="font-size:13px;font-weight:800;margin-top:4px;" class="tabular">
             A : ${fmtTrend(pulse.trendA)} &nbsp;•&nbsp; B : ${fmtTrend(pulse.trendB)}
           </div>
-          <div class="og-label-sm">Comparaison A/A et B/B</div>
+          <div class="og-label-sm">${pulse.trendM !== null ? `Maison : ${fmtTrend(pulse.trendM)}` : 'Comparaison A/A et B/B'}</div>
         </div>
       </div>
-      <div class="og-label-sm" style="padding:2px 2px 0;">Sauna : ${escapeHtml(pulse.saunaSummary)}</div>
+      <div class="og-label-sm" style="padding:2px 2px 0;">Sauna (salle) : ${escapeHtml(pulse.saunaSummary)}</div>
     `;
 
     const filtered = sorted.filter((sess) => {
@@ -3974,7 +2124,7 @@
       if (historyFilter === 'B') return meta.plan === 'B';
       if (historyFilter === 'M') return meta.plan === 'M';
       if (historyFilter === 'pr') return (info?.prExerciseIds.size || 0) > 0;
-      if (historyFilter === 'sauna') return Boolean(meta.sauna);
+      if (historyFilter === 'sauna') return Boolean(meta.sauna && meta.plan !== 'M');
       return true;
     });
 
@@ -4003,7 +2153,7 @@
       }
 
       const detailsHtml = Array.from((info.byExoAll || info.byExo).entries()).map(([exId, sets]) => {
-        const ex = findPlanExercise(exId);
+        const ex = findPlanExercise(plans, exId);
         const label = ex ? ex.name : exId;
         const isPr = info.prExerciseIds.has(exId);
         const summary = sets.map((s) => {
@@ -4013,6 +2163,8 @@
             val = ex?.hasWeight && w > 0 ? `${w}kg×${s.reps}s` : `${s.reps}s`;
           } else if (ex?.isBand) {
             val = `${formatBandLabel(s.weight_kg)}×${s.reps}`;
+          } else if (ex?.isBodyweight) {
+            val = `${s.reps}`;
           }
           return s.is_warmup ? `<span style="color:var(--warn);">W ${escapeHtml(val)}</span>` : escapeHtml(val);
         }).join(' • ');
@@ -4022,26 +2174,35 @@
         </div>`;
       }).join('');
 
+      const tonnageMeta = meta.plan === 'M' && info.tonnage === 0
+        ? ''
+        : ` • ${Math.round(info.tonnage).toLocaleString('fr-FR')} kg (${info.kgPerMin} kg/min)`;
+      const realRestMeta = info.realRest ? ` • Repos moy. ${formatRest(info.realRest.avgRestSec)}` : '';
+      const timePart = formatTimeFr(sess.started_at);
+
       return `
         <article class="og-card">
-          <div class="flex-between" style="align-items:flex-start;">
-            <div>
+          <div class="flex-between" style="align-items:flex-start;gap:8px;">
+            <div style="min-width:0;">
               <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:5px;">
                 ${meta.plan === 'M'
                   ? '<span class="og-badge og-badge-maison">🏠 Maison</span>'
                   : (meta.plan ? `<span class="og-badge og-badge-accent">Séance ${meta.plan}</span>` : '')}
-                <span class="og-badge">${formatDateFr(sess.started_at)}</span>
+                <span class="og-badge">${formatDateFr(sess.started_at)}${timePart ? ' · ' + timePart : ''}</span>
                 ${prCount > 0 ? `<span class="og-badge og-badge-warn">🏆 ${prCount} PR</span>` : ''}
                 ${deltaBadge}
                 ${gapBadge}
-                ${meta.sauna ? '<span class="og-badge">Sauna</span>' : ''}
+                ${meta.sauna && meta.plan !== 'M' ? '<span class="og-badge">Sauna</span>' : ''}
               </div>
               <div style="font-size:15px;font-weight:700;">${escapeHtml(sess.name)}</div>
               <div class="og-label-sm" style="margin-top:2px;">
-                ${formatMinutes(sess.duration_seconds)} • ${info.setsCount} séries • ${Math.round(info.tonnage).toLocaleString('fr-FR')} kg (${info.kgPerMin} kg/min) • ${info.didOptions ? 'Complète (+Options)' : 'Socle'}
+                ${formatMinutes(sess.duration_seconds)} • ${info.setsCount} séries${tonnageMeta}${realRestMeta} • ${info.didOptions ? 'Complète (+Options)' : 'Socle'}
               </div>
             </div>
-            <button type="button" class="og-btn og-btn-xs og-btn-danger" data-del-session="${escapeHtml(sess.id)}">Suppr.</button>
+            <div class="flex-row" style="gap:4px;flex-shrink:0;">
+              <button type="button" class="og-btn og-btn-xs" data-edit-session="${escapeHtml(sess.id)}">Modifier</button>
+              <button type="button" class="og-btn og-btn-xs og-btn-danger" data-del-session="${escapeHtml(sess.id)}">Suppr.</button>
+            </div>
           </div>
           ${meta.text ? `<p class="og-muted" style="margin:8px 0 0;font-size:12px;">« ${escapeHtml(meta.text)} »</p>` : ''}
           <div style="margin-top:10px;">${detailsHtml}</div>
@@ -4050,8 +2211,143 @@
     }).join('');
   }
 
+  function renderEditSessionSets() {
+    const wrap = $('editSessSetsList');
+    if (!wrap || !editSessionState) return;
+
+    if (!editSessionState.sets.length) {
+      wrap.innerHTML = `<div class="og-muted" style="font-size:12px;">Aucune série restante.</div>`;
+      return;
+    }
+
+    const grouped = new Map();
+    editSessionState.sets.forEach((st, idx) => {
+      if (!grouped.has(st.exercise_id)) grouped.set(st.exercise_id, []);
+      grouped.get(st.exercise_id).push({ st, idx });
+    });
+
+    wrap.innerHTML = Array.from(grouped.entries()).map(([exId, items]) => {
+      const ex = findPlanExercise(plans, exId);
+      const exName = ex ? ex.name : exId;
+      const isBw = Boolean(ex?.isBodyweight);
+      const isBand = Boolean(ex?.isBand);
+      const isTimedNoW = Boolean(ex?.isTimed && !ex?.hasWeight);
+      const hideWeight = isBw || isTimedNoW;
+
+      const rowsHtml = items.map(({ st, idx }) => {
+        let weightControl = '';
+        if (!hideWeight) {
+          if (isBand) {
+            weightControl = `<select class="og-select" data-es-idx="${idx}" data-es-field="weight_kg">
+              ${BAND_LEVELS.map((b) => `<option value="${b.level}" ${Math.round(Number(st.weight_kg) || 0) === b.level ? 'selected' : ''}>${b.dot} ${b.label}</option>`).join('')}
+            </select>`;
+          } else {
+            weightControl = `<input type="number" step="0.5" min="0" inputmode="decimal" class="og-input tabular" value="${escapeHtml(st.weight_kg)}" data-es-idx="${idx}" data-es-field="weight_kg" placeholder="kg">`;
+          }
+        }
+        return `
+          <div class="edit-sess-set-row ${hideWeight ? 'no-weight' : ''}">
+            <button type="button" class="set-num-btn ${st.is_warmup ? 'is-warmup' : ''}" data-es-warmup="${idx}" title="Basculer échauffement (W)">${st.is_warmup ? 'W' : st.set_number}</button>
+            ${weightControl}
+            <input type="number" step="1" min="0" inputmode="numeric" class="og-input tabular" value="${escapeHtml(st.reps)}" data-es-idx="${idx}" data-es-field="reps" placeholder="${ex?.isTimed ? 'sec' : 'reps'}">
+            <button type="button" class="og-btn og-btn-xs og-btn-danger" data-es-del="${idx}" title="Supprimer cette série" style="padding:4px 6px;">×</button>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="edit-sess-exo-block">
+          <div class="edit-sess-exo-title">${escapeHtml(exName)}</div>
+          ${rowsHtml}
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openEditSessionModal(sessionId) {
+    const sess = sessions.find((s) => s.id === sessionId);
+    if (!sess) return;
+    const meta = parseSessionMeta(sess);
+    const sessSets = allSets
+      .filter((st) => st.session_id === sessionId)
+      .map((st) => ({ ...st }))
+      .sort((a, b) => a.exercise_id.localeCompare(b.exercise_id) || a.set_number - b.set_number);
+
+    editSessionState = {
+      sessionId,
+      plan: meta.plan,
+      sauna: Boolean(meta.sauna),
+      options: Boolean(meta.options),
+      sets: sessSets
+    };
+
+    $('editSessId').value = sessionId;
+    $('editSessName').value = sess.name || '';
+    $('editSessDurationMin').value = Math.max(1, Math.round((sess.duration_seconds || 60) / 60));
+    $('editSessNotes').value = meta.text || '';
+    $('editSessSaunaRow').classList.toggle('hidden', meta.plan === 'M');
+    $('switchEditSessSauna').classList.toggle('on', editSessionState.sauna);
+    renderEditSessionSets();
+    $('modalEditSession').classList.remove('hidden');
+  }
+
+  async function saveEditedSession() {
+    if (!editSessionState) return;
+    const { sessionId } = editSessionState;
+    const sessIdx = sessions.findIndex((s) => s.id === sessionId);
+    if (sessIdx === -1) return;
+
+    if (!editSessionState.sets.length) {
+      showToast('Gardez au moins une série (ou supprimez la séance).');
+      return;
+    }
+
+    // Renumber sets per exercise while preserving real created_at timestamps
+    const counters = new Map();
+    const updatedSets = editSessionState.sets.map((st) => {
+      const nextNum = (counters.get(st.exercise_id) || 0) + 1;
+      counters.set(st.exercise_id, nextNum);
+      return normalizeSetRecord({
+        ...st,
+        session_id: sessionId,
+        set_number: nextNum,
+        weight_kg: parseFloat(st.weight_kg) || 0,
+        reps: parseInt(st.reps, 10) || 0,
+        is_warmup: st.is_warmup ? 1 : 0
+      });
+    });
+
+    const orig = sessions[sessIdx];
+    const durMin = Math.max(1, parseInt($('editSessDurationMin').value, 10) || Math.round((orig.duration_seconds || 60) / 60));
+    const metaPayload = {
+      plan: editSessionState.plan,
+      sauna: editSessionState.plan === 'M' ? false : Boolean(editSessionState.sauna),
+      options: Boolean(editSessionState.options),
+      text: $('editSessNotes').value.trim()
+    };
+
+    const updatedSess = normalizeSessionRecord({
+      ...orig,
+      name: $('editSessName').value.trim() || orig.name,
+      duration_seconds: durMin * 60,
+      notes: JSON.stringify(metaPayload)
+    });
+
+    sessions[sessIdx] = updatedSess;
+    allSets = allSets.filter((st) => st.session_id !== sessionId).concat(updatedSets);
+    normalizeStoreRecords();
+    saveLocalCache();
+
+    editSessionState = null;
+    $('modalEditSession').classList.add('hidden');
+    renderHistoryView();
+
+    const ok = await pushSessionToCloud(updatedSess, updatedSets);
+    showToast(ok ? 'Séance mise à jour et synchronisée D1' : 'Séance mise à jour localement');
+  }
+
   /* ═══════════════════════════════════════════════
-     11. NAVIGATION & FULL RENDER
+     9. NAVIGATION & FULL RENDER
      ═══════════════════════════════════════════════ */
   function switchTab(tab) {
     currentTab = tab;
@@ -4073,33 +2369,28 @@
   }
 
   /* ═══════════════════════════════════════════════
-     12. EVENT LISTENERS
+     10. EVENT LISTENERS
      ═══════════════════════════════════════════════ */
   function bindEvents() {
-    // Bottom Nav
     document.querySelectorAll('.nav-tab').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // Workout Idle Controls
     $('btnStartA').addEventListener('click', () => startWorkout('A'));
     $('btnStartB').addEventListener('click', () => startWorkout('B'));
     $('btnStartM').addEventListener('click', () => startWorkout('M', { rush: false }));
     $('btnStartMRush').addEventListener('click', () => startWorkout('M', { rush: true }));
 
-    // TTS & Rush Toggles (Active Workout)
     $('btnTtsToggle').addEventListener('click', () => {
       ttsEnabled = !ttsEnabled;
-      localStorage.setItem(KEY_TTS, String(ttsEnabled));
+      localStorage.setItem(KEYS.TTS, String(ttsEnabled));
       updateTtsToggleButton();
       if (ttsEnabled) {
         unlockAudioAndSpeech();
-        speakText('Guidage vocal activé.');
+        speakText('Guidage vocal activé.', ttsEnabled);
         showToast('Guidage vocal activé');
       } else {
-        if ('speechSynthesis' in window) {
-          try { window.speechSynthesis.cancel(); } catch (_) {}
-        }
+        cancelSpeech();
         showToast('Guidage vocal coupé (bips conservés)');
       }
     });
@@ -4111,7 +2402,6 @@
       $('memoChevron').textContent = hidden ? 'Afficher' : 'Masquer';
     });
 
-    // Wake Lock Toggle
     $('btnWakeLock').addEventListener('click', () => {
       wakeLockWanted = !wakeLockWanted;
       if (wakeLockWanted) {
@@ -4123,7 +2413,6 @@
       }
     });
 
-    // Active Workout Actions (delegated)
     $('btnDismissWarmup').addEventListener('click', () => {
       if (!activeWorkout) return;
       activeWorkout.warmupDone = true;
@@ -4157,7 +2446,6 @@
           if (field === 'weight_kg') {
             const firstWorkIdx = ex.sets.findIndex((item) => !item.warmup);
             if (!s.warmup && sIdx === firstWorkIdx) {
-              // Propagate first working set weight to subsequent unchecked non-custom working sets
               ex.sets.forEach((other, oIdx) => {
                 if (oIdx > sIdx && !other.warmup && !other.done && !other.customWeight) {
                   other.weight_kg = t.value;
@@ -4168,6 +2456,9 @@
             } else if (!s.warmup) {
               s.customWeight = true;
             }
+          } else if (field === 'reps' && ex.isTimed) {
+            const tBtn = activeContainer.querySelector(`button[data-start-timed="${exIdx}:${sIdx}"]`);
+            if (tBtn) tBtn.textContent = getTimedButtonLabel(ex, s.reps);
           }
           saveActiveWorkout();
           updateActiveProgressBar();
@@ -4184,14 +2475,21 @@
     activeContainer.addEventListener('click', (e) => {
       if (!activeWorkout) return;
 
-      // Switch Machine Variant (e.g. Incliné 45° <-> Pecs Flat)
+      // 1-tap Maison stage block timed launch
+      const stageBtn = e.target.closest('[data-start-stage-timed]');
+      if (stageBtn) {
+        const [exIdx, sIdx] = stageBtn.dataset.startStageTimed.split(':').map(Number);
+        startTimedSet(exIdx, sIdx);
+        return;
+      }
+
+      // Switch Machine Variant
       const varBtn = e.target.closest('[data-switch-variant]');
       if (varBtn) {
         const [exIdxStr, targetVarId] = varBtn.dataset.switchVariant.split(':');
         const ex = activeWorkout.exercises[Number(exIdxStr)];
         if (!ex || !Array.isArray(ex.variants) || ex.exerciseId === targetVarId) return;
 
-        // Preserve current note on previous variant before switching
         const prevVar = ex.variants.find((v) => v.id === ex.exerciseId);
         if (prevVar) prevVar.note = ex.note;
 
@@ -4201,7 +2499,7 @@
         ex.exerciseId = nextVar.id;
         ex.name = nextVar.name;
         ex.note = nextVar.note ?? '';
-        const prevData = getPreviousExerciseData(nextVar.id);
+        const prevData = getPreviousExerciseData(sessions, allSets, plans, nextVar.id);
         ex.advice = prevData.advice;
         ex.progressionApplied = false;
 
@@ -4212,7 +2510,7 @@
           workIdx++;
           s.prevText = formatPrevSetText(ex, prevSet);
           if (!s.done) {
-            s.weight_kg = prevSet ? String(prevSet.weight_kg) : (ex.isTimed ? '0' : (ex.isBand ? '1' : ''));
+            s.weight_kg = prevSet ? String(prevSet.weight_kg) : ((ex.isBodyweight || (ex.isTimed && !ex.hasWeight)) ? '0' : (ex.isBand ? '1' : ''));
             s.reps = prevSet ? String(prevSet.reps) : String(ex.repMin || 10);
             s.customWeight = false;
           }
@@ -4224,7 +2522,7 @@
         return;
       }
 
-      // Quick Band Color Selector (Rouge=1, Vert=2, Bleu=3, Noir=4)
+      // Quick Band Color Selector
       const qbBtn = e.target.closest('[data-quick-band]');
       if (qbBtn) {
         const [exIdx, level] = qbBtn.dataset.quickBand.split(':').map(Number);
@@ -4258,7 +2556,7 @@
         return;
       }
 
-      // Cycle Single Set Elastic Band Color (Rouge -> Vert -> Bleu -> Noir)
+      // Cycle Single Set Elastic Band Color
       const cycleBandBtn = e.target.closest('[data-cycle-band]');
       if (cycleBandBtn) {
         const [exIdx, sIdx] = cycleBandBtn.dataset.cycleBand.split(':').map(Number);
@@ -4286,7 +2584,7 @@
         return;
       }
 
-      // Quick Weight Adjustment (-5, -2, -1, +1, +2, +5, +10) — Targeted DOM update (0 scroll jump)
+      // Quick Weight Adjustment
       const qwBtn = e.target.closest('[data-quick-weight]');
       if (qwBtn) {
         const [exIdx, delta] = qwBtn.dataset.quickWeight.split(':').map(Number);
@@ -4311,7 +2609,7 @@
         return;
       }
 
-      // Reps / Duration Stepper (-1/+1 or -5/+5) — Targeted DOM update (0 scroll jump)
+      // Reps / Duration Stepper
       const stepBtn = e.target.closest('[data-step-rep]');
       if (stepBtn) {
         const [exIdx, sIdx, delta] = stepBtn.dataset.stepRep.split(':').map(Number);
@@ -4324,18 +2622,14 @@
         if (inputEl) inputEl.value = s.reps;
         if (ex.isTimed) {
           const tBtn = activeContainer.querySelector(`button[data-start-timed="${exIdx}:${sIdx}"]`);
-          if (tBtn) {
-            tBtn.textContent = (Array.isArray(ex.phases) && ex.phases.length)
-              ? `▶ 3 temps (${s.reps}s)`
-              : `▶ ${s.reps}s`;
-          }
+          if (tBtn) tBtn.textContent = getTimedButtonLabel(ex, s.reps);
         }
         saveActiveWorkout();
         updateActiveProgressBar();
         return;
       }
 
-      // 1-Tap Adaptive Progression Apply
+      // 1-Tap Adaptive Progression Apply (supports weighted timed carries!)
       const progBtn = e.target.closest('[data-apply-progress]');
       if (progBtn) {
         const exIdx = Number(progBtn.dataset.applyProgress);
@@ -4349,7 +2643,7 @@
         } else {
           ex.sets.forEach((s) => {
             if (s.done || s.warmup) return;
-            if (!ex.isTimed && adv.suggestedWeight !== null && adv.suggestedWeight !== undefined) {
+            if ((!ex.isTimed || ex.hasWeight) && adv.suggestedWeight !== null && adv.suggestedWeight !== undefined) {
               s.weight_kg = String(adv.suggestedWeight);
             }
             if (adv.suggestedReps) {
@@ -4364,7 +2658,7 @@
         return;
       }
 
-      // Start Timed Exercise Countdown (Planche / Dead hang)
+      // Start Timed Exercise Countdown
       const timedBtn = e.target.closest('[data-start-timed]');
       if (timedBtn) {
         const [exIdx, sIdx] = timedBtn.dataset.startTimed.split(':').map(Number);
@@ -4372,7 +2666,6 @@
         return;
       }
 
-      // Toggle Cue L5-S1
       const cueBtn = e.target.closest('[data-toggle-cue]');
       if (cueBtn) {
         const ex = activeWorkout.exercises[Number(cueBtn.dataset.toggleCue)];
@@ -4383,7 +2676,6 @@
         return;
       }
 
-      // Toggle Skip Option
       const skipBtn = e.target.closest('[data-toggle-skip]');
       if (skipBtn) {
         const ex = activeWorkout.exercises[Number(skipBtn.dataset.toggleSkip)];
@@ -4394,7 +2686,6 @@
         return;
       }
 
-      // Toggle Expand Completed Exercise
       const expBtn = e.target.closest('[data-toggle-expand]');
       if (expBtn) {
         const ex = activeWorkout.exercises[Number(expBtn.dataset.toggleExpand)];
@@ -4405,7 +2696,6 @@
         return;
       }
 
-      // Machine prise: Defer whole block further down
       const deferBtn = e.target.closest('[data-defer-group]');
       if (deferBtn) {
         const [startIdx, count] = deferBtn.dataset.deferGroup.split(':').map(Number);
@@ -4426,7 +2716,6 @@
         return;
       }
 
-      // Toggle Warmup flag (W) on a set
       const warmupBtn = e.target.closest('[data-toggle-warmup]');
       if (warmupBtn) {
         const [exIdx, sIdx] = warmupBtn.dataset.toggleWarmup.split(':').map(Number);
@@ -4440,7 +2729,6 @@
         return;
       }
 
-      // Add a pre-filled ~50% Warmup set (W)
       const addWarmupBtn = e.target.closest('[data-add-warmup]');
       if (addWarmupBtn) {
         const ex = activeWorkout.exercises[Number(addWarmupBtn.dataset.addWarmup)];
@@ -4464,7 +2752,6 @@
         return;
       }
 
-      // Check / Uncheck Set (with real per-set timestamp & Smart Superset/Triset Rest Logic)
       const toggleBtn = e.target.closest('[data-toggle-set]');
       if (toggleBtn) {
         const [exIdx, sIdx] = toggleBtn.dataset.toggleSet.split(':').map(Number);
@@ -4473,6 +2760,9 @@
         if (!s) return;
         s.done = !s.done;
         s.completed_at = s.done ? new Date().toISOString() : null;
+        if (s.done && activeTimedSet && activeTimedSet.exIdx === exIdx && activeTimedSet.sIdx === sIdx) {
+          stopTimedSet(true);
+        }
         if (!s.done) ex.forceExpanded = true;
         else if (isExerciseCompleted(ex)) ex.forceExpanded = false;
         saveActiveWorkout();
@@ -4508,12 +2798,12 @@
       }
     });
 
-    // Timed Exercise Banner Controls
+    // Timed Banner Controls
     $('btnTimedPause').addEventListener('click', toggleTimedPause);
     $('btnTimedSkipPhase').addEventListener('click', advanceTimedPhase);
     $('btnTimedStop').addEventListener('click', () => stopTimedSet(true));
 
-    // Docked Rest Bar (Timestamp-based)
+    // Docked Rest Bar
     $('btnRestMinus').addEventListener('click', () => {
       if (!restEndTime) return;
       restEndTime = Math.max(Date.now(), restEndTime - 15000);
@@ -4521,9 +2811,8 @@
       tickRestTimer();
     });
     $('btnRestPlus').addEventListener('click', () => {
-      if (!restEndTime || restSecondsLeft <= 0) {
-        startRestTimer(30);
-      } else {
+      if (!restEndTime || restSecondsLeft <= 0) startRestTimer(30);
+      else {
         restEndTime += 15000;
         if (activeWorkout) { activeWorkout.restEndTime = restEndTime; saveActiveWorkout(); }
         tickRestTimer();
@@ -4532,7 +2821,6 @@
     $('btnRestSkip').addEventListener('click', stopRestTimer);
     $('btnFinishWorkout').addEventListener('click', openFinishModal);
 
-    // Lock-screen / app-switch resync & automatic background D1 sync
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         if (activeWorkout) {
@@ -4545,9 +2833,7 @@
         }
       }
     });
-    window.addEventListener('online', () => {
-      syncWithCloud(true);
-    });
+    window.addEventListener('online', () => syncWithCloud(true));
 
     // Finish Modal
     $('finishSaunaRow').addEventListener('click', () => {
@@ -4556,7 +2842,7 @@
     });
     $('btnConfirmFinish').addEventListener('click', confirmFinishWorkout);
 
-    // History Filter Pills
+    // History Filters
     document.querySelectorAll('#historyFilterBar .filter-pill').forEach((btn) => {
       btn.addEventListener('click', () => {
         historyFilter = btn.dataset.hfilter;
@@ -4564,7 +2850,7 @@
       });
     });
 
-    // Plan Tab
+    // Plan Editor
     document.querySelectorAll('[data-plan-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         currentPlanTab = btn.dataset.planTab;
@@ -4611,12 +2897,12 @@
       }
     });
 
-    // Ad-hoc Exercise in Active Workout
+    // Ad-hoc Exercise
     $('btnAddAdHocExo').addEventListener('click', openAdHocModal);
     $('adHocPreset').addEventListener('change', (e) => {
       const presetId = e.target.value;
       if (!presetId) return;
-      const item = getLibraryCatalog().find((c) => c.id === presetId);
+      const item = getLibraryCatalog(plans).find((c) => c.id === presetId);
       if (!item) return;
       $('adHocName').value = item.name;
       $('adHocChain').value = item.chain || 'bras';
@@ -4629,7 +2915,7 @@
       e.preventDefault();
       if (!activeWorkout) return;
       const presetId = $('adHocPreset').value;
-      const preset = presetId ? getLibraryCatalog().find((c) => c.id === presetId) : null;
+      const preset = presetId ? getLibraryCatalog(plans).find((c) => c.id === presetId) : null;
       const name = $('adHocName').value.trim();
       if (!name) return;
       const slug = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 36);
@@ -4641,16 +2927,18 @@
       const isTimed = Boolean(preset?.isTimed);
       const isAssisted = Boolean(preset?.isAssisted);
       const isBand = Boolean(preset?.isBand);
+      const isBodyweight = Boolean(preset?.isBodyweight);
+      const hasWeight = Boolean(preset?.hasWeight);
       const perSide = Boolean(preset?.perSide);
 
-      const prev = getPreviousExerciseData(exId);
+      const prev = getPreviousExerciseData(sessions, allSets, plans, exId);
       const sets = [];
       for (let i = 0; i < setsCount; i++) {
         const prevSet = prev.lastSets[i] || prev.lastSets[prev.lastSets.length - 1] || null;
         sets.push({
-          weight_kg: prevSet ? String(prevSet.weight_kg) : (isTimed ? '0' : (isBand ? '1' : '')),
+          weight_kg: prevSet ? String(prevSet.weight_kg) : ((isBodyweight || (isTimed && !hasWeight)) ? '0' : (isBand ? '1' : '')),
           reps: prevSet ? String(prevSet.reps) : String(repMin),
-          prevText: formatPrevSetText({ isTimed, isBand }, prevSet),
+          prevText: formatPrevSetText({ isTimed, isBand, isBodyweight, hasWeight }, prevSet),
           done: false,
           warmup: false,
           completed_at: null,
@@ -4667,7 +2955,7 @@
         priority: 'Option',
         chain: $('adHocChain').value,
         repMin, repMax, restSec,
-        isAssisted, isTimed, isBand, perSide,
+        isAssisted, isTimed, isBand, isBodyweight, hasWeight, perSide,
         cue: preset?.cue || '',
         note: preset?.note || '',
         variants: null,
@@ -4689,11 +2977,11 @@
       showToast(`Ajouté à la séance : ${name}`);
     });
 
-    // Preset & Variants Editor in Modal Edit Exo
+    // Preset & Variants Editor
     $('editExoPreset').addEventListener('change', (e) => {
       const presetId = e.target.value;
       if (!presetId) return;
-      const item = getLibraryCatalog().find((c) => c.id === presetId);
+      const item = getLibraryCatalog(plans).find((c) => c.id === presetId);
       if (!item) return;
       $('editExoId').value = '__NEW__' + item.id;
       $('editExoName').value = item.name;
@@ -4706,6 +2994,8 @@
       $('editExoTimed').checked = Boolean(item.isTimed);
       $('editExoPerSide').checked = Boolean(item.perSide);
       $('editExoBand').checked = Boolean(item.isBand);
+      $('editExoHasWeight').checked = Boolean(item.hasWeight);
+      $('editExoBodyweight').checked = Boolean(item.isBodyweight);
       $('editExoCue').value = item.cue || '';
       $('editExoNote').value = item.note || '';
     });
@@ -4779,6 +3069,8 @@
         isTimed: $('editExoTimed').checked,
         perSide: $('editExoPerSide').checked,
         isBand: $('editExoBand').checked,
+        hasWeight: $('editExoHasWeight').checked,
+        isBodyweight: $('editExoBodyweight').checked,
         cue: $('editExoCue').value.trim(),
         note: $('editExoNote').value.trim()
       };
@@ -4796,9 +3088,6 @@
           if (Array.isArray(plan.exercises[idx].phases)) {
             obj.phases = plan.exercises[idx].phases;
           }
-          if (plan.exercises[idx].hasWeight) {
-            obj.hasWeight = true;
-          }
           plan.exercises[idx] = obj;
         }
       }
@@ -4810,6 +3099,13 @@
     });
 
     // Stats Tab
+    document.querySelectorAll('#statsScopeBar .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        statsScope = btn.dataset.scope;
+        selectedChartPointIdx = null;
+        renderStatsView();
+      });
+    });
     document.querySelectorAll('#statsPeriodBar .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         statsPeriod = btn.dataset.period;
@@ -4827,7 +3123,7 @@
       selectedStatsExoId = e.target.value;
       selectedChartPointIdx = null;
       renderExerciseProgression(selectedStatsExoId);
-      renderPrSummaryTable(getAllConfiguredExercises({ deduplicateAliases: true }));
+      renderPrSummaryTable(getAllConfiguredExercises(plans, allSets, { deduplicateAliases: true, scope: statsScope }));
     });
     $('statsExoChart').addEventListener('click', (e) => {
       const pt = e.target.closest('[data-chart-pt]');
@@ -4842,11 +3138,11 @@
       selectedChartPointIdx = null;
       $('statsExoSelect').value = selectedStatsExoId;
       renderExerciseProgression(selectedStatsExoId);
-      renderPrSummaryTable(getAllConfiguredExercises({ deduplicateAliases: true }));
+      renderPrSummaryTable(getAllConfiguredExercises(plans, allSets, { deduplicateAliases: true, scope: statsScope }));
       $('statsExoSelect').scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
 
-    // History & Settings
+    // Appearance
     $('btnThemeDark').addEventListener('click', async () => {
       theme = 'dark';
       applyThemeAndAccent();
@@ -4865,7 +3161,14 @@
       await pushPlanConfigToCloud();
     });
 
+    // History Actions (Edit & Delete)
     $('historyList').addEventListener('click', async (e) => {
+      const editBtn = e.target.closest('[data-edit-session]');
+      if (editBtn) {
+        openEditSessionModal(editBtn.dataset.editSession);
+        return;
+      }
+
       const delBtn = e.target.closest('[data-del-session]');
       if (!delBtn) return;
       const sid = delBtn.dataset.delSession;
@@ -4876,11 +3179,7 @@
       saveLocalCache();
       renderHistoryView();
       try {
-        const res = await fetch(`/api/workouts?session_id=${encodeURIComponent(sid)}`, {
-          method: 'DELETE',
-          headers: { 'X-User-Id': getEffectiveUserId() }
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
+        await deleteSessionRemote(getEffectiveUserId(currentUsername), sid);
         pendingDeletes = pendingDeletes.filter((id) => id !== sid);
         saveLocalCache();
         showToast('Séance supprimée');
@@ -4889,16 +3188,76 @@
       }
     });
 
-    // Account Modal & Sync
+    // Edit Past Session Modal Events
+    $('editSessSaunaRow').addEventListener('click', () => {
+      if (!editSessionState) return;
+      editSessionState.sauna = !editSessionState.sauna;
+      $('switchEditSessSauna').classList.toggle('on', editSessionState.sauna);
+    });
+    $('editSessSetsList').addEventListener('input', (e) => {
+      if (!editSessionState) return;
+      const idx = e.target.dataset.esIdx;
+      const field = e.target.dataset.esField;
+      if (idx === undefined || !field) return;
+      const st = editSessionState.sets[Number(idx)];
+      if (st) st[field] = e.target.value;
+    });
+    $('editSessSetsList').addEventListener('change', (e) => {
+      if (!editSessionState) return;
+      const idx = e.target.dataset.esIdx;
+      const field = e.target.dataset.esField;
+      if (idx === undefined || !field) return;
+      const st = editSessionState.sets[Number(idx)];
+      if (st) st[field] = e.target.value;
+    });
+    $('editSessSetsList').addEventListener('click', (e) => {
+      if (!editSessionState) return;
+      const wBtn = e.target.closest('[data-es-warmup]');
+      if (wBtn) {
+        const st = editSessionState.sets[Number(wBtn.dataset.esWarmup)];
+        if (st) {
+          st.is_warmup = st.is_warmup ? 0 : 1;
+          renderEditSessionSets();
+        }
+        return;
+      }
+      const delBtn = e.target.closest('[data-es-del]');
+      if (delBtn) {
+        editSessionState.sets.splice(Number(delBtn.dataset.esDel), 1);
+        renderEditSessionSets();
+      }
+    });
+    $('btnSaveEditSession').addEventListener('click', saveEditedSession);
+
+    // Account Switcher (with scoped cache isolation & explicit transfer toggle)
     const openAcct = () => {
       $('inputUsername').value = currentUsername;
+      const hasLocalData = sessions.length > 0 || allSets.length > 0;
+      const wrap = $('accountTransferWrap');
+      wrap.classList.toggle('hidden', !hasLocalData);
+      $('checkTransferLocal').checked = !currentUsername && hasLocalData;
       $('modalAccount').classList.remove('hidden');
     };
     $('btnSyncStatus').addEventListener('click', openAcct);
     $('btnOpenAccount').addEventListener('click', openAcct);
     $('btnSaveAccount').addEventListener('click', () => {
-      currentUsername = $('inputUsername').value.trim();
-      localStorage.setItem(KEY_ACTIVE_USER, currentUsername);
+      const nextUser = $('inputUsername').value.trim();
+      const prevUser = currentUsername;
+      const transferLocal = Boolean($('checkTransferLocal').checked);
+
+      if (nextUser !== prevUser) {
+        saveLocalCache();
+        currentUsername = nextUser;
+        localStorage.setItem(KEYS.ACTIVE_USER, currentUsername);
+        if (!transferLocal) {
+          loadLocalCache(currentUsername);
+        } else {
+          markPlanDirty();
+          saveLocalCache();
+        }
+        applyThemeAndAccent();
+        renderAll();
+      }
       $('modalAccount').classList.add('hidden');
       syncWithCloud(false);
     });
@@ -4922,7 +3281,14 @@
     });
 
     $('btnExportJson').addEventListener('click', () => {
-      const payload = JSON.stringify({ exportedAt: new Date().toISOString(), plans, sessions, allSets }, null, 2);
+      const payload = JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        theme,
+        accent,
+        plans,
+        sessions,
+        allSets
+      }, null, 2);
       const blob = new Blob([payload], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -4939,9 +3305,11 @@
       reader.onload = async () => {
         try {
           const data = JSON.parse(String(reader.result));
+          if (data.theme) theme = data.theme;
+          if (data.accent) accent = data.accent;
           if (data.plans?.A && data.plans?.B) {
             plans = data.plans;
-            hydratePlanDefaults();
+            hydratePlanDefaults(plans);
             markPlanDirty();
           }
           if (Array.isArray(data.sessions)) {
@@ -4961,6 +3329,7 @@
             });
           }
           normalizeStoreRecords();
+          applyThemeAndAccent();
           saveLocalCache();
           renderAll();
           await syncWithCloud(false);
@@ -4972,12 +3341,10 @@
       reader.readAsText(file);
     });
 
-    // Close modals
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => $(btn.dataset.closeModal).classList.add('hidden'));
     });
 
-    // PWA Install Prompt
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
@@ -4993,10 +3360,10 @@
   }
 
   /* ═══════════════════════════════════════════════
-     13. BOOTSTRAP
+     11. BOOTSTRAP
      ═══════════════════════════════════════════════ */
   function init() {
-    loadLocalCache();
+    loadLocalCache(currentUsername);
     applyThemeAndAccent();
     bindEvents();
     if ('speechSynthesis' in window) {

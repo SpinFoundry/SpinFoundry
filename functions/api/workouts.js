@@ -10,7 +10,7 @@ function jsonResponse(data, status = 200) {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id, X-Gemini-Key',
+      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
       'Cache-Control': 'no-cache'
     }
   });
@@ -43,19 +43,18 @@ export async function onRequestGet(context) {
       .bind(userId)
       .all();
 
-    // 2. Fetch workout sets
+    // 2. Fetch workout sets bounded to the 500 returned sessions
     const { results: sets } = await db
-      .prepare("SELECT * FROM workout_sets WHERE user_id = ? ORDER BY created_at ASC")
-      .bind(userId)
+      .prepare(`
+        SELECT * FROM workout_sets
+        WHERE user_id = ?
+          AND session_id IN (SELECT id FROM workout_sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT 500)
+        ORDER BY created_at ASC
+      `)
+      .bind(userId, userId)
       .all();
 
-    // 3. Fetch custom exercises
-    const { results: customExercises } = await db
-      .prepare("SELECT * FROM workout_custom_exercises WHERE user_id = ? ORDER BY created_at ASC")
-      .bind(userId)
-      .all();
-
-    // 4. Fetch settings & optional serialized planConfig
+    // 3. Fetch settings & optional serialized planConfig (stored in custom_gemini_key column)
     const userSettings = await db
       .prepare("SELECT * FROM workout_user_settings WHERE user_id = ?")
       .bind(userId)
@@ -97,7 +96,6 @@ export async function onRequestGet(context) {
     return jsonResponse({
       sessions: normSessions,
       sets: normSets,
-      customExercises: customExercises || [],
       settings: userSettings || null,
       planConfig
     });
@@ -173,47 +171,7 @@ export async function onRequestPost(context) {
       }
     }
 
-    // Case 2: Save custom exercise
-    if (body.customExercise) {
-      const ce = body.customExercise;
-      statements.push(
-        db.prepare(`
-          INSERT INTO workout_custom_exercises (id, user_id, name, muscle_group, equipment, created_at)
-          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-          ON CONFLICT(id) DO UPDATE SET
-            name = excluded.name,
-            muscle_group = excluded.muscle_group,
-            equipment = excluded.equipment
-        `).bind(
-          ce.id,
-          userId,
-          ce.name,
-          ce.muscle_group || 'chest',
-          ce.equipment || 'machine'
-        )
-      );
-    }
-
-    // Case 3: Save workout settings
-    if (body.settings) {
-      const st = body.settings;
-      statements.push(
-        db.prepare(`
-          INSERT INTO workout_user_settings (user_id, default_rest_seconds, custom_gemini_key, updated_at)
-          VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-          ON CONFLICT(user_id) DO UPDATE SET
-            default_rest_seconds = excluded.default_rest_seconds,
-            custom_gemini_key = excluded.custom_gemini_key,
-            updated_at = CURRENT_TIMESTAMP
-        `).bind(
-          userId,
-          parseInt(st.default_rest_seconds, 10) || 90,
-          st.custom_gemini_key || ''
-        )
-      );
-    }
-
-    // Case 4: Save custom Plan A/B & UI preferences inside custom_gemini_key
+    // Case 2: Save custom Plan A/B/M & UI preferences inside custom_gemini_key column
     if (body.planConfig && typeof body.planConfig === 'object') {
       const serializedConfig = JSON.stringify({ v: 2, ...body.planConfig });
       statements.push(
@@ -246,7 +204,6 @@ export async function onRequestDelete(context) {
   const userId = getUserId(context.request);
   const url = new URL(context.request.url);
   const sessionId = url.searchParams.get('session_id');
-  const customExerciseId = url.searchParams.get('exercise_id');
   const deleteAll = url.searchParams.get('all') === 'true';
 
   try {
@@ -258,21 +215,15 @@ export async function onRequestDelete(context) {
       return jsonResponse({ success: true, deletedSessionId: sessionId });
     }
 
-    if (customExerciseId) {
-      await db.prepare("DELETE FROM workout_custom_exercises WHERE id = ? AND user_id = ?").bind(customExerciseId, userId).run();
-      return jsonResponse({ success: true, deletedExerciseId: customExerciseId });
-    }
-
     if (deleteAll) {
       await db.batch([
         db.prepare("DELETE FROM workout_sets WHERE user_id = ?").bind(userId),
-        db.prepare("DELETE FROM workout_sessions WHERE user_id = ?").bind(userId),
-        db.prepare("DELETE FROM workout_custom_exercises WHERE user_id = ?").bind(userId)
+        db.prepare("DELETE FROM workout_sessions WHERE user_id = ?").bind(userId)
       ]);
       return jsonResponse({ success: true, allReset: true });
     }
 
-    return jsonResponse({ error: 'Missing session_id or exercise_id parameter' }, 400);
+    return jsonResponse({ error: 'Missing session_id parameter' }, 400);
   } catch (err) {
     return jsonResponse({ error: err.message }, 500);
   }

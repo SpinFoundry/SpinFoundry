@@ -1,11 +1,18 @@
-const CACHE_NAME = 'mon-carnet-muscu-v16';
+const CACHE_NAME = 'mon-carnet-muscu-v17';
 const SHELL_ASSETS = [
   '/mon-carnet-muscu/',
   '/mon-carnet-muscu/index.html',
   '/mon-carnet-muscu/app.css',
   '/mon-carnet-muscu/app.js',
+  '/mon-carnet-muscu/js/plans.js',
+  '/mon-carnet-muscu/js/engine.js',
+  '/mon-carnet-muscu/js/audio.js',
+  '/mon-carnet-muscu/js/sync.js',
   '/mon-carnet-muscu/manifest.json',
   '/mon-carnet-muscu/icon.svg',
+  '/mon-carnet-muscu/icon-180.png',
+  '/mon-carnet-muscu/icon-192.png',
+  '/mon-carnet-muscu/icon-512.png',
   '/assets/styles.css'
 ];
 
@@ -33,11 +40,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-First for HTML & app shell (app.js / app.css) so PWA updates apply on first online open
+  // Network-First for HTML & app shell (app.js / js/*.js / app.css) so PWA updates apply on first online open
   const isAppShell = event.request.mode === 'navigate'
     || url.pathname.endsWith('/mon-carnet-muscu/')
     || url.pathname.endsWith('/mon-carnet-muscu/index.html')
     || url.pathname.endsWith('/mon-carnet-muscu/app.js')
+    || (url.pathname.startsWith('/mon-carnet-muscu/js/') && url.pathname.endsWith('.js'))
     || url.pathname.endsWith('/mon-carnet-muscu/app.css');
 
   if (isAppShell) {

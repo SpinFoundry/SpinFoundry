@@ -1206,3 +1206,55 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   color: var(--label);
   flex-shrink: 0;
 }
+
+/* Bodyweight-only Set Layout (no weight column) */
+.set-grid-head.bodyweight-mode,
+.set-grid-row.bodyweight-mode {
+  grid-template-columns: 24px 60px 1fr 40px;
+}
+
+/* Maison Stage Header with 1-tap Block Runner */
+.stage-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 16px 2px 8px;
+}
+.stage-head-row .og-section-label {
+  margin: 0;
+  min-width: 0;
+}
+
+/* Edit Past Session Modal */
+.edit-sess-exo-block {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.edit-sess-exo-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.edit-sess-set-row {
+  display: grid;
+  grid-template-columns: 28px minmax(64px, 1fr) minmax(58px, 0.8fr) 30px;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 5px;
+}
+.edit-sess-set-row:last-child {
+  margin-bottom: 0;
+}
+.edit-sess-set-row.no-weight {
+  grid-template-columns: 28px 1fr 30px;
+}
+.edit-sess-set-row .og-input,
+.edit-sess-set-row .og-select {
+  padding: 5px 6px;
+  font-size: 12.5px;
+  height: 32px;
+}
