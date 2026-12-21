@@ -5,6 +5,7 @@ import {
   BAND_LEVELS,
   DEFAULT_PLANS,
   cloneDefaultPlans,
+  getCanonicalExerciseKey,
   hydratePlanDefaults,
   toIsoUtc,
   normalizeSessionRecord,
@@ -34,7 +35,8 @@ import {
   analyzeExerciseProgression,
   getPreviousExerciseData,
   computeChronologicalSessionInsights,
-  computeHistoryPulse
+  computeHistoryPulse,
+  computeCardioStatus
 } from './js/engine.js';
 
 import {
@@ -190,6 +192,10 @@ import {
       if (wEx.isBand === undefined && pEx?.isBand) wEx.isBand = true;
       if (wEx.hasWeight === undefined && pEx?.hasWeight) wEx.hasWeight = true;
       if (wEx.isBodyweight === undefined && pEx?.isBodyweight) wEx.isBodyweight = true;
+      if (wEx.isMinutes === undefined && pEx?.isMinutes) wEx.isMinutes = true;
+      if (wEx.altPair === undefined && pEx?.altPair) {
+        wEx.altPair = JSON.parse(JSON.stringify(pEx.altPair));
+      }
     });
   }
 
@@ -392,6 +398,43 @@ import {
     $('btnStartA').classList.toggle('og-btn-primary', nextKey === 'A');
     $('btnStartB').classList.toggle('og-btn-primary', nextKey === 'B');
 
+    const cardioBox = $('cardioReminderBox');
+    if (cardioBox) {
+      const cardio = computeCardioStatus(sessions, allSets, plans);
+      if (cardio.status === 'new') {
+        cardioBox.classList.add('hidden');
+        cardioBox.innerHTML = '';
+      } else if (cardio.isDue) {
+        const subText = cardio.neverDone
+          ? 'Aucun cardio 10–15 min enregistré pour l’instant (objectif ≥ 1×/sem) — pense à l’option en fin de séance A ou B.'
+          : `Dernier cardio 10–15 min il y a ${cardio.daysSinceCardio} j (${cardio.lastCardioMin} min) — prévois 10–15 min en fin de séance.`;
+        cardioBox.classList.remove('hidden');
+        cardioBox.innerHTML = `
+          <div class="cardio-nudge-box overdue" style="margin-bottom:0;">
+            <div>
+              <div class="cardio-nudge-title">❤️ Cardio Zone 2 conseillé aujourd’hui${cardio.neverDone ? '' : ' (> 10 j)'}</div>
+              <div class="cardio-nudge-sub">${escapeHtml(subText)}</div>
+            </div>
+          </div>
+        `;
+      } else if (cardio.status === 'ok') {
+        const whenTxt = cardio.daysSinceCardio === 0 ? 'fait aujourd’hui' : `il y a ${cardio.daysSinceCardio} j`;
+        cardioBox.classList.remove('hidden');
+        cardioBox.innerHTML = `
+          <div class="cardio-nudge-box ok" style="margin-bottom:0;padding:7px 10px;">
+            <div class="cardio-nudge-title" style="font-size:11.5px;">✓ Cardio 10–15 min à jour · ${escapeHtml(whenTxt)} (${cardio.lastCardioMin} min)</div>
+          </div>
+        `;
+      } else {
+        cardioBox.classList.remove('hidden');
+        cardioBox.innerHTML = `
+          <div class="cardio-nudge-box approaching" style="margin-bottom:0;padding:7px 10px;">
+            <div style="font-size:11.5px;">❤️ Dernier cardio 10–15 min : il y a ${cardio.daysSinceCardio} j (${cardio.lastCardioMin} min) · à prévoir bientôt</div>
+          </div>
+        `;
+      }
+    }
+
     const lastCard = $('lastSessionCard');
     if (!lastSess) {
       lastCard.innerHTML = `
@@ -467,11 +510,13 @@ import {
         restSec: ex.restSec,
         isAssisted: Boolean(ex.isAssisted),
         isTimed: Boolean(ex.isTimed),
+        isMinutes: Boolean(ex.isMinutes),
         isBand: Boolean(ex.isBand),
         isBodyweight: Boolean(ex.isBodyweight),
         hasWeight: Boolean(ex.hasWeight),
         perSide: Boolean(ex.perSide),
         phases: Array.isArray(ex.phases) ? JSON.parse(JSON.stringify(ex.phases)) : null,
+        altPair: ex.altPair ? JSON.parse(JSON.stringify(ex.altPair)) : null,
         cue: ex.cue || '',
         note: activeNote,
         variants: hasVariants ? JSON.parse(JSON.stringify(ex.variants)) : null,
@@ -559,9 +604,30 @@ import {
     });
   }
 
+  function isCardioExercise(ex) {
+    if (!ex) return false;
+    const canon = getCanonicalExerciseKey(ex.planExerciseId || ex.exerciseId || ex.id);
+    return canon === 'cardio_z2_shared' || ex.chain === 'cardio';
+  }
+
+  function isCardioCompletedInActiveWorkout() {
+    if (!activeWorkout) return false;
+    return activeWorkout.exercises.some((ex) => {
+      if (!isCardioExercise(ex)) return false;
+      const doneMin = ex.sets
+        .filter((s) => s.done && !s.warmup)
+        .reduce((acc, s) => acc + (parseInt(s.reps, 10) || 0), 0);
+      return ex.isMinutes ? doneMin >= 10 : isExerciseCompleted(ex);
+    });
+  }
+
   function formatCompletedSummary(ex) {
     const doneSets = ex.sets.filter((s) => s.done && !s.warmup);
     if (!doneSets.length) return 'Échauffement validé';
+    if (ex.isMinutes) {
+      const totalM = doneSets.reduce((acc, s) => acc + (parseInt(s.reps, 10) || 0), 0);
+      return doneSets.length > 1 ? `${doneSets.length} blocs · ${totalM} min` : `${totalM} min`;
+    }
     if (ex.isTimed) {
       const maxS = Math.max(...doneSets.map((s) => parseInt(s.reps, 10) || 0));
       if (ex.hasWeight) {
@@ -586,21 +652,26 @@ import {
   }
 
   function getTimedButtonLabel(ex, repsVal) {
+    if (ex.isMinutes) {
+      const mins = repsVal || ex.repMin || 12;
+      return `▶ ${mins} min`;
+    }
     const sec = repsVal || ex.repMin || (Array.isArray(ex.phases) && ex.phases.length ? 70 : 30);
     return (Array.isArray(ex.phases) && ex.phases.length)
       ? `▶ 3 temps (${sec}s)`
       : `▶ ${sec}s`;
   }
 
-  function renderSingleExerciseMarkup(ex, exIdx, inGroup) {
+  function renderSingleExerciseMarkup(ex, exIdx, inGroup, cardioStatus = null) {
     const completed = isExerciseCompleted(ex);
 
     if (ex.skipped) {
+      const skipLabel = ex.altPair && ex.priority !== 'Option' ? 'Alternance passée' : 'Option passée';
       return `
         <div class="exo-collapsed-row skipped ${inGroup ? 'in-group' : ''}">
           <div style="min-width:0;">
             <div style="font-size:13px;font-weight:700;color:var(--text-muted);">↷ ${escapeHtml(ex.name)}</div>
-            <div class="og-label-sm">Option passée</div>
+            <div class="og-label-sm">${skipLabel}</div>
           </div>
           <button type="button" class="og-btn og-btn-xs" data-toggle-skip="${exIdx}">Rétablir</button>
         </div>
@@ -627,8 +698,40 @@ import {
     const colWeightLabel = ex.isTimed
       ? (ex.hasWeight ? 'Chrono / kg' : 'Minuteur')
       : (ex.isBand ? 'Élastique' : (ex.isAssisted ? 'Contrepoids' : 'Charge (kg)'));
-    const colRepLabel = ex.isTimed ? 'Durée (s)' : 'Reps';
-    const stepDelta = ex.isTimed ? 5 : 1;
+    const colRepLabel = ex.isMinutes ? 'Durée (min)' : (ex.isTimed ? 'Durée (s)' : 'Reps');
+    const stepDelta = ex.isMinutes ? 1 : (ex.isTimed ? 5 : 1);
+
+    const isCardioDue = Boolean(isCardioExercise(ex) && cardioStatus?.isDue && !completed);
+    let cardioNudgeHtml = '';
+    if (isCardioDue) {
+      const dueTxt = cardioStatus.neverDone
+        ? 'Aucun cardio 10–15 min enregistré pour l’instant (objectif ≥ 1×/sem).'
+        : `Dernier cardio 10–15 min il y a ${cardioStatus.daysSinceCardio} j (${cardioStatus.lastCardioMin} min) — objectif ≥ 1×/sem.`;
+      cardioNudgeHtml = `
+        <div class="cardio-nudge-box overdue">
+          <div>
+            <div class="cardio-nudge-title">❤️ Cardio recommandé aujourd’hui${cardioStatus.neverDone ? '' : ' (> 10 j)'}</div>
+            <div class="cardio-nudge-sub">${escapeHtml(dueTxt)}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    let altPartnerHintHtml = '';
+    if (ex.altPair && activeWorkout && !completed && !ex.sets.some((s) => s.done)) {
+      const partner = activeWorkout.exercises.find(
+        (other) => (other.planExerciseId || other.exerciseId) === ex.altPair.id
+      );
+      if (partner && isExerciseCompleted(partner)) {
+        const pBlock = ex.altPair.partnerBlock || partner.block || partner.name;
+        altPartnerHintHtml = `
+          <div class="alt-pair-hint">
+            <span>⇄ ${escapeHtml(pBlock)} déjà validé aujourd’hui — inutile de cumuler les deux.</span>
+            <button type="button" class="og-btn og-btn-xs" data-toggle-skip="${exIdx}" style="flex-shrink:0;">Passer</button>
+          </div>
+        `;
+      }
+    }
 
     let progressNudgeHtml = '';
     const adv = ex.advice;
@@ -734,13 +837,19 @@ import {
       `;
     }).join('');
 
+    const canSkip = ex.priority === 'Option' || Boolean(ex.altPair);
+    const optionBadgeHtml = isCardioDue
+      ? `<span class="og-badge og-badge-cardio-due">❤️ RECOMMANDÉ (${cardioStatus.neverDone ? 'à lancer' : '> 10 j'})</span>`
+      : (ex.priority === 'Option' ? '<span class="og-badge og-badge-warn">OPTION · Zappable</span>' : '');
+
     const headerBadges = `
       <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:5px;">
         ${!inGroup ? `<span class="og-badge og-badge-accent">${escapeHtml(ex.block || 'BLOC')}</span>` : ''}
         <span class="og-badge chain-${escapeHtml(ex.chain)}">${escapeHtml(CHAIN_LABELS[ex.chain] || ex.chain)}</span>
         ${ex.isTimed && activeWorkout?.planKey === 'M' ? '<span class="og-badge og-badge-maison">🔁 Auto</span>' : ''}
+        ${ex.altPair ? `<span class="og-badge og-badge-alt">${escapeHtml(ex.altPair.label)}</span>` : ''}
         ${isBw ? '<span class="og-badge">Poids du corps</span>' : ''}
-        ${ex.priority === 'Option' ? '<span class="og-badge og-badge-warn">OPTION · Zappable</span>' : ''}
+        ${optionBadgeHtml}
         ${ex.priority === 'Finition' ? '<span class="og-badge og-badge-ok">Finition</span>' : ''}
         ${ex.cue ? `<button type="button" class="og-btn og-btn-xs og-btn-ghost" data-toggle-cue="${exIdx}" style="padding:2px 6px;font-size:11px;">ⓘ Repère</button>` : ''}
         ${completed ? `<button type="button" class="og-btn og-btn-xs og-btn-ghost" data-toggle-expand="${exIdx}" style="padding:2px 6px;font-size:11px;">Replier</button>` : ''}
@@ -749,7 +858,7 @@ import {
 
     const singleTopActions = !inGroup ? `
       <div class="flex-row" style="gap:4px;flex-shrink:0;">
-        ${ex.priority === 'Option' ? `<button type="button" class="og-btn og-btn-xs" data-toggle-skip="${exIdx}" title="Zapper cette option">Passer</button>` : ''}
+        ${canSkip ? `<button type="button" class="og-btn og-btn-xs" data-toggle-skip="${exIdx}" title="${ex.altPair ? 'Passer (alternance)' : 'Zapper cette option'}">Passer</button>` : ''}
         <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-defer-group="${exIdx}:1" title="Machine prise : déplacer plus bas">↓ Plus tard</button>
       </div>
     ` : '';
@@ -776,6 +885,8 @@ import {
         ${singleTopActions}
       </div>
 
+      ${cardioNudgeHtml}
+      ${altPartnerHintHtml}
       ${progressNudgeHtml}
       ${ex.cue && ex.cueOpen ? `<div class="cue-box">${escapeHtml(ex.cue)}</div>` : ''}
 
@@ -810,7 +921,7 @@ import {
     if (inGroup) {
       return `<div class="block-exo-item" data-exo-idx="${exIdx}">${innerHtml}</div>`;
     }
-    return `<article class="og-card ${ex.priority === 'Option' ? 'is-option' : ''} ${isRunningTimed ? 'timed-running' : ''}" data-exo-idx="${exIdx}">${innerHtml}</article>`;
+    return `<article class="og-card ${ex.priority === 'Option' ? 'is-option' : ''} ${isCardioDue ? 'is-cardio-due' : ''} ${isRunningTimed ? 'timed-running' : ''}" data-exo-idx="${exIdx}">${innerHtml}</article>`;
   }
 
   function findFirstTimedInStage(stageName) {
@@ -840,6 +951,18 @@ import {
       rushBtn.textContent = activeWorkout.rushMode ? '⚡ Rush ON' : '⚡ Rush';
     }
     updateTtsToggleButton();
+
+    const cardioStatus = !isMaison ? computeCardioStatus(sessions, allSets, plans) : null;
+    const cardioBadgeEl = $('activeCardioBadge');
+    if (cardioBadgeEl) {
+      const showCardioBadge = Boolean(cardioStatus?.isDue && !isCardioCompletedInActiveWorkout());
+      cardioBadgeEl.classList.toggle('hidden', !showCardioBadge);
+      if (showCardioBadge) {
+        cardioBadgeEl.textContent = cardioStatus.neverDone
+          ? '❤️ Cardio conseillé'
+          : `❤️ Cardio (${cardioStatus.daysSinceCardio} j)`;
+      }
+    }
 
     $('activePlanTitle').textContent = activeWorkout.name;
     const warmupTitle = $('warmupCardTitle');
@@ -874,7 +997,7 @@ import {
 
       if (group.indices.length === 1) {
         const idx = group.indices[0];
-        html += renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, false);
+        html += renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, false, cardioStatus);
       } else {
         const groupExos = group.indices.map((i) => activeWorkout.exercises[i]);
         const workSetsOf = (e) => e.sets.filter((s) => !s.warmup);
@@ -902,7 +1025,7 @@ import {
               </div>
               <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-defer-group="${firstIdx}:${group.indices.length}" title="Machine prise : déplacer le bloc plus bas">↓ Plus tard</button>
             </div>
-            ${group.indices.map((idx) => renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, true)).join('')}
+            ${group.indices.map((idx) => renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, true, cardioStatus)).join('')}
           </section>
         `;
       }
@@ -1097,7 +1220,7 @@ import {
       if (nextSIdx !== -1) {
         const sameStage = !ex?.stage || !nextEx.stage || nextEx.stage === ex.stage;
         return {
-          type: (nextEx.isTimed && sameStage) ? 'next-timed-exo' : 'next-manual-exo',
+          type: (nextEx.isTimed && !nextEx.isMinutes && sameStage) ? 'next-timed-exo' : 'next-manual-exo',
           exIdx: i,
           sIdx: nextSIdx,
           ex: nextEx
@@ -1118,7 +1241,8 @@ import {
     stopRestTimer();
     clearInterval(timedInterval);
 
-    const durationSec = Math.max(5, parseInt(s.reps, 10) || ex.repMin || 30);
+    const rawDuration = Math.max(1, parseInt(s.reps, 10) || ex.repMin || (ex.isMinutes ? 12 : 30));
+    const durationSec = ex.isMinutes ? rawDuration * 60 : Math.max(5, rawDuration);
     const steps = buildTimedSteps(ex, sIdx, durationSec, options);
     const firstStep = steps[0];
     const now = Date.now();
@@ -1480,7 +1604,9 @@ import {
               ${ex.isAssisted ? '<span class="og-badge">Contrepoids</span>' : ''}
               ${ex.isBand ? '<span class="og-badge">Élastique</span>' : ''}
               ${ex.isBodyweight ? '<span class="og-badge">Poids du corps</span>' : ''}
+              ${ex.isMinutes ? '<span class="og-badge">Durée (min)</span>' : ''}
               ${ex.hasWeight ? '<span class="og-badge">Charge + durée</span>' : ''}
+              ${ex.altPair ? `<span class="og-badge og-badge-alt">${escapeHtml(ex.altPair.label)}</span>` : ''}
               ${Array.isArray(ex.variants) && ex.variants.length > 1 ? `<span class="og-badge">${ex.variants.length} variantes</span>` : ''}
             </div>
             <div style="font-size:15px;font-weight:700;">${escapeHtml(ex.name)}</div>
@@ -1546,7 +1672,7 @@ import {
           priority: 'Socle',
           chain: 'poussee',
           sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, perSide: false, isBand: false, hasWeight: false, isBodyweight: false,
+          isAssisted: false, isTimed: false, isMinutes: false, perSide: false, isBand: false, hasWeight: false, isBodyweight: false,
           cue: '', note: '',
           variants: null
         }
@@ -1569,6 +1695,7 @@ import {
     $('editExoRest').value = ex.restSec ?? 90;
     $('editExoAssisted').checked = Boolean(ex.isAssisted);
     $('editExoTimed').checked = Boolean(ex.isTimed);
+    $('editExoMinutes').checked = Boolean(ex.isMinutes);
     $('editExoPerSide').checked = Boolean(ex.perSide);
     $('editExoBand').checked = Boolean(ex.isBand);
     $('editExoHasWeight').checked = Boolean(ex.hasWeight);
@@ -1632,7 +1759,7 @@ import {
     const filteredSets = allSets.filter((st) => filteredIds.has(st.session_id) && !st.is_warmup);
 
     let countA = 0, countB = 0, countM = 0, saunaCount = 0, totalDuration = 0, totalVolume = 0;
-    const chainSets = { poussee: 0, tirage: 0, jambes: 0, bras: 0, epaules: 0, gainage: 0 };
+    const chainSets = { poussee: 0, tirage: 0, jambes: 0, bras: 0, epaules: 0, gainage: 0, cardio: 0 };
 
     filteredSessions.forEach((s) => {
       const meta = parseSessionMeta(s);
@@ -1731,6 +1858,7 @@ import {
     }
     const p = points[selectedChartPointIdx];
     const setsDetail = p.rawSets.map((s) => {
+      if (ex.isMinutes) return `${s.reps} min`;
       if (ex.isTimed) {
         const w = Number(s.weight_kg) || 0;
         return ex.hasWeight && w > 0 ? `${w}kg×${s.reps}s` : `${s.reps}s`;
@@ -1742,7 +1870,9 @@ import {
 
     const metricDisplay = ex.isBand ? formatBandLabel(p.metric, true) : `${p.metric} ${p.unit}`;
     let extraInfo = '';
-    if (ex.isTimed) {
+    if (ex.isMinutes) {
+      extraInfo = `Durée : ${p.maxReps} min`;
+    } else if (ex.isTimed) {
       extraInfo = `Max : ${p.maxReps}s${ex.hasWeight && p.bestWeight > 0 ? ` • Charge max : ${p.bestWeight} kg` : ''}`;
     } else if (ex.isBand) {
       extraInfo = `Élastique max : ${formatBandLabel(p.bestWeight, true)}`;
@@ -1781,9 +1911,11 @@ import {
     const adviceBox = $('statsExoAdvice');
     if (adviceBox) {
       const badgeCls = advice.badgeType === 'ok' ? 'og-badge-ok' : (advice.badgeType === 'warn' ? 'og-badge-warn' : 'og-badge-accent');
-      const trendUnit = ex.isTimed && !ex.hasWeight
-        ? 's/mois'
-        : (ex.isBand || (ex.isTimed && ex.hasWeight) ? 'pts/mois' : (ex.isBodyweight ? 'reps/mois' : 'kg/mois'));
+      const trendUnit = ex.isMinutes
+        ? 'min/mois'
+        : (ex.isTimed && !ex.hasWeight
+          ? 's/mois'
+          : (ex.isBand || (ex.isTimed && ex.hasWeight) ? 'pts/mois' : (ex.isBodyweight ? 'reps/mois' : 'kg/mois')));
       const trendText = advice.trendPerMonth !== null
         ? `Tendance : ${advice.trendPerMonth >= 0 ? '+' : ''}${String(advice.trendPerMonth).replace('.', ',')} ${trendUnit}`
         : 'Tendance : 2+ séances requises';
@@ -1813,7 +1945,7 @@ import {
     }
 
     const activeMetric = (ex.isTimed || ex.isAssisted || ex.isBand || ex.isBodyweight) ? 'weight' : statsMetric;
-    const unit = ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg'));
+    const unit = ex.isMinutes ? 'min' : (ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg')));
 
     const points = hist.map((entry) => {
       let bestWeight = 0;
@@ -1958,7 +2090,7 @@ import {
     const rows = allExos.map((ex) => {
       const hist = getExerciseSessionHistory(sessions, allSets, ex.id);
       const advice = analyzeExerciseProgression(sessions, allSets, plans, ex.id, ex);
-      const unit = ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg'));
+      const unit = ex.isMinutes ? 'min' : (ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg')));
       if (!hist.length) {
         return { ex, start: null, record: null, recordCarryW: 0, delta: null, unit, advice };
       }
@@ -2084,6 +2216,12 @@ import {
 
     const { insights, prevScoreByPlan } = computeChronologicalSessionInsights(plans, sessions, allSets);
     const pulse = computeHistoryPulse(sessions, insights, prevScoreByPlan);
+    const cardioPulse = computeCardioStatus(sessions, allSets, plans);
+    const cardioSummaryHtml = cardioPulse.neverDone
+      ? `<span style="color:var(--warn);font-weight:700;">⚠️ Aucun cardio 10–15 min enregistré (objectif ≥ 1×/sem)</span>`
+      : (cardioPulse.isDue
+          ? `<span style="color:var(--warn);font-weight:700;">⚠️ Dernier il y a ${cardioPulse.daysSinceCardio} j (${cardioPulse.lastCardioMin} min) — à relancer</span>`
+          : `<span style="color:${cardioPulse.status === 'ok' ? 'var(--ok)' : 'var(--text-muted)'};font-weight:600;">${cardioPulse.daysSinceCardio === 0 ? 'Fait aujourd’hui' : `Il y a ${cardioPulse.daysSinceCardio} j`} (${cardioPulse.lastCardioMin} min)</span>`);
 
     const fmtTrend = (val) => {
       if (val === null) return '<span style="color:var(--label);">—</span>';
@@ -2115,6 +2253,7 @@ import {
         </div>
       </div>
       <div class="og-label-sm" style="padding:2px 2px 0;">Sauna (salle) : ${escapeHtml(pulse.saunaSummary)}</div>
+      <div class="og-label-sm" style="padding:3px 2px 0;">Cardio Zone 2 (10–15 min) : ${cardioSummaryHtml}</div>
     `;
 
     const filtered = sorted.filter((sess) => {
@@ -2158,7 +2297,9 @@ import {
         const isPr = info.prExerciseIds.has(exId);
         const summary = sets.map((s) => {
           let val = `${s.weight_kg}×${s.reps}`;
-          if (ex?.isTimed) {
+          if (ex?.isMinutes) {
+            val = `${s.reps} min`;
+          } else if (ex?.isTimed) {
             const w = Number(s.weight_kg) || 0;
             val = ex?.hasWeight && w > 0 ? `${w}kg×${s.reps}s` : `${s.reps}s`;
           } else if (ex?.isBand) {
@@ -2249,7 +2390,7 @@ import {
           <div class="edit-sess-set-row ${hideWeight ? 'no-weight' : ''}">
             <button type="button" class="set-num-btn ${st.is_warmup ? 'is-warmup' : ''}" data-es-warmup="${idx}" title="Basculer échauffement (W)">${st.is_warmup ? 'W' : st.set_number}</button>
             ${weightControl}
-            <input type="number" step="1" min="0" inputmode="numeric" class="og-input tabular" value="${escapeHtml(st.reps)}" data-es-idx="${idx}" data-es-field="reps" placeholder="${ex?.isTimed ? 'sec' : 'reps'}">
+            <input type="number" step="1" min="0" inputmode="numeric" class="og-input tabular" value="${escapeHtml(st.reps)}" data-es-idx="${idx}" data-es-field="reps" placeholder="${ex?.isMinutes ? 'min' : (ex?.isTimed ? 'sec' : 'reps')}">
             <button type="button" class="og-btn og-btn-xs og-btn-danger" data-es-del="${idx}" title="Supprimer cette série" style="padding:4px 6px;">×</button>
           </div>
         `;
@@ -2385,6 +2526,18 @@ import {
       ttsEnabled = !ttsEnabled;
       localStorage.setItem(KEYS.TTS, String(ttsEnabled));
       updateTtsToggleButton();
+
+    const cardioStatus = !isMaison ? computeCardioStatus(sessions, allSets, plans) : null;
+    const cardioBadgeEl = $('activeCardioBadge');
+    if (cardioBadgeEl) {
+      const showCardioBadge = Boolean(cardioStatus?.isDue && !isCardioCompletedInActiveWorkout());
+      cardioBadgeEl.classList.toggle('hidden', !showCardioBadge);
+      if (showCardioBadge) {
+        cardioBadgeEl.textContent = cardioStatus.neverDone
+          ? '❤️ Cardio conseillé'
+          : `❤️ Cardio (${cardioStatus.daysSinceCardio} j)`;
+      }
+    }
       if (ttsEnabled) {
         unlockAudioAndSpeech();
         speakText('Guidage vocal activé.', ttsEnabled);
@@ -2395,6 +2548,14 @@ import {
       }
     });
     $('btnToggleRush').addEventListener('click', toggleRushMode);
+    $('activeCardioBadge')?.addEventListener('click', () => {
+      if (!activeWorkout) return;
+      const cIdx = activeWorkout.exercises.findIndex((ex) => isCardioExercise(ex));
+      if (cIdx !== -1) {
+        const el = document.querySelector(`[data-exo-idx="${cIdx}"]`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
 
     $('btnToggleMemo').addEventListener('click', () => {
       const body = $('memoBody');
@@ -2924,7 +3085,8 @@ import {
       const repMin = Math.max(1, parseInt($('adHocRepMin').value, 10) || 10);
       const repMax = Math.max(repMin, parseInt($('adHocRepMax').value, 10) || repMin);
       const restSec = Math.max(0, parseInt($('adHocRest').value, 10) || 60);
-      const isTimed = Boolean(preset?.isTimed);
+      const isTimed = Boolean(preset?.isTimed || preset?.isMinutes);
+      const isMinutes = Boolean(preset?.isMinutes);
       const isAssisted = Boolean(preset?.isAssisted);
       const isBand = Boolean(preset?.isBand);
       const isBodyweight = Boolean(preset?.isBodyweight);
@@ -2938,7 +3100,7 @@ import {
         sets.push({
           weight_kg: prevSet ? String(prevSet.weight_kg) : ((isBodyweight || (isTimed && !hasWeight)) ? '0' : (isBand ? '1' : '')),
           reps: prevSet ? String(prevSet.reps) : String(repMin),
-          prevText: formatPrevSetText({ isTimed, isBand, isBodyweight, hasWeight }, prevSet),
+          prevText: formatPrevSetText({ isTimed, isMinutes, isBand, isBodyweight, hasWeight }, prevSet),
           done: false,
           warmup: false,
           completed_at: null,
@@ -2955,7 +3117,7 @@ import {
         priority: 'Option',
         chain: $('adHocChain').value,
         repMin, repMax, restSec,
-        isAssisted, isTimed, isBand, isBodyweight, hasWeight, perSide,
+        isAssisted, isTimed, isMinutes, isBand, isBodyweight, hasWeight, perSide,
         cue: preset?.cue || '',
         note: preset?.note || '',
         variants: null,
@@ -2992,6 +3154,7 @@ import {
       $('editExoRest').value = item.restSec ?? 60;
       $('editExoAssisted').checked = Boolean(item.isAssisted);
       $('editExoTimed').checked = Boolean(item.isTimed);
+      $('editExoMinutes').checked = Boolean(item.isMinutes);
       $('editExoPerSide').checked = Boolean(item.perSide);
       $('editExoBand').checked = Boolean(item.isBand);
       $('editExoHasWeight').checked = Boolean(item.hasWeight);
@@ -3066,7 +3229,8 @@ import {
         repMax: Math.max(1, parseInt($('editExoRepMax').value, 10) || 12),
         restSec: Math.max(0, parseInt($('editExoRest').value, 10) || 60),
         isAssisted: $('editExoAssisted').checked,
-        isTimed: $('editExoTimed').checked,
+        isTimed: $('editExoTimed').checked || $('editExoMinutes').checked,
+        isMinutes: $('editExoMinutes').checked,
         perSide: $('editExoPerSide').checked,
         isBand: $('editExoBand').checked,
         hasWeight: $('editExoHasWeight').checked,
@@ -3087,6 +3251,9 @@ import {
         if (idx !== -1) {
           if (Array.isArray(plan.exercises[idx].phases)) {
             obj.phases = plan.exercises[idx].phases;
+          }
+          if (plan.exercises[idx].altPair) {
+            obj.altPair = plan.exercises[idx].altPair;
           }
           plan.exercises[idx] = obj;
         }
@@ -3371,6 +3538,18 @@ import {
       try { window.speechSynthesis.onvoiceschanged = pickFrenchVoice; } catch (_) {}
     }
     updateTtsToggleButton();
+
+    const cardioStatus = !isMaison ? computeCardioStatus(sessions, allSets, plans) : null;
+    const cardioBadgeEl = $('activeCardioBadge');
+    if (cardioBadgeEl) {
+      const showCardioBadge = Boolean(cardioStatus?.isDue && !isCardioCompletedInActiveWorkout());
+      cardioBadgeEl.classList.toggle('hidden', !showCardioBadge);
+      if (showCardioBadge) {
+        cardioBadgeEl.textContent = cardioStatus.neverDone
+          ? '❤️ Cardio conseillé'
+          : `❤️ Cardio (${cardioStatus.daysSinceCardio} j)`;
+      }
+    }
 
     if (activeWorkout) {
       startWorkoutClock();

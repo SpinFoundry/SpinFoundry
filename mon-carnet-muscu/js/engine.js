@@ -243,7 +243,27 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     };
   }
 
-  // Standard timed exercise heuristic (Planche latérale / Dead hang / Maison)
+  // Standard timed exercise heuristic (Planche latérale / Dead hang / Maison / Cardio min)
+  if (ex.isMinutes) {
+    const repMin = ex.repMin || 10;
+    const repMax = ex.repMax || 15;
+    const totalLastMin = lastSets.reduce((acc, s) => acc + (Number(s.reps) || 0), 0);
+    const hitGoal = totalLastMin >= repMin;
+    return {
+      status: hitGoal ? 'Objectif atteint' : 'À allonger',
+      badgeType: hitGoal ? 'ok' : 'accent',
+      showBanner: false,
+      title: '',
+      reason: `Dernier cardio : ${totalLastMin} min (cible ${repMin}–${repMax} min • ≥ 1×/semaine).`,
+      actionLabel: '',
+      suggestedWeight: 0,
+      suggestedReps: Math.max(repMin, Math.min(repMax, totalLastMin || repMin)),
+      stepKg: 0,
+      trendPerMonth,
+      daysSinceLast
+    };
+  }
+
   if (ex.isTimed) {
     const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 2);
     const repMax = ex.repMax || 30;
@@ -566,6 +586,8 @@ export function computeSessionPerfScore(plans, sessSets) {
     const w = Number(st.weight_kg) || 0;
     if (ex?.isTimed && ex?.hasWeight) {
       score += w > 0 ? w * r * mult * 0.25 : r * mult * 2;
+    } else if (ex?.isMinutes) {
+      score += r * 12;
     } else if (ex?.isTimed) {
       score += r * mult * 2;
     } else if (ex?.isBodyweight) {
@@ -858,5 +880,78 @@ export function computeHistoryPulse(sessions, insightsMap, scoresByPlan) {
     trendM,
     saunaSummary,
     daysSinceLast
+  };
+}
+
+/**
+ * Evaluates whether the user has done at least 10 minutes of Zone 2 cardio
+ * within the last 10 days (weekly cardio goal reminder).
+ */
+export function computeCardioStatus(sessions, allSets, plans, nowMs = Date.now()) {
+  const sessionMap = new Map();
+  (sessions || []).forEach((s) => sessionMap.set(s.id, s));
+
+  const cardioMinutesBySession = new Map();
+  (allSets || []).forEach((st) => {
+    if (st.is_warmup) return;
+    const ex = findPlanExercise(plans, st.exercise_id);
+    const canon = getCanonicalExerciseKey(st.exercise_id);
+    const isCardio = canon === 'cardio_z2_shared'
+      || ex?.chain === 'cardio'
+      || (ex?.isMinutes && /cardio/i.test(ex?.name || ''));
+    if (!isCardio) return;
+
+    const mins = ex?.isMinutes ? (Number(st.reps) || 0) : Math.round((Number(st.reps) || 0) / 60);
+    if (mins <= 0) return;
+    cardioMinutesBySession.set(st.session_id, (cardioMinutesBySession.get(st.session_id) || 0) + mins);
+  });
+
+  let latestQualifying = null;
+  let latestAny = null;
+
+  cardioMinutesBySession.forEach((totalMin, sessId) => {
+    const sess = sessionMap.get(sessId);
+    if (!sess) return;
+    const ts = new Date(sess.started_at).getTime();
+    if (Number.isNaN(ts)) return;
+    if (!latestAny || ts > latestAny.ts) {
+      latestAny = { ts, iso: sess.started_at, minutes: totalMin, sessionId: sessId };
+    }
+    if (totalMin >= 10 && (!latestQualifying || ts > latestQualifying.ts)) {
+      latestQualifying = { ts, iso: sess.started_at, minutes: totalMin, sessionId: sessId };
+    }
+  });
+
+  const hasSessions = (sessions || []).length > 0;
+  const weekCutoff = getPeriodCutoff('week');
+  const doneThisWeek = Boolean(
+    latestQualifying && weekCutoff && latestQualifying.ts >= weekCutoff.getTime()
+  );
+
+  if (!latestQualifying) {
+    return {
+      status: hasSessions ? 'overdue' : 'new',
+      isDue: hasSessions,
+      neverDone: true,
+      daysSinceCardio: null,
+      lastCardioAt: latestAny?.iso || null,
+      lastCardioMin: latestAny?.minutes || 0,
+      doneThisWeek: false
+    };
+  }
+
+  const elapsedDays = (nowMs - latestQualifying.ts) / 86400000;
+  const daysSinceCardio = Math.max(0, Math.floor(elapsedDays));
+  const isDue = elapsedDays > 10;
+  const status = isDue ? 'overdue' : (daysSinceCardio <= 7 ? 'ok' : 'approaching');
+
+  return {
+    status,
+    isDue,
+    neverDone: false,
+    daysSinceCardio,
+    lastCardioAt: latestQualifying.iso,
+    lastCardioMin: latestQualifying.minutes,
+    doneThisWeek
   };
 }

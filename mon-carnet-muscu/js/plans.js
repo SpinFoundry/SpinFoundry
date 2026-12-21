@@ -26,7 +26,8 @@ export const CHAIN_LABELS = {
   jambes: 'Jambes / Fessiers',
   bras: 'Bras',
   epaules: 'Épaules / Coiffe',
-  gainage: 'Gainage L5-S1'
+  gainage: 'Gainage L5-S1',
+  cardio: 'Cardio Zone 2'
 };
 
 export const BAND_LEVELS = [
@@ -47,11 +48,17 @@ export const BAND_EXERCISE_IDS = new Set([
 export const BODYWEIGHT_EXERCISE_IDS = new Set([
   'm_08_tibialis_raises',
   'm_09_shin_box',
+  'm_09b_glute_bridge',
   'm_10_fire_hydrant',
   'm_11_knuckle_raises',
   'm_12_scapular_pushups',
   'm_17_elephant_walk',
   'm_18_thoracic_ext'
+]);
+
+export const MINUTES_EXERCISE_IDS = new Set([
+  'a_cardio_z2_opt',
+  'b_cardio_z2_opt'
 ]);
 
 export const DEFAULT_PLANS = {
@@ -197,6 +204,18 @@ export const DEFAULT_PLANS = {
         isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Décompression axiale douce, ouverture scapulaire, pieds en appui léger si besoin.',
         note: 'Relâchement'
+      },
+      {
+        id: 'a_cardio_z2_opt',
+        name: 'Cardio Zone 2 (tapis incliné, vélo, rameur)',
+        block: 'OPTION CARDIO (+10–15 min)',
+        stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+        priority: 'Option',
+        chain: 'cardio',
+        sets: 1, repMin: 10, repMax: 15, defaultReps: 12, restSec: 0,
+        isAssisted: false, isTimed: true, isMinutes: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Allure conversationnelle (Zone 2 : respiration nasale ou phrases courtes possibles, ~65–75 % FC max). Idéal en fin de séance avant le sauna : marche inclinée, vélo ou rameur souple. Objectif : ≥ 1×/semaine.',
+        note: 'Tapis incliné / Vélo · 10–15 min'
       }
     ]
   },
@@ -282,14 +301,14 @@ export const DEFAULT_PLANS = {
       {
         id: 'b_hip_thrust_opt',
         name: 'Hip thrust (machine)',
-        block: 'OPTION (+6 min)',
+        block: 'BLOC B3b',
         stage: 'ÉTAPE 1 — SALLE MACHINES',
-        priority: 'Option',
+        priority: 'Socle',
         chain: 'jambes',
         sets: 3, repMin: 10, repMax: 12, restSec: 75,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Dos calé sous les omoplates, tibias verticaux en haut, contraction fessiers sans cambrer les lombaires.',
-        note: 'Optionnel'
+        note: 'Siège : '
       },
       {
         id: 'b_zottman_curl',
@@ -338,6 +357,18 @@ export const DEFAULT_PLANS = {
         isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Décompression de fin de séance (enchaîner avec le sauna ensuite si disponible).',
         note: 'Relâchement'
+      },
+      {
+        id: 'b_cardio_z2_opt',
+        name: 'Cardio Zone 2 (tapis incliné, vélo, rameur)',
+        block: 'OPTION CARDIO (+10–15 min)',
+        stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
+        priority: 'Option',
+        chain: 'cardio',
+        sets: 1, repMin: 10, repMax: 15, defaultReps: 12, restSec: 0,
+        isAssisted: false, isTimed: true, isMinutes: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Allure conversationnelle (Zone 2 : respiration nasale ou phrases courtes possibles, ~65–75 % FC max). Idéal en fin de séance avant le sauna : marche inclinée, vélo ou rameur souple. Objectif : ≥ 1×/semaine.',
+        note: 'Tapis incliné / Vélo · 10–15 min'
       }
     ]
   },
@@ -381,8 +412,9 @@ export const DEFAULT_PLANS = {
         chain: 'tirage',
         sets: 2, repMin: 12, repMax: 15, restSec: 30,
         isAssisted: false, isTimed: false, perSide: false, isBand: true, isBodyweight: false,
-        cue: 'Pause 1–2 s omoplates serrées, épaules basses.',
-        note: 'Élastique (debout) · 2 × 12–15 lents'
+        altPair: { id: 'm_03_pull_apart_x', label: '⇄ Alterne avec #3', partnerBlock: '#3' },
+        cue: 'Pause 1–2 s omoplates serrées, épaules basses. En mode Complet, inutile de cumuler #1 et #3 : alternez une séance sur deux.',
+        note: 'Élastique (debout) · 2 × 12–15 lents · ou #3'
       },
       {
         id: 'm_02_band_dislocates',
@@ -405,8 +437,9 @@ export const DEFAULT_PLANS = {
         chain: 'tirage',
         sets: 2, repMin: 8, repMax: 10, restSec: 30,
         isAssisted: false, isTimed: false, perSide: true, isBand: true, isBodyweight: false,
-        cue: "Un bras haut/extérieur, l'autre bas/extérieur ; alterner le sens.",
-        note: 'Élastique (debout) · 2 × 8–10 / diagonale'
+        altPair: { id: 'm_01_band_pull_apart', label: '⇄ Alterne avec #1', partnerBlock: '#1' },
+        cue: "Un bras haut/extérieur, l'autre bas/extérieur ; alterner le sens. À faire en remplacement de #1 une séance sur deux pour désencombrer le mode Complet.",
+        note: 'Élastique (debout) · 2 × 8–10 / diag. · alterne avec #1'
       },
       {
         id: 'm_04_bow_thoracic',
@@ -481,6 +514,18 @@ export const DEFAULT_PLANS = {
         note: 'Sol (assis) · 2 × 8 passages lents'
       },
       {
+        id: 'm_09b_glute_bridge',
+        name: 'Pont fessier (Glute Bridge)',
+        block: '#9b',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Socle',
+        chain: 'jambes',
+        sets: 2, repMin: 10, repMax: 12, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: true,
+        cue: 'Dos au sol, pieds à plat largeur hanches ; rétroversion du bassin, monter en contractant fort les fessiers, pause 2 s en haut sans cambrer L5-S1. (Variante unilatérale si trop facile).',
+        note: 'Sol (dos au sol) · 2 × 10–12 lents (pause 2 s)'
+      },
+      {
         id: 'm_10_fire_hydrant',
         name: 'Fire Hydrant lent',
         block: '#10',
@@ -513,8 +558,9 @@ export const DEFAULT_PLANS = {
         chain: 'gainage',
         sets: 2, repMin: 15, repMax: 30, defaultReps: 20, restSec: 30,
         isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
-        cue: 'Doigts écartés, regard devant les mains (jamais vers les pieds), genoux haut sur les triceps ; pousser fort le sol. Coussin devant si besoin.',
-        note: 'Sol / tapis · 2 × 15–30 s'
+        altPair: { id: 'm_12b_pseudo_planche_lean', label: '⇄ Alterne avec #12b', partnerBlock: '#12b' },
+        cue: 'Doigts écartés, regard devant les mains (jamais vers les pieds), genoux haut sur les triceps ; pousser fort le sol. Coussin devant si besoin. Alternez avec #12b Pseudo-Planche Lean (1 des 2 par séance).',
+        note: 'Sol / tapis · 2 × 15–30 s · alterne avec #12b'
       },
       {
         id: 'm_12_scapular_pushups',
@@ -537,8 +583,9 @@ export const DEFAULT_PLANS = {
         chain: 'poussee',
         sets: 2, repMin: 15, repMax: 20, defaultReps: 15, restSec: 45,
         isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
-        cue: "Poignées en prise neutre (ou légèrement tournées vers l'extérieur pour ouvrir les épaules). Planche haute, fessiers serrés + légère rétroversion du bassin (hollow body : zéro creux lombaire pour L5-S1). Pousse le sol vers le bas pour arrondir légèrement le haut du dos (protraction), puis avance doucement les épaules devant les mains. À ~90 kg, quelques cm suffisent au début : recule dès que les lombaires creusent ou que les coudes se plient.",
-        note: 'Poignées (sol) · 2–3 × 15–20 s (repos 45 s)'
+        altPair: { id: 'm_11b_crow_pose', label: '⇄ Alterne avec #11b', partnerBlock: '#11b' },
+        cue: "Poignées en prise neutre (ou légèrement tournées vers l'extérieur pour ouvrir les épaules). Planche haute, fessiers serrés + légère rétroversion du bassin (hollow body : zéro creux lombaire pour L5-S1). Pousse le sol vers le bas pour arrondir légèrement le haut du dos (protraction), puis avance doucement les épaules devant les mains. À ~90 kg, quelques cm suffisent au début : recule dès que les lombaires creusent ou que les coudes se plient. Alternez avec #11b Corbeau.",
+        note: 'Poignées (sol) · 2–3 × 15–20 s · alterne avec #11b'
       },
       {
         id: 'm_13_chevalier_3t',
@@ -637,7 +684,9 @@ export const EXERCISE_ALIASES = {
   a_leg_curl_opt: 'leg_curl_shared',
   b_leg_curl: 'leg_curl_shared',
   a_dead_hang: 'dead_hang_shared',
-  b_dead_hang: 'dead_hang_shared'
+  b_dead_hang: 'dead_hang_shared',
+  a_cardio_z2_opt: 'cardio_z2_shared',
+  b_cardio_z2_opt: 'cardio_z2_shared'
 };
 
 export const PRESET_EXERCISE_LIBRARY = [
@@ -727,6 +776,16 @@ export function hydratePlanDefaults(plans) {
       if (stage2Idx !== -1) listB.splice(stage2Idx, 0, copy);
       else listB.push(copy);
     }
+    const existingHipThrust = listB.find((e) => e.id === 'b_hip_thrust_opt');
+    if (existingHipThrust && existingHipThrust.priority === 'Option' && existingHipThrust.block === 'OPTION (+6 min)') {
+      existingHipThrust.priority = 'Socle';
+      existingHipThrust.block = 'BLOC B3b';
+      if (existingHipThrust.note === 'Optionnel') existingHipThrust.note = 'Siège : ';
+    }
+    if (!listB.some((e) => e.id === 'b_cardio_z2_opt')) {
+      const defCardioB = DEFAULT_PLANS.B.exercises.find((e) => e.id === 'b_cardio_z2_opt');
+      if (defCardioB) listB.push(JSON.parse(JSON.stringify(defCardioB)));
+    }
   }
 
   if (plans.A && typeof plans.A.warmup === 'string' && !plans.A.warmup.toLowerCase().includes('halo')) {
@@ -750,6 +809,10 @@ export function hydratePlanDefaults(plans) {
     } else if (existingSuitcase.hasWeight === undefined) {
       existingSuitcase.hasWeight = true;
     }
+    if (!listA.some((e) => e.id === 'a_cardio_z2_opt')) {
+      const defCardioA = DEFAULT_PLANS.A.exercises.find((e) => e.id === 'a_cardio_z2_opt');
+      if (defCardioA) listA.push(JSON.parse(JSON.stringify(defCardioA)));
+    }
   }
 
   if (!plans.M || !Array.isArray(plans.M.exercises) || plans.M.exercises.length === 0) {
@@ -762,6 +825,18 @@ export function hydratePlanDefaults(plans) {
     }
 
     const listM = plans.M.exercises;
+    if (!listM.some((e) => e.id === 'm_09b_glute_bridge')) {
+      const defBridge = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_09b_glute_bridge');
+      if (defBridge) {
+        const shinIdx = listM.findIndex((e) => e.id === 'm_09_shin_box');
+        const fhIdx = listM.findIndex((e) => e.id === 'm_10_fire_hydrant');
+        const copy = JSON.parse(JSON.stringify(defBridge));
+        if (shinIdx !== -1) listM.splice(shinIdx + 1, 0, copy);
+        else if (fhIdx !== -1) listM.splice(fhIdx, 0, copy);
+        else listM.push(copy);
+      }
+    }
+
     if (!listM.some((e) => e.id === 'm_11b_crow_pose')) {
       const defCrow = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_11b_crow_pose');
       if (defCrow) {
@@ -785,6 +860,17 @@ export function hydratePlanDefaults(plans) {
         else listM.push(copy);
       }
     }
+
+    // Backfill clear alternation pairs on Maison exercises for existing configs
+    const defAltMap = new Map();
+    DEFAULT_PLANS.M.exercises.forEach((d) => {
+      if (d.altPair) defAltMap.set(d.id, d.altPair);
+    });
+    listM.forEach((ex) => {
+      if (ex.altPair === undefined && defAltMap.has(ex.id)) {
+        ex.altPair = JSON.parse(JSON.stringify(defAltMap.get(ex.id)));
+      }
+    });
   }
 
   ['A', 'B', 'M'].forEach((pKey) => {
@@ -794,6 +880,9 @@ export function hydratePlanDefaults(plans) {
       }
       if (BODYWEIGHT_EXERCISE_IDS.has(ex.id) && ex.isBodyweight === undefined) {
         ex.isBodyweight = true;
+      }
+      if (MINUTES_EXERCISE_IDS.has(ex.id) && ex.isMinutes === undefined) {
+        ex.isMinutes = true;
       }
     });
   });
@@ -908,7 +997,7 @@ export function formatTimeFr(iso) {
 }
 
 export function formatTargetRange(ex) {
-  const unit = ex.isTimed ? 's' : '';
+  const unit = ex.isMinutes ? ' min' : (ex.isTimed ? 's' : '');
   const side = ex.perSide ? ' / côté' : '';
   const range = ex.repMin === ex.repMax ? `${ex.repMin}${unit}` : `${ex.repMin}–${ex.repMax}${unit}`;
   const setsCount = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 3);
@@ -928,6 +1017,9 @@ export function formatBandLabel(val, withDot = false) {
 
 export function formatPrevSetText(ex, prevSet) {
   if (!prevSet) return '—';
+  if (ex?.isMinutes) {
+    return `${prevSet.reps} min`;
+  }
   if (ex?.isTimed) {
     const w = Number(prevSet.weight_kg) || 0;
     if (ex?.hasWeight && w > 0) return `${w}kg·${prevSet.reps}s`;

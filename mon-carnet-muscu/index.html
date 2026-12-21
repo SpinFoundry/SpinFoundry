@@ -89,6 +89,8 @@
             Tous les exercices (y compris les blocs <strong style="color:var(--warn);">Option</strong>) sont chargés par défaut : faites-les ou zappez-les en 1 tap selon votre temps.
           </div>
 
+          <div id="cardioReminderBox" class="hidden" style="margin: 10px 0 10px;"></div>
+
           <div class="grid-2" style="margin-top:10px;">
             <button type="button" class="og-btn og-btn-primary" id="btnStartA" style="padding:12px;">
               <span>Lancer Séance A</span>
@@ -110,6 +112,8 @@
               </p>
             </div>
           </div>
+          <div id="cardioReminderBox" class="hidden" style="margin: 10px 0 10px;"></div>
+
           <div class="grid-2" style="margin-top:10px;">
             <button type="button" class="og-btn og-btn-maison" id="btnStartM" style="padding:11px;">
               <span>🏠 Complète (~35 min)</span>
@@ -160,6 +164,7 @@
                 <button type="button" class="og-btn og-btn-xs" id="btnWakeLock" title="Garder l'écran allumé">☀️ Écran</button>
                 <button type="button" class="og-btn og-btn-xs" id="btnTtsToggle" title="Annonces vocales (Text-to-Speech)">🔊 Voix ON</button>
                 <button type="button" class="og-btn og-btn-xs hidden" id="btnToggleRush" title="Basculer entre Complète et Rush">⚡ Rush</button>
+                <button type="button" class="og-badge og-badge-cardio-due hidden" id="activeCardioBadge" title="Voir l'option Cardio en fin de séance" style="cursor:pointer;">❤️ Cardio conseillé</button>
               </div>
               <h2 class="og-h2" style="margin-top:6px;" id="activePlanTitle">Séance A</h2>
             </div>
@@ -520,6 +525,7 @@
               <option value="bras">Bras</option>
               <option value="epaules">Épaules / Coiffe</option>
               <option value="gainage">Gainage L5-S1</option>
+              <option value="cardio">Cardio Zone 2</option>
             </select>
           </div>
         </div>
@@ -530,11 +536,11 @@
             <input type="number" id="editExoSets" class="og-input" min="1" max="10" required>
           </div>
           <div class="field-group">
-            <label class="field-label" for="editExoRepMin">Min reps/sec</label>
+            <label class="field-label" for="editExoRepMin">Min reps/durée</label>
             <input type="number" id="editExoRepMin" class="og-input" min="1" max="300" required>
           </div>
           <div class="field-group">
-            <label class="field-label" for="editExoRepMax">Max reps/sec</label>
+            <label class="field-label" for="editExoRepMax">Max reps/durée</label>
             <input type="number" id="editExoRepMax" class="og-input" min="1" max="300" required>
           </div>
         </div>
@@ -550,6 +556,9 @@
           </label>
           <label class="flex-row" style="font-size:12px;cursor:pointer;">
             <input type="checkbox" id="editExoTimed"> Durée (sec)
+          </label>
+          <label class="flex-row" style="font-size:12px;cursor:pointer;">
+            <input type="checkbox" id="editExoMinutes"> Durée (min)
           </label>
           <label class="flex-row" style="font-size:12px;cursor:pointer;">
             <input type="checkbox" id="editExoPerSide"> Par côté
@@ -622,6 +631,7 @@
               <option value="bras">Bras</option>
               <option value="epaules">Épaules / Coiffe</option>
               <option value="gainage">Gainage L5-S1</option>
+              <option value="cardio">Cardio Zone 2</option>
             </select>
           </div>
           <div class="field-group">

@@ -240,12 +240,16 @@ export function buildTimedSteps(ex, sIdx, durationSec, options = {}) {
     return steps;
   }
 
+  const spokenDuration = ex.isMinutes
+    ? `${Math.max(1, Math.round(durationSec / 60))} minutes`
+    : `${durationSec} secondes`;
+
   steps.push({
     kind: 'hold',
     badge: 'EN COURS',
     sub: ex.cue || 'Respiration fluide et contrôle',
     sec: durationSec,
-    speech: `C’est parti ! ${durationSec} secondes.`,
+    speech: `C’est parti ! ${spokenDuration}.`,
     sound: 'go'
   });
   return steps;
