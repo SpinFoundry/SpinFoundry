@@ -45,7 +45,8 @@
     subscriptions: ['netflix', 'prime', 'crunchyroll'],
     customShortcuts: [],
     tmdbKeyOverride: '',
-    rawgKeyOverride: ''
+    rawgKeyOverride: '',
+    omdbKeyOverride: ''
   };
 
   const state = {
@@ -55,7 +56,7 @@
     userId: 'usr_perso',
     pinHash: '',
     syncStatus: 'local', // local | syncing | synced | locked
-    serverKeys: { tmdb: false, rawg: false },
+    serverKeys: { tmdb: false, rawg: false, omdb: false },
     activeTab: 'library',
     viewMode: 'grid', // grid | list
     filters: {
@@ -175,6 +176,7 @@
     const headers = {};
     if (state.settings.tmdbKeyOverride) headers['X-TMDB-Key'] = state.settings.tmdbKeyOverride.trim();
     if (state.settings.rawgKeyOverride) headers['X-RAWG-Key'] = state.settings.rawgKeyOverride.trim();
+    if (state.settings.omdbKeyOverride) headers['X-OMDB-Key'] = state.settings.omdbKeyOverride.trim();
     return headers;
   }
 
@@ -278,7 +280,8 @@
             ...data.settings,
             // Preserve local API key overrides if cloud doesn't store them
             tmdbKeyOverride: data.settings.tmdbKeyOverride ?? state.settings.tmdbKeyOverride ?? '',
-            rawgKeyOverride: data.settings.rawgKeyOverride ?? state.settings.rawgKeyOverride ?? ''
+            rawgKeyOverride: data.settings.rawgKeyOverride ?? state.settings.rawgKeyOverride ?? '',
+            omdbKeyOverride: data.settings.omdbKeyOverride ?? state.settings.omdbKeyOverride ?? ''
           };
         }
         saveLocalState();
@@ -334,10 +337,73 @@
     if (!el) return;
     const tmdbReady = state.serverKeys.tmdb || Boolean(state.settings.tmdbKeyOverride);
     const rawgReady = state.serverKeys.rawg || Boolean(state.settings.rawgKeyOverride);
+    const omdbReady = state.serverKeys.omdb || Boolean(state.settings.omdbKeyOverride);
     el.innerHTML = [
-      `<span style="margin-right:0.8rem;">TMDB (Films/Séries + Streaming FR) : <strong style="color:${tmdbReady ? 'var(--mm-accent)' : 'var(--mm-amber)'};">${state.serverKeys.tmdb ? 'Clé Cloudflare active' : tmdbReady ? 'Clé perso active' : 'Non configurée'}</strong></span>`,
-      `<span>RAWG (Jeux multi-plateformes) : <strong style="color:${rawgReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.rawg ? 'Clé Cloudflare active' : rawgReady ? 'Clé perso active' : 'Fallback Steam actif'}</strong></span>`
+      `<span style="margin-right:0.8rem;">TMDB : <strong style="color:${tmdbReady ? 'var(--mm-accent)' : 'var(--mm-amber)'};">${state.serverKeys.tmdb ? 'Clé Cloudflare active' : tmdbReady ? 'Clé perso active' : 'Non configurée'}</strong></span>`,
+      `<span style="margin-right:0.8rem;">OMDb (IMDb/RT/MC) : <strong style="color:${omdbReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.omdb ? 'Clé Cloudflare active' : omdbReady ? 'Clé perso active' : 'Optionnel'}</strong></span>`,
+      `<span>RAWG : <strong style="color:${rawgReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.rawg ? 'Clé Cloudflare active' : rawgReady ? 'Clé perso active' : 'Fallback Steam actif'}</strong></span>`
     ].join('');
+  }
+
+  // ── Community Ratings & Global Average Helpers ───────────────
+  function formatVotes(n) {
+    const num = Number(n);
+    if (!Number.isFinite(num) || num <= 0) return '';
+    if (num >= 1000000) return `${(num / 1000000).toFixed(1).replace('.', ',')}M`;
+    if (num >= 1000) return `${(num / 1000).toFixed(1).replace('.', ',')}k`;
+    return String(Math.round(num));
+  }
+
+  function scoreTierClass(score10) {
+    const s = Number(score10);
+    if (!Number.isFinite(s) || s <= 0) return '';
+    if (s >= 7.5) return 'mm-score-high';
+    if (s >= 5.5) return 'mm-score-mid';
+    return 'mm-score-low';
+  }
+
+  function mergeRatingsPayload(existing, incoming) {
+    const bySource = new Map();
+    const ingest = (arr) => {
+      for (const s of (arr || [])) {
+        if (!s || !s.source) continue;
+        const sc = Number(s.score10);
+        if (!Number.isFinite(sc) || sc <= 0) continue;
+        bySource.set(String(s.source).toLowerCase(), {
+          source: String(s.source),
+          score10: Math.round(sc * 10) / 10,
+          display: s.display || `${(Math.round(sc * 10) / 10).toFixed(1)}/10`,
+          votes: Number(s.votes) > 0 ? Math.round(Number(s.votes)) : null,
+          url: safeUrl(s.url || '')
+        });
+      }
+    };
+    ingest(existing?.sources);
+    ingest(incoming?.sources);
+    const sources = Array.from(bySource.values());
+    const globalAverage10 = sources.length > 0
+      ? Math.round((sources.reduce((sum, s) => sum + s.score10, 0) / sources.length) * 10) / 10
+      : null;
+    return {
+      sources,
+      globalAverage10,
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  function getGlobalRatingInfo(item) {
+    const r = item?.ratings || {};
+    const sources = Array.isArray(r.sources) ? r.sources : [];
+    let avg = Number(r.globalAverage10);
+    if ((!Number.isFinite(avg) || avg <= 0) && sources.length > 0) {
+      avg = Math.round((sources.reduce((sum, s) => sum + (Number(s.score10) || 0), 0) / sources.length) * 10) / 10;
+    }
+    if (!Number.isFinite(avg) || avg <= 0) return null;
+    return {
+      avg,
+      count: sources.length || 1,
+      tier: scoreTierClass(avg)
+    };
   }
 
   // ── Subscription Matching Helpers ────────────────────────────
@@ -528,6 +594,8 @@
           return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
         case 'rating_desc':
           return (Number(b.rating) || 0) - (Number(a.rating) || 0) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+        case 'global_rating_desc':
+          return (getGlobalRatingInfo(b)?.avg || 0) - (getGlobalRatingInfo(a)?.avg || 0) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
         case 'finished_desc':
           return String(b.finishedAt || '').localeCompare(String(a.finishedAt || ''));
         case 'year_desc':
@@ -634,6 +702,7 @@
         const prog = item.status === 'in_progress' ? getProgressSummary(item) : null;
         const matchedSubs = getMatchingUserProviders(item);
         const subText = matchedSubs.length ? `· ▶ ${matchedSubs.slice(0, 2).map((p) => p.name).join(', ')}` : '';
+        const gInfo = getGlobalRatingInfo(item);
         return `
           <article class="mm-list-row" data-open-id="${escapeHtml(item.id)}" tabindex="0">
             <div class="mm-list-thumb">${safeUrl(item.coverUrl) ? `<img src="${escapeHtml(safeUrl(item.coverUrl))}" alt="" loading="lazy">` : meta.icon}</div>
@@ -655,6 +724,7 @@
                 ${item.rating ? renderStarsText(item.rating) : '<span style="color:var(--mm-muted);font-weight:500;">—</span>'}
                 ${item.isFavorite ? '<span class="mm-heart-mini">♥</span>' : ''}
               </div>
+              ${gInfo ? `<span class="mm-global-inline ${gInfo.tier}" title="Moyenne globale (${gInfo.count} source${gInfo.count > 1 ? 's' : ''})">Moy. ${gInfo.avg.toFixed(1)}/10</span>` : ''}
               ${item.finishedAt ? `<span style="font-size:0.7rem;color:var(--mm-muted);">${escapeHtml(item.finishedAt)}</span>` : ''}
             </div>
           </article>
@@ -666,6 +736,7 @@
         const st = STATUS_META[item.status] || STATUS_META.wishlist;
         const prog = item.status === 'in_progress' ? getProgressSummary(item) : null;
         const matchedSubs = getMatchingUserProviders(item).slice(0, 2);
+        const gInfo = getGlobalRatingInfo(item);
 
         return `
           <article class="mm-card" data-open-id="${escapeHtml(item.id)}" tabindex="0">
@@ -677,6 +748,7 @@
                   ${matchedSubs.map((p) => `<span class="mm-sub-dot">${safeUrl(p.logo) ? `<img src="${escapeHtml(safeUrl(p.logo))}" alt="${escapeHtml(p.name)}">` : '▶'}</span>`).join('')}
                 </div>
               ` : ''}
+              ${gInfo ? `<span class="mm-global-badge ${gInfo.tier} ${prog ? 'has-progress' : ''}" title="Moyenne globale (${gInfo.count} source${gInfo.count > 1 ? 's' : ''})">${gInfo.avg.toFixed(1)}</span>` : ''}
               ${prog ? `
                 <div class="mm-progress-strip">
                   <div>${escapeHtml(prog.text)}</div>
@@ -926,6 +998,10 @@
     const avgRating = rated.length
       ? (rated.reduce((acc, it) => acc + Number(it.rating), 0) / rated.length).toFixed(2)
       : '—';
+    const withPublicScore = (year === 'all' ? state.items : completed).map((it) => getGlobalRatingInfo(it)).filter(Boolean);
+    const avgPublic10 = withPublicScore.length
+      ? (withPublicScore.reduce((acc, g) => acc + g.avg, 0) / withPublicScore.length).toFixed(1)
+      : '—';
     const favCount = (year === 'all' ? state.items : completed).filter((it) => it.isFavorite).length;
     const inProgressCount = state.items.filter((it) => it.status === 'in_progress').length;
     const wishlistCount = state.items.filter((it) => it.status === 'wishlist').length;
@@ -953,8 +1029,9 @@
           <div class="mm-kpi-value" style="color:var(--mm-accent);">${completed.length}</div>
         </div>
         <div class="mm-kpi-card">
-          <div class="mm-kpi-label">Note moyenne</div>
+          <div class="mm-kpi-label">Ma moyenne</div>
           <div class="mm-kpi-value">${avgRating}<span style="font-size:0.9rem;color:var(--mm-muted);">/5</span></div>
+          ${avgPublic10 !== '—' ? `<div style="font-size:0.68rem;color:var(--mm-muted);margin-top:0.2rem;">Public : ${avgPublic10}/10</div>` : ''}
         </div>
         <div class="mm-kpi-card">
           <div class="mm-kpi-label">Coups de cœur ♥</div>
@@ -1055,6 +1132,7 @@
     if (!stage) return;
     const meta = MEDIA_TYPES[item.mediaType] || MEDIA_TYPES.movie;
     const subs = getMatchingUserProviders(item);
+    const gInfo = getGlobalRatingInfo(item);
 
     stage.innerHTML = `
       <div class="mm-winner-card">
@@ -1064,6 +1142,7 @@
           <h2 style="margin:0;font-size:1.25rem;">${escapeHtml(item.title)}</h2>
           <div style="font-size:0.8rem;color:var(--mm-muted);margin-top:0.25rem;">
             ${meta.icon} ${meta.label}${item.releaseYear ? ' · ' + item.releaseYear : ''}${item.runtimeInfo ? ' · ' + escapeHtml(item.runtimeInfo) : ''}
+            ${gInfo ? ` · <span class="mm-global-inline ${gInfo.tier}">Moy. ${gInfo.avg.toFixed(1)}/10</span>` : ''}
           </div>
           ${subs.length ? `
             <div style="margin-top:0.6rem;display:flex;justify-content:center;flex-wrap:wrap;gap:0.4rem;">
@@ -1161,6 +1240,7 @@
     const cardHtml = (item, side) => {
       const meta = MEDIA_TYPES[item.mediaType] || MEDIA_TYPES.movie;
       const subs = getMatchingUserProviders(item);
+      const gInfo = getGlobalRatingInfo(item);
       return `
         <button type="button" class="mm-duel-card" data-duel-pick="${side}">
           <div class="mm-duel-poster">${renderPosterInner(item)}</div>
@@ -1168,6 +1248,7 @@
           <span style="font-size:0.75rem;color:var(--mm-muted);margin-top:0.2rem;">
             ${meta.icon} ${meta.short}${item.releaseYear ? ' · ' + item.releaseYear : ''}${item.runtimeInfo ? ' · ' + escapeHtml(item.runtimeInfo) : ''}
           </span>
+          ${gInfo ? `<span class="mm-global-inline ${gInfo.tier}" style="margin-top:0.35rem;">Moy. ${gInfo.avg.toFixed(1)}/10 (${gInfo.count} src)</span>` : ''}
           ${subs.length ? `<span style="font-size:0.72rem;color:var(--mm-accent);margin-top:0.35rem;">▶ ${escapeHtml(subs.map((s) => s.name).join(', '))}</span>` : ''}
           <span style="font-size:0.68rem;color:var(--mm-muted);margin-top:0.55rem;">Touche ${side === 'A' ? '←' : '→'}</span>
         </button>
@@ -1425,14 +1506,17 @@
     });
   }
 
-  async function enrichItemDetails(item) {
-    if (!item.externalId && item.mediaType !== 'anime') return item;
+  async function enrichItemDetails(item, extra = {}) {
+    if (!item.externalId && !item.title) return item;
     try {
       const params = new URLSearchParams({
         action: 'details',
         type: item.mediaType,
         id: item.externalId || '',
+        source: item.externalSource || '',
+        malId: extra.malId || '',
         title: item.title || '',
+        creator: item.creator || '',
         year: item.releaseYear ? String(item.releaseYear) : ''
       });
       const res = await fetch(`/api/media-search?${params.toString()}`, { headers: getSearchHeaders() });
@@ -1441,8 +1525,11 @@
       const d = data?.details;
       if (!d) return item;
 
+      if (d.externalSource && !item.externalSource) item.externalSource = d.externalSource;
+      if (d.externalId && !item.externalId) item.externalId = d.externalId;
       if (d.creator && !item.creator) item.creator = d.creator;
       if (d.runtimeInfo && !item.runtimeInfo) item.runtimeInfo = d.runtimeInfo;
+      if (d.releaseYear && !item.releaseYear) item.releaseYear = d.releaseYear;
       if (d.synopsis && (!item.synopsis || item.mediaType === 'movie' || item.mediaType === 'tv')) item.synopsis = d.synopsis;
       if (d.frSynopsis && item.mediaType === 'anime') item.synopsis = d.frSynopsis;
       if (Array.isArray(d.genres) && d.genres.length) item.genres = d.genres;
@@ -1457,6 +1544,9 @@
           ...d.watchProviders,
           externalLinks: d.watchProviders.externalLinks || existingLinks
         };
+      }
+      if (d.ratings) {
+        item.ratings = mergeRatingsPayload(item.ratings, d.ratings);
       }
     } catch (_) {
       // Non-blocking enrichment
@@ -1487,6 +1577,7 @@
       tags: [],
       progress: result.progressDefaults ? { ...result.progressDefaults } : {},
       watchProviders: result.watchProviders || {},
+      ratings: result.ratings || { sources: [], globalAverage10: null },
       rewatchCount: 0,
       finishedAt: status === 'completed' ? todayYmd() : null,
       createdAt: now,
@@ -1494,7 +1585,7 @@
     };
 
     if (result.needsDetails) {
-      newItem = await enrichItemDetails(newItem);
+      newItem = await enrichItemDetails(newItem, { malId: result.malId || '' });
     }
 
     state.items.unshift(newItem);
@@ -1624,6 +1715,9 @@
     $('detailGenres').innerHTML = (d.genres || []).map((g) => `<span class="mm-genre-chip">${escapeHtml(g)}</span>`).join('');
     $('detailSynopsis').textContent = d.synopsis || '';
     $('detailSynopsis').classList.toggle('hidden', !d.synopsis);
+
+    // Public multi-source ratings & global average
+    renderDetailRatings();
 
     // Status pills
     document.querySelectorAll('#detailStatusGroup [data-detail-status]').forEach((btn) => {
@@ -1780,6 +1874,54 @@
         renderDetailTags();
       });
     });
+  }
+
+  function renderDetailRatings() {
+    const d = state.detail.draft;
+    const area = $('detailRatingsArea');
+    if (!d || !area) return;
+
+    const sources = Array.isArray(d.ratings?.sources) ? d.ratings.sources : [];
+    const gInfo = getGlobalRatingInfo(d);
+
+    if (!sources.length && !gInfo) {
+      area.innerHTML = `
+        <div class="mm-ratings-box">
+          <div style="font-size:0.78rem;color:var(--mm-muted);">
+            Aucune note publique enregistrée pour l'instant. Clique sur <strong>« ↻ Actualiser les notes »</strong> pour récupérer les notes disponibles (TMDB, IMDb, Rotten Tomatoes, Metacritic, TVMaze, AniList, MyAnimeList, Google Books, Open Library, Steam, RAWG) et calculer la moyenne globale.
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const avgDisplay = gInfo ? gInfo.avg.toFixed(1) : '—';
+    const avgTier = gInfo ? gInfo.tier : '';
+
+    const chipsHtml = sources.map((s) => {
+      const tier = scoreTierClass(s.score10);
+      const votesTxt = formatVotes(s.votes);
+      const inner = `
+        <span class="mm-rating-chip-src">${escapeHtml(s.source)}</span>
+        <span class="mm-rating-chip-val ${tier}">${escapeHtml(s.display || `${Number(s.score10).toFixed(1)}/10`)}</span>
+        <span class="mm-rating-chip-votes">${votesTxt ? `${votesTxt} avis` : `≈ ${Number(s.score10).toFixed(1)}/10`}</span>
+      `;
+      const href = safeUrl(s.url || '');
+      return href
+        ? `<a class="mm-rating-chip" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`
+        : `<div class="mm-rating-chip">${inner}</div>`;
+    }).join('');
+
+    area.innerHTML = `
+      <div class="mm-ratings-box">
+        <div class="mm-global-avg-pill ${avgTier}">
+          <span class="mm-rating-chip-src">Moyenne globale</span>
+          <span class="mm-global-avg-num ${avgTier}">${avgDisplay}<span style="font-size:0.78rem;color:var(--mm-muted);font-weight:600;">/10</span></span>
+          <span class="mm-global-avg-sub">${sources.length} source${sources.length > 1 ? 's' : ''}</span>
+        </div>
+        <div class="mm-ratings-sources">${chipsHtml}</div>
+      </div>
+    `;
   }
 
   function renderDetailProviders() {
@@ -1940,6 +2082,7 @@
       : 'Aucun PIN saisi sur cet appareil (laisse vide si ta base D1 n\'est pas verrouillée).';
     $('inputTmdbKey').value = state.settings.tmdbKeyOverride || '';
     $('inputRawgKey').value = state.settings.rawgKeyOverride || '';
+    $('inputOmdbKey').value = state.settings.omdbKeyOverride || '';
 
     renderSubscriptionsEditor();
     renderCustomShortcutsEditor();
@@ -1999,6 +2142,7 @@
   async function saveSettingsAndSync() {
     state.settings.tmdbKeyOverride = ($('inputTmdbKey')?.value || '').trim();
     state.settings.rawgKeyOverride = ($('inputRawgKey')?.value || '').trim();
+    state.settings.omdbKeyOverride = ($('inputOmdbKey')?.value || '').trim();
     saveLocalState();
     updateApiConfigDisplay();
     renderAll();
@@ -2445,15 +2589,48 @@
       copyToClipboard(text, 'Review copiée !');
     });
 
-    $('btnRefreshProviders')?.addEventListener('click', async () => {
+    const refreshCurrentItemMetadata = async (triggerBtn, labelDone) => {
       const d = state.detail.draft;
       if (!d) return;
-      const btn = $('btnRefreshProviders');
-      btn.textContent = 'Actualisation…';
+      const origText = triggerBtn.textContent;
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = 'Actualisation…';
       await enrichItemDetails(d);
-      btn.textContent = '↻ Actualiser';
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = origText;
+      renderDetailRatings();
       renderDetailProviders();
-      showToast('Plateformes FR actualisées !');
+      showToast(labelDone);
+    };
+
+    $('btnRefreshRatings')?.addEventListener('click', () => {
+      refreshCurrentItemMetadata($('btnRefreshRatings'), 'Notes publiques et moyenne globale actualisées !');
+    });
+
+    $('btnRefreshProviders')?.addEventListener('click', () => {
+      refreshCurrentItemMetadata($('btnRefreshProviders'), 'Plateformes FR et notes actualisées !');
+    });
+
+    $('btnBatchRefreshRatings')?.addEventListener('click', async () => {
+      if (!state.items.length) {
+        showToast('Ta bibliothèque est vide.');
+        return;
+      }
+      const btn = $('btnBatchRefreshRatings');
+      btn.disabled = true;
+      let done = 0;
+      for (const item of state.items) {
+        btn.textContent = `Actualisation… (${done + 1}/${state.items.length})`;
+        await enrichItemDetails(item);
+        item.updatedAt = new Date().toISOString();
+        done++;
+      }
+      saveLocalState();
+      renderAll();
+      await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
+      btn.disabled = false;
+      btn.textContent = '↻ Actualiser les notes de toute ma bibliothèque';
+      showToast(`Notes et moyennes globales actualisées pour ${done} médias !`);
     });
 
     $('btnEditMetadata')?.addEventListener('click', () => {

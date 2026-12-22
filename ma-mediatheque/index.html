@@ -131,7 +131,8 @@
             <select id="sortSelect" class="mm-select" aria-label="Trier par">
               <option value="updated_desc">Récemment modifié</option>
               <option value="created_desc">Dernier ajouté</option>
-              <option value="rating_desc">Meilleure note</option>
+              <option value="rating_desc">Ma meilleure note</option>
+              <option value="global_rating_desc">Meilleure moyenne globale</option>
               <option value="finished_desc">Date de fin</option>
               <option value="year_desc">Année de sortie</option>
               <option value="title_asc">Titre (A-Z)</option>
@@ -398,6 +399,15 @@
         <!-- Synopsis -->
         <p id="detailSynopsis" style="margin:0 0 1rem;font-size:0.82rem;line-height:1.55;color:var(--mm-ink-2);"></p>
 
+        <!-- Public Ratings & Global Average -->
+        <div class="mm-section">
+          <div class="mm-section-label">
+            <span>Notes publiques &amp; moyenne globale</span>
+            <button type="button" id="btnRefreshRatings" class="mm-btn mm-btn-sm mm-btn-ghost">↻ Actualiser les notes</button>
+          </div>
+          <div id="detailRatingsArea"></div>
+        </div>
+
         <!-- Status selector -->
         <div class="mm-section">
           <div class="mm-section-label">Statut</div>
@@ -537,18 +547,26 @@
           <div class="mm-form-grid mm-form-grid-2">
             <div class="mm-field">
               <label for="inputTmdbKey">Clé TMDB (v3 ou Bearer Token v4)</label>
-              <input type="password" id="inputTmdbKey" class="mm-input" placeholder="Optionnel si TMDB_API_KEY est sur Cloudflare">
+              <input type="password" id="inputTmdbKey" class="mm-input" placeholder="Optionnel si TMDB_ACCESS_TOKEN / TMDB_API est sur Cloudflare">
             </div>
             <div class="mm-field">
               <label for="inputRawgKey">Clé RAWG (jeux PS/Switch/Xbox/PC)</label>
               <input type="password" id="inputRawgKey" class="mm-input" placeholder="Optionnel si RAWG_API_KEY est sur Cloudflare">
             </div>
+            <div class="mm-field">
+              <label for="inputOmdbKey">Clé OMDb (IMDb, Rotten Tomatoes, Metacritic)</label>
+              <input type="password" id="inputOmdbKey" class="mm-input" placeholder="Optionnel si OMDB_API_KEY est sur Cloudflare">
+            </div>
           </div>
           <p style="margin:0.5rem 0 0;font-size:0.72rem;color:var(--mm-muted);">
-            AniList (Anime), Google Books &amp; Open Library (Livres) et Steam (Jeux PC) fonctionnent sans aucune clé.
-            <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer" style="color:var(--mm-blue);">Créer une clé TMDB</a> ·
-            <a href="https://rawg.io/apidocs" target="_blank" rel="noopener noreferrer" style="color:var(--mm-blue);">Créer une clé RAWG</a>
+            AniList + MyAnimeList (Anime), TVMaze (Séries), Google Books + Open Library (Livres) et Steam (Jeux) fonctionnent sans aucune clé.
+            <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer" style="color:var(--mm-blue);">TMDB</a> ·
+            <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener noreferrer" style="color:var(--mm-blue);">OMDb (IMDb/RT)</a> ·
+            <a href="https://rawg.io/apidocs" target="_blank" rel="noopener noreferrer" style="color:var(--mm-blue);">RAWG</a>
           </p>
+          <div style="margin-top:0.65rem;">
+            <button type="button" id="btnBatchRefreshRatings" class="mm-btn mm-btn-sm">↻ Actualiser les notes de toute ma bibliothèque</button>
+          </div>
         </div>
 
         <!-- 4. Custom Search Shortcuts -->

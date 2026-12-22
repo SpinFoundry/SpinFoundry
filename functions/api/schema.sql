@@ -164,6 +164,7 @@ CREATE TABLE IF NOT EXISTS media_items (
   tags TEXT DEFAULT '[]',
   progress_json TEXT DEFAULT '{}',
   watch_providers_json TEXT DEFAULT '{}',
+  ratings_json TEXT DEFAULT '{}',
   rewatch_count INTEGER DEFAULT 0,
   finished_at TEXT DEFAULT NULL,
   deleted_at DATETIME DEFAULT NULL,

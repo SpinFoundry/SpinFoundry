@@ -115,6 +115,7 @@ async function ensureMediaTables(db) {
         tags TEXT DEFAULT '[]',
         progress_json TEXT DEFAULT '{}',
         watch_providers_json TEXT DEFAULT '{}',
+        ratings_json TEXT DEFAULT '{}',
         rewatch_count INTEGER DEFAULT 0,
         finished_at TEXT DEFAULT NULL,
         deleted_at DATETIME DEFAULT NULL,
@@ -152,6 +153,13 @@ async function ensureMediaTables(db) {
       )
     `).run();
 
+    // Auto-migrate existing media_items table to ensure ratings_json column exists
+    const { results: colsRes } = await db.prepare('PRAGMA table_info(media_items)').all();
+    const cols = new Set((colsRes || []).map((c) => c.name));
+    if (cols.size > 0 && !cols.has('ratings_json')) {
+      await db.prepare("ALTER TABLE media_items ADD COLUMN ratings_json TEXT DEFAULT '{}'").run();
+    }
+
     tablesEnsured = true;
   } catch (_) {
     // Allow downstream query to report real DB error
@@ -182,6 +190,7 @@ function serializeItemForDb(userId, raw) {
   const tags = sanitizeStringArray(raw?.tags, 25, 40);
   const progressObj = safeJsonParse(raw?.progress ?? raw?.progress_json, {});
   const providersObj = safeJsonParse(raw?.watchProviders ?? raw?.watch_providers_json, {});
+  const ratingsObj = safeJsonParse(raw?.ratings ?? raw?.ratings_json, {});
   const rewatchCount = Math.max(0, Math.min(999, parseInt(raw?.rewatchCount ?? raw?.rewatch_count ?? 0, 10) || 0));
   const finishedAt = sanitizeDateYmd(raw?.finishedAt ?? raw?.finished_at);
   const createdAt = raw?.createdAt || raw?.created_at ? normalizeIso(raw.createdAt || raw.created_at) : nowIso();
@@ -209,6 +218,7 @@ function serializeItemForDb(userId, raw) {
     tagsJson: JSON.stringify(tags),
     progressJson: JSON.stringify(progressObj && typeof progressObj === 'object' ? progressObj : {}),
     providersJson: JSON.stringify(providersObj && typeof providersObj === 'object' ? providersObj : {}),
+    ratingsJson: JSON.stringify(ratingsObj && typeof ratingsObj === 'object' ? ratingsObj : {}),
     rewatchCount,
     finishedAt,
     createdAt,
@@ -238,6 +248,7 @@ function hydrateItemRow(row) {
     tags: safeJsonParse(row.tags, []),
     progress: safeJsonParse(row.progress_json, {}),
     watchProviders: safeJsonParse(row.watch_providers_json, {}),
+    ratings: safeJsonParse(row.ratings_json, {}),
     rewatchCount: Number(row.rewatch_count) || 0,
     finishedAt: row.finished_at || null,
     createdAt: normalizeIso(row.created_at),
@@ -262,12 +273,12 @@ function buildUpsertItemStatement(db, item) {
     INSERT INTO media_items (
       id, user_id, media_type, title, original_title, creator, release_year,
       cover_url, backdrop_url, synopsis, genres, runtime_info, external_source, external_id,
-      status, rating, is_favorite, review, tags, progress_json, watch_providers_json,
+      status, rating, is_favorite, review, tags, progress_json, watch_providers_json, ratings_json,
       rewatch_count, finished_at, deleted_at, created_at, updated_at
     ) VALUES (
       ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?, ?, ?,
       ?, ?, NULL, ?, ?
     )
     ON CONFLICT(id) DO UPDATE SET
@@ -290,6 +301,7 @@ function buildUpsertItemStatement(db, item) {
       tags = excluded.tags,
       progress_json = excluded.progress_json,
       watch_providers_json = excluded.watch_providers_json,
+      ratings_json = excluded.ratings_json,
       rewatch_count = excluded.rewatch_count,
       finished_at = excluded.finished_at,
       deleted_at = NULL,
@@ -298,7 +310,7 @@ function buildUpsertItemStatement(db, item) {
   `).bind(
     item.id, item.userId, item.mediaType, item.title, item.originalTitle, item.creator, item.releaseYear,
     item.coverUrl, item.backdropUrl, item.synopsis, item.genresJson, item.runtimeInfo, item.externalSource, item.externalId,
-    item.status, item.rating, item.isFavorite, item.review, item.tagsJson, item.progressJson, item.providersJson,
+    item.status, item.rating, item.isFavorite, item.review, item.tagsJson, item.progressJson, item.providersJson, item.ratingsJson,
     item.rewatchCount, item.finishedAt, item.createdAt, item.updatedAt
   );
 }
