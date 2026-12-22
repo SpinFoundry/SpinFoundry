@@ -1533,7 +1533,7 @@
       if (d.synopsis && (!item.synopsis || item.mediaType === 'movie' || item.mediaType === 'tv')) item.synopsis = d.synopsis;
       if (d.frSynopsis && item.mediaType === 'anime') item.synopsis = d.frSynopsis;
       if (Array.isArray(d.genres) && d.genres.length) item.genres = d.genres;
-      if (d.coverUrl && !item.coverUrl) item.coverUrl = d.coverUrl;
+      if (d.coverUrl && (!item.coverUrl || item.coverUrl.includes('covers.openlibrary.org/b/isbn/'))) item.coverUrl = d.coverUrl;
       if (d.backdropUrl && !item.backdropUrl) item.backdropUrl = d.backdropUrl;
       if (d.progressDefaults && Object.keys(d.progressDefaults).length) {
         item.progress = { ...d.progressDefaults, ...(item.progress || {}) };
@@ -2307,6 +2307,251 @@
     }
   }
 
+  // ── Goodreads CSV Parser & Importer ──────────────────────────
+  function parseCsvText(text) {
+    const cleanText = String(text || '').replace(/^\uFEFF/, '');
+    const rows = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < cleanText.length; i++) {
+      const ch = cleanText[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (cleanText[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          field += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(field);
+        field = '';
+      } else if (ch === '\r' || ch === '\n') {
+        if (ch === '\r' && cleanText[i + 1] === '\n') i++;
+        row.push(field);
+        if (row.some((cell) => cell !== '')) rows.push(row);
+        row = [];
+        field = '';
+      } else {
+        field += ch;
+      }
+    }
+    row.push(field);
+    if (row.some((cell) => cell !== '')) rows.push(row);
+    if (rows.length < 2) return [];
+
+    const headers = rows[0].map((h) => h.trim());
+    return rows.slice(1).map((cells) => {
+      const obj = {};
+      headers.forEach((h, idx) => {
+        obj[h] = cells[idx] !== undefined ? cells[idx] : '';
+      });
+      return obj;
+    });
+  }
+
+  function cleanGoodreadsIsbn(raw) {
+    return String(raw || '').replace(/[="\s-]/g, '').trim();
+  }
+
+  function cleanGoodreadsDate(raw) {
+    const m = String(raw || '').trim().match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+    if (!m) return null;
+    return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  }
+
+  function cleanGoodreadsReview(reviewRaw, privateNotesRaw) {
+    const decode = (s) => String(s || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>\s*<p>/gi, '\n\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&#39;/g, "'")
+      .replace(/&nbsp;/g, ' ')
+      .trim();
+    const rev = decode(reviewRaw);
+    const notes = decode(privateNotesRaw);
+    if (rev && notes) return `${rev}\n\n[Notes]\n${notes}`;
+    return rev || notes;
+  }
+
+  function mapGoodreadsRowToItem(row) {
+    const title = String(row['Title'] || '').trim();
+    if (!title) return null;
+
+    const bookId = String(row['Book Id'] || '').trim();
+    const author = String(row['Author'] || '').replace(/\s+/g, ' ').trim();
+    const isbn13 = cleanGoodreadsIsbn(row['ISBN13']);
+    const isbn10 = cleanGoodreadsIsbn(row['ISBN']);
+    const isbn = isbn13 || isbn10;
+    const coverUrl = isbn ? `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(isbn)}-L.jpg?default=false` : '';
+
+    const rawRating = parseFloat(String(row['My Rating'] || '0').replace(',', '.'));
+    const rating = Number.isFinite(rawRating) && rawRating > 0
+      ? Math.max(0.5, Math.min(5, Math.round(rawRating * 2) / 2))
+      : null;
+
+    const pages = parseInt(row['Number of Pages'], 10);
+    const totalPages = Number.isFinite(pages) && pages > 0 ? pages : 0;
+
+    const origYear = parseInt(row['Original Publication Year'], 10);
+    const pubYear = parseInt(row['Year Published'], 10);
+    const releaseYear = Number.isFinite(origYear) && origYear >= 1000 && origYear <= 2100
+      ? origYear
+      : (Number.isFinite(pubYear) && pubYear >= 1000 && pubYear <= 2100 ? pubYear : null);
+
+    const exclusiveShelf = String(row['Exclusive Shelf'] || '').trim().toLowerCase();
+    const rawShelves = String(row['Bookshelves'] || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const shelvesLower = rawShelves.map((s) => s.toLowerCase());
+
+    let status = 'wishlist';
+    if (shelvesLower.includes('abandoned') || shelvesLower.includes('dnf')) {
+      status = 'dropped';
+    } else if (exclusiveShelf === 'read') {
+      status = 'completed';
+    } else if (exclusiveShelf === 'currently-reading') {
+      status = 'in_progress';
+    } else {
+      status = 'wishlist';
+    }
+
+    const systemShelves = new Set(['to-read', 'currently-reading', 'read', 'abandoned', 'dnf']);
+    const tags = [];
+    const seenTags = new Set();
+    for (const s of rawShelves) {
+      const k = s.toLowerCase();
+      if (systemShelves.has(k) || seenTags.has(k)) continue;
+      seenTags.add(k);
+      tags.push(s);
+    }
+
+    const finishedAt = cleanGoodreadsDate(row['Date Read']);
+    const dateAddedYmd = cleanGoodreadsDate(row['Date Added']);
+    const createdAt = dateAddedYmd ? `${dateAddedYmd}T12:00:00.000Z` : new Date().toISOString();
+    const review = cleanGoodreadsReview(row['My Review'], row['Private Notes']);
+    const readCount = parseInt(row['Read Count'], 10) || 0;
+    const rewatchCount = readCount > 1 ? readCount - 1 : 0;
+
+    return {
+      id: bookId ? `gr_${bookId}` : generateId('med'),
+      mediaType: 'book',
+      title,
+      originalTitle: '',
+      creator: author,
+      releaseYear,
+      coverUrl,
+      backdropUrl: '',
+      synopsis: '',
+      genres: [],
+      runtimeInfo: totalPages ? `${totalPages} pages` : '',
+      externalSource: 'goodreads',
+      externalId: bookId,
+      status,
+      rating,
+      isFavorite: false,
+      review,
+      tags,
+      progress: totalPages ? { page: status === 'completed' ? totalPages : 0, totalPages } : {},
+      watchProviders: {},
+      ratings: { sources: [], globalAverage10: null },
+      rewatchCount,
+      finishedAt,
+      createdAt,
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  async function importGoodreadsCsv(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const rows = parseCsvText(text);
+      if (!rows.length || rows[0]['Title'] === undefined) {
+        showToast('Format CSV Goodreads non reconnu (colonne Title manquante).');
+        return;
+      }
+
+      let added = 0;
+      let updated = 0;
+      const newLogs = [];
+      const existingLogKeys = new Set(state.logs.map((l) => `${l.mediaId}::${l.loggedDate}`));
+
+      for (const row of rows) {
+        const mapped = mapGoodreadsRowToItem(row);
+        if (!mapped) continue;
+
+        const existing = state.items.find((it) =>
+          it.id === mapped.id ||
+          (mapped.externalId && it.externalSource === 'goodreads' && it.externalId === mapped.externalId) ||
+          (it.mediaType === 'book' &&
+            it.title.toLowerCase().trim() === mapped.title.toLowerCase().trim() &&
+            it.creator.toLowerCase().trim() === mapped.creator.toLowerCase().trim())
+        );
+
+        let targetId = mapped.id;
+        if (existing) {
+          targetId = existing.id;
+          existing.status = mapped.status;
+          if (mapped.rating !== null) existing.rating = mapped.rating;
+          if (mapped.review) existing.review = mapped.review;
+          if (mapped.finishedAt) existing.finishedAt = mapped.finishedAt;
+          if (mapped.rewatchCount > (existing.rewatchCount || 0)) existing.rewatchCount = mapped.rewatchCount;
+          if (!existing.coverUrl && mapped.coverUrl) existing.coverUrl = mapped.coverUrl;
+          if (!existing.runtimeInfo && mapped.runtimeInfo) existing.runtimeInfo = mapped.runtimeInfo;
+          if (!existing.releaseYear && mapped.releaseYear) existing.releaseYear = mapped.releaseYear;
+          const mergedTags = new Set([...(existing.tags || []), ...mapped.tags]);
+          existing.tags = Array.from(mergedTags);
+          existing.updatedAt = new Date().toISOString();
+          updated++;
+        } else {
+          state.items.push(mapped);
+          added++;
+        }
+
+        if (mapped.status === 'completed' && mapped.finishedAt) {
+          const lk = `${targetId}::${mapped.finishedAt}`;
+          if (!existingLogKeys.has(lk)) {
+            existingLogKeys.add(lk);
+            newLogs.push({
+              id: generateId('log'),
+              mediaId: targetId,
+              loggedDate: mapped.finishedAt,
+              action: 'completed',
+              rating: mapped.rating,
+              note: mapped.review.slice(0, 400),
+              createdAt: mapped.createdAt
+            });
+          }
+        }
+      }
+
+      if (newLogs.length) {
+        state.logs = [...newLogs, ...state.logs];
+      }
+
+      saveLocalState();
+      renderAll();
+      showToast(`Goodreads importé : ${added} ajoutés, ${updated} mis à jour. Synchro D1…`);
+      await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
+      showToast(`Import Goodreads terminé (${added + updated} livres synchronisés) !`);
+    } catch (_) {
+      showToast('Erreur lors de la lecture du CSV Goodreads.');
+    }
+  }
+
   function buildMarkdownLibrary() {
     const lines = [`# MaMédiathèque (${state.items.length} médias)\n`];
     for (const [typeKey, meta] of Object.entries(MEDIA_TYPES)) {
@@ -2611,27 +2856,54 @@
       refreshCurrentItemMetadata($('btnRefreshProviders'), 'Plateformes FR et notes actualisées !');
     });
 
-    $('btnBatchRefreshRatings')?.addEventListener('click', async () => {
-      if (!state.items.length) {
-        showToast('Ta bibliothèque est vide.');
+    let batchCancelFlag = false;
+    const runBatchEnrich = async (onlyMissing, triggerBtn) => {
+      if (triggerBtn.dataset.running === '1') {
+        batchCancelFlag = true;
         return;
       }
-      const btn = $('btnBatchRefreshRatings');
-      btn.disabled = true;
-      let done = 0;
-      for (const item of state.items) {
-        btn.textContent = `Actualisation… (${done + 1}/${state.items.length})`;
-        await enrichItemDetails(item);
-        item.updatedAt = new Date().toISOString();
-        done++;
+      const targets = onlyMissing
+        ? state.items.filter((it) => !it.coverUrl || it.coverUrl.includes('covers.openlibrary.org/b/isbn/') || !getGlobalRatingInfo(it))
+        : [...state.items];
+
+      if (!targets.length) {
+        showToast('Tous tes médias ont déjà leur couverture et leurs notes !');
+        return;
       }
+
+      batchCancelFlag = false;
+      const origText = triggerBtn.textContent;
+      triggerBtn.dataset.running = '1';
+      let done = 0;
+      const concurrency = 3;
+
+      for (let i = 0; i < targets.length; i += concurrency) {
+        if (batchCancelFlag) break;
+        const chunk = targets.slice(i, i + concurrency);
+        triggerBtn.textContent = `Stop (${done}/${targets.length})…`;
+        await Promise.all(chunk.map(async (item) => {
+          await enrichItemDetails(item);
+          item.updatedAt = new Date().toISOString();
+          done++;
+        }));
+        if (done % 18 < concurrency || done === targets.length) {
+          saveLocalState();
+          renderLibrary();
+        }
+      }
+
       saveLocalState();
       renderAll();
       await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
-      btn.disabled = false;
-      btn.textContent = '↻ Actualiser les notes de toute ma bibliothèque';
-      showToast(`Notes et moyennes globales actualisées pour ${done} médias !`);
-    });
+      triggerBtn.dataset.running = '0';
+      triggerBtn.textContent = origText;
+      showToast(batchCancelFlag
+        ? `Actualisation mise en pause (${done}/${targets.length} traités).`
+        : `${done} médias enrichis et synchronisés !`);
+    };
+
+    $('btnBatchRefreshMissing')?.addEventListener('click', () => runBatchEnrich(true, $('btnBatchRefreshMissing')));
+    $('btnBatchRefreshRatings')?.addEventListener('click', () => runBatchEnrich(false, $('btnBatchRefreshRatings')));
 
     $('btnEditMetadata')?.addEventListener('click', () => {
       const d = state.detail.draft;
@@ -2665,6 +2937,10 @@
     });
 
     $('btnExportJson')?.addEventListener('click', exportLibraryJson);
+    $('inputImportGoodreads')?.addEventListener('change', (e) => {
+      importGoodreadsCsv(e.target.files?.[0]);
+      e.target.value = '';
+    });
     $('inputImportJson')?.addEventListener('change', (e) => {
       importLibraryJson(e.target.files?.[0]);
       e.target.value = '';

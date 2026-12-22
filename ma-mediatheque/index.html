@@ -564,8 +564,9 @@
             <a href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noopener noreferrer" style="color:var(--mm-blue);">OMDb (IMDb/RT)</a> ·
             <a href="https://rawg.io/apidocs" target="_blank" rel="noopener noreferrer" style="color:var(--mm-blue);">RAWG</a>
           </p>
-          <div style="margin-top:0.65rem;">
-            <button type="button" id="btnBatchRefreshRatings" class="mm-btn mm-btn-sm">↻ Actualiser les notes de toute ma bibliothèque</button>
+          <div style="display:flex;flex-wrap:wrap;gap:0.45rem;margin-top:0.65rem;">
+            <button type="button" id="btnBatchRefreshMissing" class="mm-btn mm-btn-sm">↻ Compléter couvertures &amp; notes manquantes</button>
+            <button type="button" id="btnBatchRefreshRatings" class="mm-btn mm-btn-sm mm-btn-ghost">↻ Tout ré-actualiser</button>
           </div>
         </div>
 
@@ -591,10 +592,14 @@
           </div>
         </div>
 
-        <!-- 5. Backup Export / Import JSON -->
+        <!-- 5. Backup Export / Import JSON & Goodreads CSV -->
         <div class="mm-panel">
-          <div class="mm-panel-title"><span>💾 Sauvegarde &amp; Export JSON</span></div>
+          <div class="mm-panel-title"><span>💾 Sauvegarde, Export &amp; Import Goodreads</span></div>
           <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+            <label class="mm-btn mm-btn-sm mm-btn-primary" style="cursor:pointer;">
+              📚 Importer Goodreads (.csv)
+              <input type="file" id="inputImportGoodreads" accept=".csv,text/csv" style="display:none;">
+            </label>
             <button type="button" id="btnExportJson" class="mm-btn mm-btn-sm">Télécharger JSON</button>
             <label class="mm-btn mm-btn-sm" style="cursor:pointer;">
               Importer JSON
@@ -602,6 +607,9 @@
             </label>
             <button type="button" id="btnCopyLibraryMd" class="mm-btn mm-btn-sm">Copier en Markdown</button>
           </div>
+          <p style="margin:0.55rem 0 0;font-size:0.72rem;color:var(--mm-muted);">
+            Importe directement ton fichier <code>goodreads_library_export.csv</code> (statuts, notes demi-étoiles, reviews, dates, tags et couvertures ISBN), puis synchronise automatiquement avec Cloudflare D1.
+          </p>
         </div>
       </div>
 

@@ -751,35 +751,47 @@ async function searchBooks(query) {
   return { results: results.slice(0, 12) };
 }
 
+function cleanBookSearchTitle(title) {
+  // Strip Goodreads series suffix like "The Infinite Extent (Bobiverse, #6)" for cleaner API lookups
+  return String(title || '').replace(/\s*\([^)]*#\d+[^)]*\)\s*$/g, '').trim() || String(title || '').trim();
+}
+
 async function fetchBookDetails(id, title, creator) {
   const sources = [];
-  const olParams = new URLSearchParams({ limit: '3', fields: 'key,title,ratings_average,ratings_count' });
-  if (title) olParams.set('title', title);
-  if (creator) olParams.set('author', creator.split(',')[0].trim());
+  const cleanTitle = cleanBookSearchTitle(title);
+  const mainAuthor = String(creator || '').split(',')[0].trim();
+
+  const olParams = new URLSearchParams({ limit: '4', fields: 'key,title,cover_i,ratings_average,ratings_count,subject' });
+  if (cleanTitle) olParams.set('title', cleanTitle);
+  if (mainAuthor) olParams.set('author', mainAuthor);
 
   const olTask = fetchJsonWithTimeout(`https://openlibrary.org/search.json?${olParams.toString()}`);
-  const gbTask = title
-    ? fetchJsonWithTimeout(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(title + (creator ? ' ' + creator.split(',')[0] : ''))}&maxResults=5&printType=books`)
+  const gbQuery = cleanTitle ? `${cleanTitle}${mainAuthor ? ' ' + mainAuthor : ''}` : '';
+  const gbTask = gbQuery
+    ? fetchJsonWithTimeout(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(gbQuery)}&maxResults=6&printType=books`)
     : Promise.resolve(null);
 
   const [olRes, gbRes] = await Promise.allSettled([olTask, gbTask]);
 
-  if (olRes.status === 'fulfilled' && olRes.value?.docs?.length) {
-    const doc = olRes.value.docs.find((d) => Number(d.ratings_average) > 0) || olRes.value.docs[0];
-    const avg = Number(doc?.ratings_average);
-    if (avg > 0) {
-      sources.push({
-        source: 'Open Library',
-        score10: avg * 2,
-        display: `${avg.toFixed(1)}/5`,
-        votes: Number(doc.ratings_count) || null,
-        url: doc.key ? `https://openlibrary.org${doc.key}` : ''
-      });
-    }
-  }
+  let coverUrl = '';
+  let synopsis = '';
+  let genres = [];
 
   if (gbRes.status === 'fulfilled' && gbRes.value?.items?.length) {
-    const vol = gbRes.value.items.find((v) => Number(v.volumeInfo?.averageRating) > 0);
+    const items = gbRes.value.items;
+    const withCover = items.find((v) => normalizeGoogleCover(v.volumeInfo?.imageLinks));
+    if (withCover) {
+      coverUrl = normalizeGoogleCover(withCover.volumeInfo.imageLinks);
+    }
+    const withDesc = items.find((v) => v.volumeInfo?.description);
+    if (withDesc) {
+      synopsis = stripHtml(withDesc.volumeInfo.description);
+    }
+    const withCats = items.find((v) => Array.isArray(v.volumeInfo?.categories) && v.volumeInfo.categories.length);
+    if (withCats) {
+      genres = withCats.volumeInfo.categories.slice(0, 4);
+    }
+    const vol = items.find((v) => Number(v.volumeInfo?.averageRating) > 0);
     if (vol) {
       const avg = Number(vol.volumeInfo.averageRating);
       sources.push({
@@ -792,8 +804,36 @@ async function fetchBookDetails(id, title, creator) {
     }
   }
 
+  if (olRes.status === 'fulfilled' && olRes.value?.docs?.length) {
+    const docs = olRes.value.docs;
+    if (!coverUrl) {
+      const withOlCover = docs.find((d) => d.cover_i);
+      if (withOlCover) {
+        coverUrl = `https://covers.openlibrary.org/b/id/${withOlCover.cover_i}-L.jpg`;
+      }
+    }
+    if (!genres.length) {
+      const withSubj = docs.find((d) => Array.isArray(d.subject) && d.subject.length);
+      if (withSubj) genres = withSubj.subject.slice(0, 4);
+    }
+    const doc = docs.find((d) => Number(d.ratings_average) > 0) || docs[0];
+    const avg = Number(doc?.ratings_average);
+    if (avg > 0) {
+      sources.push({
+        source: 'Open Library',
+        score10: avg * 2,
+        display: `${avg.toFixed(1)}/5`,
+        votes: Number(doc.ratings_count) || null,
+        url: doc.key ? `https://openlibrary.org${doc.key}` : ''
+      });
+    }
+  }
+
   return {
     details: {
+      coverUrl,
+      synopsis,
+      genres,
       ratings: buildRatingsSummary(sources)
     }
   };
