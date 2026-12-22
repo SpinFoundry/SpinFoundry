@@ -44,6 +44,7 @@ import {
   playCountdownTick,
   playExerciseCompleteChime,
   playTimerDoneFeedback,
+  playTestTimerSequence,
   cleanSpeechName,
   pickFrenchVoice,
   unlockAudioAndSpeech,
@@ -103,6 +104,7 @@ import {
   let restTimerInterval = null;
   let restEndTime = 0;
   let restSecondsLeft = 0;
+  let lastRestTickSec = null;
   let timedInterval = null;
   let activeTimedSet = null;
   let wakeLockSentinel = null;
@@ -1073,18 +1075,20 @@ import {
   /* Timestamp-based Lock-Screen-Proof Rest Timer */
   function startRestTimer(seconds) {
     clearInterval(restTimerInterval);
+    unlockAudioAndSpeech();
     const sec = Math.max(0, Math.round(seconds ?? 90));
     if (sec <= 0) {
       stopRestTimer();
       return;
     }
+    lastRestTickSec = null;
     restEndTime = Date.now() + sec * 1000;
     if (activeWorkout) {
       activeWorkout.restEndTime = restEndTime;
       saveActiveWorkout();
     }
     tickRestTimer();
-    restTimerInterval = setInterval(tickRestTimer, 250);
+    restTimerInterval = setInterval(tickRestTimer, 200);
   }
 
   function stopRestTimer() {
@@ -1092,6 +1096,7 @@ import {
     restTimerInterval = null;
     restEndTime = 0;
     restSecondsLeft = 0;
+    lastRestTickSec = null;
     if (activeWorkout) {
       activeWorkout.restEndTime = 0;
       saveActiveWorkout();
@@ -1102,6 +1107,7 @@ import {
   function tickRestTimer() {
     if (!restEndTime) {
       restSecondsLeft = 0;
+      lastRestTickSec = null;
       renderRestTimer();
       return;
     }
@@ -1111,15 +1117,21 @@ import {
       restTimerInterval = null;
       restEndTime = 0;
       restSecondsLeft = 0;
+      lastRestTickSec = null;
       if (activeWorkout) {
         activeWorkout.restEndTime = 0;
         saveActiveWorkout();
       }
       renderRestTimer();
       playTimerDoneFeedback();
+      speakText('Repos terminé !', ttsEnabled);
       showToast('Repos terminé ! Série suivante.');
     } else if (remaining !== restSecondsLeft) {
       restSecondsLeft = remaining;
+      if (remaining <= 3 && remaining >= 1 && lastRestTickSec !== remaining) {
+        lastRestTickSec = remaining;
+        playCountdownTick(remaining);
+      }
       renderRestTimer();
     }
   }
@@ -1381,7 +1393,7 @@ import {
 
     if (secLeft <= 3 && secLeft >= 1 && t.lastTickSec !== secLeft) {
       t.lastTickSec = secLeft;
-      playCountdownTick();
+      playCountdownTick(secLeft);
     }
 
     const banner = $('timedBanner');
@@ -2544,7 +2556,7 @@ import {
         showToast('Guidage vocal activé');
       } else {
         cancelSpeech();
-        showToast('Guidage vocal coupé (bips conservés)');
+        showToast('Guidage vocal coupé (bips 3-2-1 et fin conservés)');
       }
     });
     $('btnToggleRush').addEventListener('click', toggleRushMode);
@@ -2967,11 +2979,15 @@ import {
     // Docked Rest Bar
     $('btnRestMinus').addEventListener('click', () => {
       if (!restEndTime) return;
+      unlockAudioAndSpeech();
+      lastRestTickSec = null;
       restEndTime = Math.max(Date.now(), restEndTime - 15000);
       if (activeWorkout) { activeWorkout.restEndTime = restEndTime; saveActiveWorkout(); }
       tickRestTimer();
     });
     $('btnRestPlus').addEventListener('click', () => {
+      unlockAudioAndSpeech();
+      lastRestTickSec = null;
       if (!restEndTime || restSecondsLeft <= 0) startRestTimer(30);
       else {
         restEndTime += 15000;
@@ -3327,6 +3343,10 @@ import {
       applyThemeAndAccent();
       await pushPlanConfigToCloud();
     });
+    $('btnTestSound')?.addEventListener('click', () => {
+      playTestTimerSequence();
+      showToast('Test sonore : 3, 2, 1… fin !');
+    });
 
     // History Actions (Edit & Delete)
     $('historyList').addEventListener('click', async (e) => {
@@ -3539,17 +3559,10 @@ import {
     }
     updateTtsToggleButton();
 
-    const cardioStatus = !isMaison ? computeCardioStatus(sessions, allSets, plans) : null;
-    const cardioBadgeEl = $('activeCardioBadge');
-    if (cardioBadgeEl) {
-      const showCardioBadge = Boolean(cardioStatus?.isDue && !isCardioCompletedInActiveWorkout());
-      cardioBadgeEl.classList.toggle('hidden', !showCardioBadge);
-      if (showCardioBadge) {
-        cardioBadgeEl.textContent = cardioStatus.neverDone
-          ? '❤️ Cardio conseillé'
-          : `❤️ Cardio (${cardioStatus.daysSinceCardio} j)`;
-      }
-    }
+    // Unlock Web Audio & speech on first user gesture anywhere in the app (mobile autoplay policies)
+    const unlockOnce = () => unlockAudioAndSpeech();
+    document.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
+    document.addEventListener('touchstart', unlockOnce, { once: true, passive: true });
 
     if (activeWorkout) {
       startWorkoutClock();
@@ -3557,7 +3570,7 @@ import {
       if (activeWorkout.restEndTime && activeWorkout.restEndTime > Date.now()) {
         restEndTime = activeWorkout.restEndTime;
         tickRestTimer();
-        restTimerInterval = setInterval(tickRestTimer, 250);
+        restTimerInterval = setInterval(tickRestTimer, 200);
       }
     }
     renderAll();

@@ -3,13 +3,40 @@
    ═══════════════════════════════════════════════ */
 
 let sharedAudioCtx = null;
+let sharedAudioMaster = null;
 let cachedFrVoice = null;
+
+function ensureAudioGraph(ctx) {
+  if (!ctx) return null;
+  if (sharedAudioMaster && sharedAudioMaster.context === ctx) {
+    return sharedAudioMaster;
+  }
+  try {
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.setValueAtTime(-16, ctx.currentTime);
+    comp.knee.setValueAtTime(12, ctx.currentTime);
+    comp.ratio.setValueAtTime(10, ctx.currentTime);
+    comp.attack.setValueAtTime(0.002, ctx.currentTime);
+    comp.release.setValueAtTime(0.14, ctx.currentTime);
+
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(1.0, ctx.currentTime);
+
+    comp.connect(master);
+    master.connect(ctx.destination);
+    sharedAudioMaster = comp;
+    return comp;
+  } catch (_) {
+    return ctx.destination;
+  }
+}
 
 export function getSharedAudioContext() {
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) return null;
   if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
     sharedAudioCtx = new Ctx();
+    sharedAudioMaster = null;
   }
   if (sharedAudioCtx.state === 'suspended') {
     sharedAudioCtx.resume().catch(() => {});
@@ -17,63 +44,120 @@ export function getSharedAudioContext() {
   return sharedAudioCtx;
 }
 
-export function playToneSequence(notes, volume = 0.08, type = 'sine') {
+/**
+ * Plays a sequence of punchy, phone-speaker-friendly notes routed through a
+ * dynamics compressor so cues stay loud and clear in noisy gym environments.
+ * Each tuple: [freqHz, offsetSec, durSec, optionalWave, optionalVolume]
+ */
+export function playToneSequence(notes, volume = 0.42, type = 'triangle') {
   try {
     const ctx = getSharedAudioContext();
     if (!ctx) return;
+    const dest = ensureAudioGraph(ctx) || ctx.destination;
     const now = ctx.currentTime;
-    notes.forEach(([freq, offsetSec, durSec]) => {
+    notes.forEach(([freq, offsetSec, durSec, waveOverride, volOverride]) => {
+      const startAt = now + offsetSec;
+      const dur = Math.max(0.03, durSec);
+      const peak = Math.min(0.95, Math.max(0.05, volOverride ?? volume));
+      const wave = waveOverride || type;
+
       const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, now + offsetSec);
-      gain.gain.setValueAtTime(volume, now + offsetSec);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offsetSec + durSec);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + offsetSec);
-      osc.stop(now + offsetSec + durSec + 0.015);
+      const harmonic = ctx.createOscillator();
+      const env = ctx.createGain();
+      const harmGain = ctx.createGain();
+
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, startAt);
+
+      // Subtle upper harmonic makes tiny phone speakers cut through ambient noise
+      harmonic.type = 'sine';
+      harmonic.frequency.setValueAtTime(freq * 2, startAt);
+      harmGain.gain.setValueAtTime(0.32, startAt);
+
+      env.gain.setValueAtTime(0.001, startAt);
+      env.gain.linearRampToValueAtTime(peak, startAt + 0.008);
+      env.gain.setValueAtTime(peak * 0.9, startAt + dur * 0.55);
+      env.gain.exponentialRampToValueAtTime(0.001, startAt + dur);
+
+      osc.connect(env);
+      harmonic.connect(harmGain);
+      harmGain.connect(env);
+      env.connect(dest);
+
+      osc.start(startAt);
+      harmonic.start(startAt);
+      osc.stop(startAt + dur + 0.02);
+      harmonic.stop(startAt + dur + 0.02);
     });
   } catch (_) {}
 }
 
-export function playShortCueBeep(freq = 660) {
-  try { if (navigator.vibrate) navigator.vibrate(45); } catch (_) {}
-  playToneSequence([[freq, 0, 0.1]], 0.07, 'sine');
+export function playShortCueBeep(freq = 880) {
+  try { if (navigator.vibrate) navigator.vibrate(60); } catch (_) {}
+  playToneSequence([[freq, 0, 0.14, 'triangle', 0.42]], 0.42, 'triangle');
 }
 
-export function playCountdownTick() {
-  try { if (navigator.vibrate) navigator.vibrate(25); } catch (_) {}
-  playToneSequence([[523.25, 0, 0.075]], 0.07, 'triangle');
+export function playCountdownTick(secLeft = 3) {
+  try { if (navigator.vibrate) navigator.vibrate(secLeft === 1 ? 95 : 65); } catch (_) {}
+  const freq = secLeft === 1 ? 1318.51 : (secLeft === 2 ? 1046.5 : 880);
+  const dur = secLeft === 1 ? 0.18 : 0.14;
+  playToneSequence([
+    [freq, 0, dur, 'square', 0.34],
+    [freq, 0, dur + 0.02, 'triangle', 0.48]
+  ], 0.48, 'triangle');
 }
 
 export function playGoBeep() {
-  try { if (navigator.vibrate) navigator.vibrate(80); } catch (_) {}
-  playToneSequence([[659.25, 0, 0.09], [880, 0.09, 0.16]], 0.1, 'sine');
+  try { if (navigator.vibrate) navigator.vibrate([110, 45, 110]); } catch (_) {}
+  playToneSequence([
+    [880, 0, 0.13, 'triangle', 0.46],
+    [1318.51, 0.13, 0.24, 'triangle', 0.56],
+    [1760, 0.13, 0.24, 'sine', 0.3]
+  ], 0.52, 'triangle');
 }
 
 export function playPhaseSwitchBeep() {
-  try { if (navigator.vibrate) navigator.vibrate([60, 50, 60]); } catch (_) {}
-  playToneSequence([[739.99, 0, 0.1], [987.77, 0.12, 0.15]], 0.09, 'sine');
+  try { if (navigator.vibrate) navigator.vibrate([90, 55, 110]); } catch (_) {}
+  playToneSequence([
+    [987.77, 0, 0.14, 'triangle', 0.46],
+    [1479.98, 0.15, 0.22, 'triangle', 0.54]
+  ], 0.5, 'triangle');
 }
 
 export function playExerciseCompleteChime() {
-  try { if (navigator.vibrate) navigator.vibrate([100, 60, 100, 60, 140]); } catch (_) {}
+  try { if (navigator.vibrate) navigator.vibrate([180, 70, 180, 70, 300]); } catch (_) {}
+  // Bright 3-hit rising gym bell alarm with resonant chord tail (~1.0 s)
   playToneSequence([
-    [880, 0, 0.11],
-    [1046.5, 0.12, 0.11],
-    [1318.51, 0.24, 0.22]
-  ], 0.095, 'sine');
+    [1046.5, 0.00, 0.20, 'triangle', 0.56],
+    [1046.5, 0.00, 0.16, 'square', 0.22],
+    [1318.51, 0.22, 0.22, 'triangle', 0.60],
+    [1318.51, 0.22, 0.18, 'square', 0.22],
+    [1567.98, 0.44, 0.56, 'triangle', 0.66],
+    [2093.00, 0.44, 0.52, 'sine', 0.42]
+  ], 0.62, 'triangle');
 }
 
 export function playTimerDoneFeedback() {
   try {
-    if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
+    if (navigator.vibrate) navigator.vibrate([220, 80, 220, 80, 340]);
   } catch (_) {}
+  // Unmistakable 3-pulse end-of-rest bell alarm (~1.05 s)
   playToneSequence([
-    [880, 0, 0.12],
-    [1046.5, 0.14, 0.12]
-  ], 0.08, 'sine');
+    [1046.5, 0.00, 0.18, 'triangle', 0.58],
+    [1046.5, 0.00, 0.14, 'square', 0.26],
+    [1318.51, 0.22, 0.18, 'triangle', 0.62],
+    [1318.51, 0.22, 0.14, 'square', 0.26],
+    [1567.98, 0.44, 0.60, 'triangle', 0.68],
+    [2093.00, 0.44, 0.56, 'sine', 0.44]
+  ], 0.64, 'triangle');
+}
+
+export function playTestTimerSequence() {
+  unlockAudioAndSpeech();
+  setTimeout(() => playCountdownTick(3), 0);
+  setTimeout(() => playCountdownTick(2), 650);
+  setTimeout(() => playCountdownTick(1), 1300);
+  setTimeout(() => playTimerDoneFeedback(), 1950);
 }
 
 export function cleanSpeechName(raw) {
@@ -103,7 +187,18 @@ export function pickFrenchVoice() {
 }
 
 export function unlockAudioAndSpeech() {
-  getSharedAudioContext();
+  const ctx = getSharedAudioContext();
+  if (ctx) {
+    try {
+      ensureAudioGraph(ctx);
+      // 1-sample silent buffer unlocks iOS Safari / Android Web Audio reliably
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch (_) {}
+  }
   pickFrenchVoice();
 }
 

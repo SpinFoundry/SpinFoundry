@@ -72,7 +72,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_incline_press',
         name: 'Développé incliné 45° (machine)',
-        block: 'SUPERSET A1',
+        block: 'BLOC A1',
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'poussee',
@@ -88,7 +88,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_horiz_row',
         name: 'Tirage horizontal (machine)',
-        block: 'SUPERSET A1',
+        block: 'BLOC A2',
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'tirage',
@@ -100,7 +100,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_leg_press',
         name: 'Presse à cuisses (Leg press)',
-        block: 'BLOC A2',
+        block: 'BLOC A3',
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'jambes',
@@ -124,7 +124,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_triceps_rope',
         name: 'Triceps poulie haute (corde)',
-        block: 'TRISET A3',
+        block: 'BLOC A4',
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'bras',
@@ -136,7 +136,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_face_pull',
         name: 'Face pull (corde, hauteur front)',
-        block: 'TRISET A3',
+        block: 'BLOC A5',
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'epaules',
@@ -148,19 +148,19 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_pallof_press',
         name: 'Pallof press (corde, hauteur sternum)',
-        block: 'TRISET A3',
+        block: 'BLOC A6',
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'gainage',
         sets: 3, repMin: 10, repMax: 10, restSec: 60,
         isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: false,
-        cue: 'Gauche puis droite enchaînés = 1 tour. Bloquer 2 s bras tendus, buste immobile.',
+        cue: 'Gauche puis droite enchaînés = 1 série. Bloquer 2 s bras tendus, buste immobile.',
         note: 'Hauteur sternum'
       },
       {
         id: 'a_hammer_curl',
         name: 'Curl marteau (haltères)',
-        block: 'SUPERSET A4',
+        block: 'BLOC A7',
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Socle',
         chain: 'bras',
@@ -172,7 +172,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_side_plank',
         name: 'Planche latérale (tapis)',
-        block: 'SUPERSET A4',
+        block: 'BLOC A8',
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Socle',
         chain: 'gainage',
@@ -253,7 +253,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'b_leg_ext',
         name: 'Leg extension',
-        block: 'SUPERSET B2',
+        block: 'BLOC B2',
         stage: 'ÉTAPE 1 — SALLE MACHINES',
         priority: 'Socle',
         chain: 'jambes',
@@ -265,7 +265,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'b_leg_curl',
         name: 'Leg curl',
-        block: 'SUPERSET B2',
+        block: 'BLOC B3',
         stage: 'ÉTAPE 1 — SALLE MACHINES',
         priority: 'Socle',
         chain: 'jambes',
@@ -277,7 +277,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'b_uni_row',
         name: 'Tirage horizontal unilatéral',
-        block: 'SUPERSET B3',
+        block: 'BLOC B4',
         stage: 'ÉTAPE 1 — SALLE MACHINES',
         priority: 'Socle',
         chain: 'tirage',
@@ -289,7 +289,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'b_reverse_pec',
         name: 'Oiseau machine (Pec Deck inversé)',
-        block: 'SUPERSET B3',
+        block: 'BLOC B5',
         stage: 'ÉTAPE 1 — SALLE MACHINES',
         priority: 'Socle',
         chain: 'epaules',
@@ -301,7 +301,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'b_hip_thrust_opt',
         name: 'Hip thrust (machine)',
-        block: 'BLOC B3b',
+        block: 'BLOC B6',
         stage: 'ÉTAPE 1 — SALLE MACHINES',
         priority: 'Socle',
         chain: 'jambes',
@@ -313,7 +313,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'b_zottman_curl',
         name: 'Curl Zottman (haltères)',
-        block: 'SUPERSET B4',
+        block: 'BLOC B7',
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Socle',
         chain: 'bras',
@@ -325,7 +325,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'b_plank_pull',
         name: 'Plank pull-through (tapis + 1 haltère)',
-        block: 'SUPERSET B4',
+        block: 'BLOC B8',
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Socle',
         chain: 'gainage',
@@ -779,9 +779,24 @@ export function hydratePlanDefaults(plans) {
     const existingHipThrust = listB.find((e) => e.id === 'b_hip_thrust_opt');
     if (existingHipThrust && existingHipThrust.priority === 'Option' && existingHipThrust.block === 'OPTION (+6 min)') {
       existingHipThrust.priority = 'Socle';
-      existingHipThrust.block = 'BLOC B3b';
+      existingHipThrust.block = 'BLOC B6';
       if (existingHipThrust.note === 'Optionnel') existingHipThrust.note = 'Siège : ';
     }
+    // Ungroup legacy supersets in Séance B (keep SUPERSET B1 pull-ups + dips on same machine)
+    const legacyBlockMapB = {
+      b_leg_ext: 'BLOC B2',
+      b_leg_curl: 'BLOC B3',
+      b_uni_row: 'BLOC B4',
+      b_reverse_pec: 'BLOC B5',
+      b_hip_thrust_opt: 'BLOC B6',
+      b_zottman_curl: 'BLOC B7',
+      b_plank_pull: 'BLOC B8'
+    };
+    listB.forEach((ex) => {
+      if (legacyBlockMapB[ex.id] && /^(SUPERSET|TRISET)\s+B[234]$|^BLOC B3b$/.test(ex.block || '')) {
+        ex.block = legacyBlockMapB[ex.id];
+      }
+    });
     if (!listB.some((e) => e.id === 'b_cardio_z2_opt')) {
       const defCardioB = DEFAULT_PLANS.B.exercises.find((e) => e.id === 'b_cardio_z2_opt');
       if (defCardioB) listB.push(JSON.parse(JSON.stringify(defCardioB)));
@@ -797,6 +812,22 @@ export function hydratePlanDefaults(plans) {
 
   const listA = plans.A?.exercises;
   if (Array.isArray(listA)) {
+    // Ungroup legacy supersets/trisets in Séance A
+    const legacyBlockMapA = {
+      a_incline_press: 'BLOC A1',
+      a_horiz_row: 'BLOC A2',
+      a_leg_press: 'BLOC A3',
+      a_triceps_rope: 'BLOC A4',
+      a_face_pull: 'BLOC A5',
+      a_pallof_press: 'BLOC A6',
+      a_hammer_curl: 'BLOC A7',
+      a_side_plank: 'BLOC A8'
+    };
+    listA.forEach((ex) => {
+      if (legacyBlockMapA[ex.id] && /^(SUPERSET|TRISET)\s+A[134]$|^BLOC A2$/.test(ex.block || '')) {
+        ex.block = legacyBlockMapA[ex.id];
+      }
+    });
     const existingSuitcase = listA.find((e) => e.id === 'a_suitcase_carry_opt');
     if (!existingSuitcase) {
       const defSuitcase = DEFAULT_PLANS.A.exercises.find((e) => e.id === 'a_suitcase_carry_opt');
