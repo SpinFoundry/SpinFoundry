@@ -326,10 +326,24 @@ async function searchTmdb(type, query, key) {
   return { results };
 }
 
-async function fetchTmdbDetails(type, id, title, year, tmdbKey, omdbKey) {
+async function fetchTmdbDetails(type, id, imdbIdParam, title, year, tmdbKey, omdbKey) {
   if (!tmdbKey) return { details: null, needsKey: 'tmdb' };
   const isTv = type === 'tv';
   let resolvedId = id;
+
+  // Exact lookup by IMDb ID (tt...) when enriching IMDb CSV imports
+  if (!resolvedId && imdbIdParam && /^tt\d+$/i.test(imdbIdParam)) {
+    const findRes = await tmdbFetch(
+      `/find/${encodeURIComponent(imdbIdParam)}?external_source=imdb_id&language=fr-FR`,
+      tmdbKey
+    ).catch(() => null);
+    if (findRes) {
+      const hit = isTv
+        ? (findRes.tv_results?.[0] || findRes.movie_results?.[0])
+        : (findRes.movie_results?.[0] || findRes.tv_results?.[0]);
+      if (hit) resolvedId = String(hit.id);
+    }
+  }
 
   // Allow refreshing manually-added movies/TV by resolving TMDB ID via title
   if (!resolvedId && title) {
@@ -1107,6 +1121,7 @@ export async function onRequestGet(context) {
     if (action === 'details') {
       const type = url.searchParams.get('type') || 'movie';
       const id = url.searchParams.get('id') || '';
+      const imdbId = url.searchParams.get('imdbId') || '';
       const source = url.searchParams.get('source') || '';
       const malId = url.searchParams.get('malId') || '';
       const title = url.searchParams.get('title') || '';
@@ -1114,7 +1129,7 @@ export async function onRequestGet(context) {
       const year = url.searchParams.get('year') || '';
 
       if (type === 'movie' || type === 'tv') {
-        const data = await fetchTmdbDetails(type, id, title, year, tmdbKey, omdbKey);
+        const data = await fetchTmdbDetails(type, id, imdbId, title, year, tmdbKey, omdbKey);
         return jsonResponse({ ok: true, ...data }, 200, 600);
       }
 

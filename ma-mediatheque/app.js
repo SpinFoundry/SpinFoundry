@@ -46,7 +46,9 @@
     customShortcuts: [],
     tmdbKeyOverride: '',
     rawgKeyOverride: '',
-    omdbKeyOverride: ''
+    omdbKeyOverride: '',
+    steamProfileUrl: '',
+    steamKeyOverride: ''
   };
 
   const state = {
@@ -281,7 +283,9 @@
             // Preserve local API key overrides if cloud doesn't store them
             tmdbKeyOverride: data.settings.tmdbKeyOverride ?? state.settings.tmdbKeyOverride ?? '',
             rawgKeyOverride: data.settings.rawgKeyOverride ?? state.settings.rawgKeyOverride ?? '',
-            omdbKeyOverride: data.settings.omdbKeyOverride ?? state.settings.omdbKeyOverride ?? ''
+            omdbKeyOverride: data.settings.omdbKeyOverride ?? state.settings.omdbKeyOverride ?? '',
+            steamProfileUrl: data.settings.steamProfileUrl ?? state.settings.steamProfileUrl ?? '',
+            steamKeyOverride: data.settings.steamKeyOverride ?? state.settings.steamKeyOverride ?? ''
           };
         }
         saveLocalState();
@@ -1509,10 +1513,12 @@
   async function enrichItemDetails(item, extra = {}) {
     if (!item.externalId && !item.title) return item;
     try {
+      const isImdbSource = item.externalSource === 'imdb' && /^tt\d+$/i.test(item.externalId || '');
       const params = new URLSearchParams({
         action: 'details',
         type: item.mediaType,
-        id: item.externalId || '',
+        id: isImdbSource ? '' : (item.externalId || ''),
+        imdbId: isImdbSource ? item.externalId : '',
         source: item.externalSource || '',
         malId: extra.malId || '',
         title: item.title || '',
@@ -1525,8 +1531,11 @@
       const d = data?.details;
       if (!d) return item;
 
-      if (d.externalSource && !item.externalSource) item.externalSource = d.externalSource;
-      if (d.externalId && !item.externalId) item.externalId = d.externalId;
+      // Preserve IMDb ID if item came from IMDb CSV; otherwise store resolved source/id
+      if (!isImdbSource) {
+        if (d.externalSource && !item.externalSource) item.externalSource = d.externalSource;
+        if (d.externalId && !item.externalId) item.externalId = d.externalId;
+      }
       if (d.creator && !item.creator) item.creator = d.creator;
       if (d.runtimeInfo && !item.runtimeInfo) item.runtimeInfo = d.runtimeInfo;
       if (d.releaseYear && !item.releaseYear) item.releaseYear = d.releaseYear;
@@ -2083,6 +2092,9 @@
     $('inputTmdbKey').value = state.settings.tmdbKeyOverride || '';
     $('inputRawgKey').value = state.settings.rawgKeyOverride || '';
     $('inputOmdbKey').value = state.settings.omdbKeyOverride || '';
+    if ($('inputSteamProfile')) $('inputSteamProfile').value = state.settings.steamProfileUrl || '';
+    if ($('inputSteamKey')) $('inputSteamKey').value = state.settings.steamKeyOverride || '';
+    if ($('steamImportStatus')) $('steamImportStatus').textContent = '';
 
     renderSubscriptionsEditor();
     renderCustomShortcutsEditor();
@@ -2143,6 +2155,8 @@
     state.settings.tmdbKeyOverride = ($('inputTmdbKey')?.value || '').trim();
     state.settings.rawgKeyOverride = ($('inputRawgKey')?.value || '').trim();
     state.settings.omdbKeyOverride = ($('inputOmdbKey')?.value || '').trim();
+    if ($('inputSteamProfile')) state.settings.steamProfileUrl = $('inputSteamProfile').value.trim();
+    if ($('inputSteamKey')) state.settings.steamKeyOverride = $('inputSteamKey').value.trim();
     saveLocalState();
     updateApiConfigDisplay();
     renderAll();
@@ -2552,6 +2566,323 @@
     }
   }
 
+  // ── IMDb CSV Importer (Ratings, Watchlist & Lists) ───────────
+  function mapImdbRowToItem(row, isRatingsExport) {
+    const title = String(row['Title'] || row['Original Title'] || '').trim();
+    if (!title) return null;
+
+    const imdbId = String(row['Const'] || '').trim();
+    const titleType = String(row['Title Type'] || '').toLowerCase().trim();
+    const isGame = titleType.includes('videogame') || titleType.includes('video game');
+    const isTv = titleType.includes('tvseries') || titleType.includes('tvminiseries') || titleType.includes('tv series') || titleType.includes('tv mini series') || titleType.includes('episode');
+    const mediaType = isGame ? 'game' : (isTv ? 'tv' : 'movie');
+
+    const yearVal = parseInt(row['Year'], 10);
+    const releaseYear = Number.isFinite(yearVal) && yearVal >= 1880 && yearVal <= 2100 ? yearVal : null;
+
+    const mins = parseInt(row['Runtime (mins)'], 10);
+    let runtimeInfo = '';
+    if (Number.isFinite(mins) && mins > 0) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      runtimeInfo = h > 0 ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`;
+    }
+
+    const genres = String(row['Genres'] || '')
+      .split(',')
+      .map((g) => g.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+
+    const creator = String(row['Directors'] || '').trim();
+
+    // IMDb personal rating is 1..10 -> convert cleanly to 0.5..5.0
+    const userRating10 = parseFloat(String(row['Your Rating'] || '').replace(',', '.'));
+    const rating = Number.isFinite(userRating10) && userRating10 > 0
+      ? Math.max(0.5, Math.min(5, Math.round((userRating10 / 2) * 2) / 2))
+      : null;
+
+    const dateRated = cleanGoodreadsDate(row['Date Rated']);
+    const dateCreated = cleanGoodreadsDate(row['Created']);
+    const status = (rating !== null || isRatingsExport || dateRated) ? 'completed' : 'wishlist';
+
+    // Public IMDb rating
+    const pubScore = parseFloat(String(row['IMDb Rating'] || '').replace(',', '.'));
+    const pubVotes = parseInt(String(row['Num Votes'] || '').replace(/[^\d]/g, ''), 10);
+    const ratings = Number.isFinite(pubScore) && pubScore > 0
+      ? {
+          sources: [{
+            source: 'IMDb',
+            score10: Math.round(pubScore * 10) / 10,
+            display: `${pubScore.toFixed(1)}/10`,
+            votes: Number.isFinite(pubVotes) && pubVotes > 0 ? pubVotes : null,
+            url: /^tt\d+$/i.test(imdbId) ? `https://www.imdb.com/title/${imdbId}/` : ''
+          }],
+          globalAverage10: Math.round(pubScore * 10) / 10,
+          updatedAt: new Date().toISOString()
+        }
+      : { sources: [], globalAverage10: null };
+
+    const review = String(row['Description'] || row['Comment'] || '').trim();
+    const createdAt = (dateCreated || dateRated)
+      ? `${dateCreated || dateRated}T12:00:00.000Z`
+      : new Date().toISOString();
+
+    return {
+      id: /^tt\d+$/i.test(imdbId) ? `imdb_${imdbId}` : generateId('med'),
+      mediaType,
+      title,
+      originalTitle: row['Original Title'] && row['Original Title'] !== title ? String(row['Original Title']).trim() : '',
+      creator,
+      releaseYear,
+      coverUrl: '',
+      backdropUrl: '',
+      synopsis: '',
+      genres,
+      runtimeInfo,
+      externalSource: /^tt\d+$/i.test(imdbId) ? 'imdb' : 'imdb_csv',
+      externalId: imdbId,
+      status,
+      rating,
+      isFavorite: rating === 5,
+      review,
+      tags: ['imdb'],
+      progress: {},
+      watchProviders: {},
+      ratings,
+      rewatchCount: 0,
+      finishedAt: status === 'completed' ? (dateRated || null) : null,
+      createdAt,
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  async function importImdbCsv(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const rows = parseCsvText(text);
+      if (!rows.length || (rows[0]['Const'] === undefined && rows[0]['Title'] === undefined)) {
+        showToast('Format CSV IMDb non reconnu (colonnes Const / Title manquantes).');
+        return;
+      }
+
+      const isRatingsExport = rows.some((r) => String(r['Your Rating'] || '').trim() !== '') &&
+        rows[0]['Date Rated'] !== undefined;
+
+      let added = 0;
+      let updated = 0;
+      const newLogs = [];
+      const existingLogKeys = new Set(state.logs.map((l) => `${l.mediaId}::${l.loggedDate}`));
+
+      for (const row of rows) {
+        const mapped = mapImdbRowToItem(row, isRatingsExport);
+        if (!mapped) continue;
+
+        const existing = state.items.find((it) =>
+          it.id === mapped.id ||
+          (mapped.externalId && it.externalId === mapped.externalId && it.mediaType === mapped.mediaType) ||
+          (it.mediaType === mapped.mediaType &&
+            it.title.toLowerCase().trim() === mapped.title.toLowerCase().trim() &&
+            (!mapped.releaseYear || !it.releaseYear || Number(mapped.releaseYear) === Number(it.releaseYear)))
+        );
+
+        let targetId = mapped.id;
+        if (existing) {
+          targetId = existing.id;
+          if (mapped.status === 'completed' && existing.status === 'wishlist') existing.status = 'completed';
+          if (mapped.rating !== null) existing.rating = mapped.rating;
+          if (mapped.finishedAt && !existing.finishedAt) existing.finishedAt = mapped.finishedAt;
+          if (mapped.review && !existing.review) existing.review = mapped.review;
+          if (mapped.ratings?.sources?.length) {
+            existing.ratings = mergeRatingsPayload(existing.ratings, mapped.ratings);
+          }
+          if (!existing.runtimeInfo && mapped.runtimeInfo) existing.runtimeInfo = mapped.runtimeInfo;
+          if (!existing.creator && mapped.creator) existing.creator = mapped.creator;
+          if (!existing.genres?.length && mapped.genres?.length) existing.genres = mapped.genres;
+          if (!existing.externalId && mapped.externalId) {
+            existing.externalSource = mapped.externalSource;
+            existing.externalId = mapped.externalId;
+          }
+          existing.updatedAt = new Date().toISOString();
+          updated++;
+        } else {
+          state.items.push(mapped);
+          added++;
+        }
+
+        if (mapped.status === 'completed' && mapped.finishedAt) {
+          const lk = `${targetId}::${mapped.finishedAt}`;
+          if (!existingLogKeys.has(lk)) {
+            existingLogKeys.add(lk);
+            newLogs.push({
+              id: generateId('log'),
+              mediaId: targetId,
+              loggedDate: mapped.finishedAt,
+              action: 'completed',
+              rating: mapped.rating,
+              note: mapped.review.slice(0, 400),
+              createdAt: mapped.createdAt
+            });
+          }
+        }
+      }
+
+      if (newLogs.length) {
+        state.logs = [...newLogs, ...state.logs];
+      }
+
+      saveLocalState();
+      renderAll();
+      showToast(`IMDb importé : ${added} ajoutés, ${updated} mis à jour. Synchro D1…`);
+      await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
+      showToast(`Import IMDb terminé (${added + updated} titres) ! Clique sur « Compléter couvertures » pour les affiches & streaming FR.`);
+    } catch (_) {
+      showToast('Erreur lors de la lecture du CSV IMDb.');
+    }
+  }
+
+  // ── Steam Profile Importer ───────────────────────────────────
+  async function importFromSteamProfile() {
+    const profileUrl = ($('inputSteamProfile')?.value || '').trim();
+    const steamKey = ($('inputSteamKey')?.value || '').trim();
+    const includeOwned = $('chkSteamOwned')?.checked !== false;
+    const includeWishlist = $('chkSteamWishlist')?.checked !== false;
+    const statusEl = $('steamImportStatus');
+    const btn = $('btnImportSteam');
+
+    if (!profileUrl) {
+      showToast('Colle d\'abord l\'URL de ton profil Steam ou ton SteamID64.');
+      return;
+    }
+    if (!includeOwned && !includeWishlist) {
+      showToast('Coche au moins « Jeux possédés » ou « Wishlist publique ».');
+      return;
+    }
+
+    state.settings.steamProfileUrl = profileUrl;
+    state.settings.steamKeyOverride = steamKey;
+    saveLocalState();
+
+    btn.disabled = true;
+    btn.textContent = 'Import en cours…';
+    if (statusEl) {
+      statusEl.style.color = 'var(--mm-muted)';
+      statusEl.textContent = 'Connexion à Steam et récupération de tes jeux…';
+    }
+
+    try {
+      const params = new URLSearchParams({
+        profile: profileUrl,
+        owned: includeOwned ? '1' : '0',
+        wishlist: includeWishlist ? '1' : '0'
+      });
+      const headers = {};
+      if (steamKey) headers['X-Steam-Key'] = steamKey;
+
+      const res = await fetch(`/api/steam-import?${params.toString()}`, { headers });
+      const data = await res.json();
+
+      if (!res.ok || !data.ok) {
+        if (statusEl) {
+          statusEl.style.color = 'var(--mm-amber)';
+          statusEl.textContent = data.error || 'Import Steam impossible.';
+        }
+        showToast(data.error || 'Import Steam impossible.');
+        return;
+      }
+
+      let added = 0;
+      let updated = 0;
+      const now = new Date().toISOString();
+
+      for (const g of (data.games || [])) {
+        const appId = String(g.appId || '');
+        if (!appId || !g.title) continue;
+        const hours = Number(g.playtimeHours) || 0;
+        const isWishlist = g.sourceList === 'wishlist';
+        const status = isWishlist ? 'wishlist' : (hours > 0 ? 'in_progress' : 'wishlist');
+        const id = `steam_${appId}`;
+
+        const existing = state.items.find((it) =>
+          it.id === id ||
+          (it.mediaType === 'game' && it.externalSource === 'steam' && String(it.externalId) === appId) ||
+          (it.mediaType === 'game' && it.title.toLowerCase().trim() === g.title.toLowerCase().trim())
+        );
+
+        if (existing) {
+          if (!existing.coverUrl && g.coverUrl) existing.coverUrl = g.coverUrl;
+          if (!existing.backdropUrl && g.backdropUrl) existing.backdropUrl = g.backdropUrl;
+          if (!isWishlist && hours > (Number(existing.progress?.hours) || 0)) {
+            existing.progress = { ...(existing.progress || {}), hours };
+            if (existing.status === 'wishlist') existing.status = 'in_progress';
+          }
+          existing.updatedAt = now;
+          updated++;
+        } else {
+          const ratings = g.metacritic > 0
+            ? {
+                sources: [{ source: 'Metacritic', score10: g.metacritic / 10, display: `${g.metacritic}/100` }],
+                globalAverage10: Math.round((g.metacritic / 10) * 10) / 10,
+                updatedAt: now
+              }
+            : { sources: [], globalAverage10: null };
+
+          state.items.push({
+            id,
+            mediaType: 'game',
+            title: g.title,
+            originalTitle: '',
+            creator: g.creator || 'Steam / PC',
+            releaseYear: g.releaseYear || null,
+            coverUrl: g.coverUrl || '',
+            backdropUrl: g.backdropUrl || '',
+            synopsis: '',
+            genres: Array.isArray(g.genres) ? g.genres : [],
+            runtimeInfo: hours > 0 ? `${hours} h jouées` : '',
+            externalSource: 'steam',
+            externalId: appId,
+            status,
+            rating: null,
+            isFavorite: false,
+            review: '',
+            tags: isWishlist ? ['steam', 'wishlist'] : ['steam'],
+            progress: hours > 0 ? { hours } : {},
+            watchProviders: {
+              country: 'FR',
+              externalLinks: [{ name: 'Steam', url: `https://store.steampowered.com/app/${appId}/` }]
+            },
+            ratings,
+            rewatchCount: 0,
+            finishedAt: null,
+            createdAt: now,
+            updatedAt: now
+          });
+          added++;
+        }
+      }
+
+      saveLocalState();
+      renderAll();
+      await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
+
+      const warnText = (data.warnings || []).length ? ` — ${data.warnings[0]}` : '';
+      if (statusEl) {
+        statusEl.style.color = 'var(--mm-accent)';
+        statusEl.textContent = `✓ Importé : ${added} ajoutés, ${updated} mis à jour (${data.ownedCount || 0} possédés, ${data.wishlistCount || 0} wishlist)${warnText}`;
+      }
+      showToast(`Steam importé : ${added} nouveaux jeux !`);
+    } catch (_) {
+      if (statusEl) {
+        statusEl.style.color = 'var(--mm-amber)';
+        statusEl.textContent = 'Erreur réseau lors de l\'appel à /api/steam-import.';
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Importer Steam';
+    }
+  }
+
   function buildMarkdownLibrary() {
     const lines = [`# MaMédiathèque (${state.items.length} médias)\n`];
     for (const [typeKey, meta] of Object.entries(MEDIA_TYPES)) {
@@ -2936,9 +3267,14 @@
       renderCustomShortcutsEditor();
     });
 
+    $('btnImportSteam')?.addEventListener('click', importFromSteamProfile);
     $('btnExportJson')?.addEventListener('click', exportLibraryJson);
     $('inputImportGoodreads')?.addEventListener('change', (e) => {
       importGoodreadsCsv(e.target.files?.[0]);
+      e.target.value = '';
+    });
+    $('inputImportImdb')?.addEventListener('change', (e) => {
+      importImdbCsv(e.target.files?.[0]);
       e.target.value = '';
     });
     $('inputImportJson')?.addEventListener('change', (e) => {

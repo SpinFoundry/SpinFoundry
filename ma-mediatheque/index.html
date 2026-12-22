@@ -592,13 +592,45 @@
           </div>
         </div>
 
-        <!-- 5. Backup Export / Import JSON & Goodreads CSV -->
+        <!-- 5. Import Steam Profile -->
+        <div class="mm-panel mm-section">
+          <div class="mm-panel-title"><span>🎮 Importer depuis Steam</span></div>
+          <p style="margin:0 0 0.6rem;font-size:0.75rem;color:var(--mm-muted);">
+            Colle le lien de ton profil Steam public (<code>steamcommunity.com/id/...</code> ou <code>/profiles/7656...</code>). Récupère tes jeux possédés (heures jouées + jaquettes HD) et ta wishlist.
+          </p>
+          <div class="mm-form-grid mm-form-grid-2">
+            <div class="mm-field">
+              <label for="inputSteamProfile">Lien profil Steam ou SteamID64</label>
+              <input type="text" id="inputSteamProfile" class="mm-input" placeholder="https://steamcommunity.com/id/tonpseudo">
+            </div>
+            <div class="mm-field">
+              <label for="inputSteamKey">Clé API Steam (optionnel si env Cloudflare)</label>
+              <input type="password" id="inputSteamKey" class="mm-input" placeholder="Optionnel — requis si le XML public est bloqué">
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.85rem;margin-top:0.65rem;font-size:0.76rem;color:var(--mm-ink-2);">
+            <label style="display:inline-flex;align-items:center;gap:0.35rem;cursor:pointer;">
+              <input type="checkbox" id="chkSteamOwned" checked> Jeux possédés
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:0.35rem;cursor:pointer;">
+              <input type="checkbox" id="chkSteamWishlist" checked> Wishlist publique
+            </label>
+            <button type="button" id="btnImportSteam" class="mm-btn mm-btn-sm mm-btn-primary">Importer Steam</button>
+          </div>
+          <div id="steamImportStatus" style="font-size:0.74rem;color:var(--mm-muted);margin-top:0.5rem;"></div>
+        </div>
+
+        <!-- 6. Backup Export / Import CSV (Goodreads & IMDb) / JSON -->
         <div class="mm-panel">
-          <div class="mm-panel-title"><span>💾 Sauvegarde, Export &amp; Import Goodreads</span></div>
+          <div class="mm-panel-title"><span>💾 Imports CSV (Goodreads / IMDb) &amp; Sauvegarde</span></div>
           <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
             <label class="mm-btn mm-btn-sm mm-btn-primary" style="cursor:pointer;">
               📚 Importer Goodreads (.csv)
               <input type="file" id="inputImportGoodreads" accept=".csv,text/csv" style="display:none;">
+            </label>
+            <label class="mm-btn mm-btn-sm mm-btn-primary" style="cursor:pointer;">
+              🎬 Importer IMDb (.csv)
+              <input type="file" id="inputImportImdb" accept=".csv,text/csv" style="display:none;">
             </label>
             <button type="button" id="btnExportJson" class="mm-btn mm-btn-sm">Télécharger JSON</button>
             <label class="mm-btn mm-btn-sm" style="cursor:pointer;">
@@ -608,7 +640,8 @@
             <button type="button" id="btnCopyLibraryMd" class="mm-btn mm-btn-sm">Copier en Markdown</button>
           </div>
           <p style="margin:0.55rem 0 0;font-size:0.72rem;color:var(--mm-muted);">
-            Importe directement ton fichier <code>goodreads_library_export.csv</code> (statuts, notes demi-étoiles, reviews, dates, tags et couvertures ISBN), puis synchronise automatiquement avec Cloudflare D1.
+            <strong>Goodreads :</strong> export CSV (livres, notes, reviews, dates, tags).
+            <strong>IMDb :</strong> export CSV de <em>Your Ratings</em>, <em>Watchlist</em> ou toute liste (films/séries, note /10 convertie en /5, note IMDb publique &amp; ID <code>tt…</code> pour enrichissement TMDB exact).
           </p>
         </div>
       </div>
