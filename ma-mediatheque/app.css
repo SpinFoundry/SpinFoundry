@@ -1842,3 +1842,119 @@ a.mm-rating-chip:hover {
 .mm-footer a:hover {
   color: var(--mm-ink);
 }
+
+/* ── AI Recommendations View ──────────────────────────────────── */
+.mm-ai-card-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.85rem;
+}
+
+@media (min-width: 720px) {
+  .mm-ai-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.mm-ai-card {
+  background: var(--mm-surface);
+  border: 1px solid var(--mm-border);
+  border-radius: 12px;
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  transition: border-color 0.15s;
+}
+
+.mm-ai-card:hover {
+  border-color: var(--mm-border-strong);
+}
+
+.mm-ai-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.mm-ai-card-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--mm-ink);
+  margin: 0;
+  line-height: 1.25;
+}
+
+.mm-ai-card-meta {
+  font-size: 0.74rem;
+  color: var(--mm-muted);
+  margin-top: 0.18rem;
+}
+
+.mm-ai-pitch {
+  font-size: 0.81rem;
+  color: var(--mm-ink-2);
+  line-height: 1.48;
+  margin: 0;
+}
+
+.mm-ai-reason {
+  font-size: 0.77rem;
+  color: #a7f3bc;
+  background: rgba(0, 192, 48, 0.08);
+  border-left: 2px solid var(--mm-accent);
+  padding: 0.45rem 0.65rem;
+  border-radius: 0 6px 6px 0;
+  line-height: 1.42;
+}
+
+.mm-ai-similar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+  font-size: 0.7rem;
+  color: var(--mm-muted);
+}
+
+.mm-ai-summary {
+  background: var(--mm-surface);
+  border: 1px solid var(--mm-border-strong);
+  border-left: 3px solid var(--mm-blue);
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: var(--mm-ink-2);
+  margin-bottom: 1rem;
+}
+
+.mm-ai-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: auto;
+  padding-top: 0.4rem;
+}
+
+.mm-ai-card-with-poster {
+  display: flex;
+  gap: 0.85rem;
+  align-items: flex-start;
+}
+
+.mm-ai-poster-sm {
+  width: 68px;
+  aspect-ratio: 2 / 3;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid var(--mm-border);
+  background: var(--mm-surface-2);
+  flex-shrink: 0;
+}
+
+.mm-ai-poster-sm img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+

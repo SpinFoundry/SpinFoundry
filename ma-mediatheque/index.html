@@ -66,6 +66,7 @@
         <button type="button" class="mm-nav-btn" data-tab="diary">Journal</button>
         <button type="button" class="mm-nav-btn" data-tab="stats">Stats</button>
         <button type="button" class="mm-nav-btn" data-tab="picker">Quoi lancer ?</button>
+        <button type="button" class="mm-nav-btn" data-tab="ai">✨ Reco IA</button>
       </nav>
 
       <!-- Header Actions -->
@@ -227,9 +228,49 @@
         <div style="display:flex;flex-wrap:wrap;gap:0.6rem;">
           <button type="button" id="btnPickRandom" class="mm-btn mm-btn-primary">🎲 Tirer au sort</button>
           <button type="button" id="btnStartDuel" class="mm-btn">⚔️ Lancer un mini-duel 1v1</button>
+          <button type="button" id="btnJumpToAi" class="mm-btn">✨ Demander au conseiller IA</button>
         </div>
       </div>
       <div id="pickerStage"></div>
+    </section>
+
+    <!-- ═══ VIEW 5: CONSEILLER & RECOMMANDATIONS IA (DEEPSEEK) ═══ -->
+    <section id="viewAi" class="hidden">
+      <div class="mm-toolbar">
+        <div class="mm-toolbar-row">
+          <div>
+            <h1 style="margin:0;font-size:1.15rem;font-weight:800;">✨ Conseiller &amp; Recommandations IA</h1>
+            <p style="margin:0.2rem 0 0;font-size:0.78rem;color:var(--mm-muted);">Analyse tes notes, coups de cœur et reviews via DeepSeek pour découvrir ta prochaine pépite ou trier ta pile à lire.</p>
+          </div>
+          <div style="display:flex;gap:0.35rem;background:var(--mm-surface);border:1px solid var(--mm-border);border-radius:8px;padding:3px;">
+            <button type="button" id="btnAiModeDiscover" class="mm-btn mm-btn-sm mm-btn-primary">Nouvelles découvertes</button>
+            <button type="button" id="btnAiModeBacklog" class="mm-btn mm-btn-sm mm-btn-ghost">Puiser dans ma liste</button>
+          </div>
+        </div>
+
+        <div class="mm-picker-controls" style="margin-bottom:0.35rem;">
+          <select id="aiTypeSelect" class="mm-select" aria-label="Type de média recommandé">
+            <option value="all">Tous les médias</option>
+            <option value="movie">🎬 Films</option>
+            <option value="tv">📺 Séries</option>
+            <option value="anime">⛩️ Anime</option>
+            <option value="book">📚 Livres</option>
+            <option value="game">🎮 Jeux vidéo</option>
+          </select>
+          <input type="text" id="aiMoodInput" class="mm-input" style="flex:1 1 260px;" placeholder="Optionnel : une envie précise (ex : thriller SF court, livre de boucle temporelle, jeu solo chill…)">
+          <button type="button" id="btnRunAiRecommend" class="mm-btn mm-btn-primary">✨ Recommander</button>
+        </div>
+
+        <div class="mm-pills-scroll" id="aiMoodChips">
+          <button type="button" class="mm-pill" data-ai-mood="Quelque chose d'original, malin et prenant, proche de mes 5 étoiles">Proche de mes 5★</button>
+          <button type="button" class="mm-pill" data-ai-mood="Un format court et rythmé parfait pour ce soir">Format court</button>
+          <button type="button" class="mm-pill" data-ai-mood="Une pépite méconnue / sous-cotée avec une super écriture">Pépite méconnue</button>
+          <button type="button" class="mm-pill" data-ai-mood="Science-fiction intelligente, voyage dans le temps ou mystère cosmique">SF &amp; mystère</button>
+          <button type="button" class="mm-pill" data-ai-mood="Ambiance légère, feel-good et divertissante sans prise de tête">Feel-good / léger</button>
+        </div>
+      </div>
+
+      <div id="aiResultsContainer"></div>
     </section>
 
   </main>
@@ -556,6 +597,10 @@
             <div class="mm-field">
               <label for="inputOmdbKey">Clé OMDb (IMDb, Rotten Tomatoes, Metacritic)</label>
               <input type="password" id="inputOmdbKey" class="mm-input" placeholder="Optionnel si OMDB_API_KEY est sur Cloudflare">
+            </div>
+            <div class="mm-field">
+              <label for="inputDeepSeekKey">Clé DeepSeek (Reco IA)</label>
+              <input type="password" id="inputDeepSeekKey" class="mm-input" placeholder="Optionnel si DEEPSEEK_API est sur Cloudflare">
             </div>
           </div>
           <p style="margin:0.5rem 0 0;font-size:0.72rem;color:var(--mm-muted);">

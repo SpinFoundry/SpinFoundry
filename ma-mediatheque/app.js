@@ -48,7 +48,8 @@
     rawgKeyOverride: '',
     omdbKeyOverride: '',
     steamProfileUrl: '',
-    steamKeyOverride: ''
+    steamKeyOverride: '',
+    deepseekKeyOverride: ''
   };
 
   const state = {
@@ -58,7 +59,7 @@
     userId: 'usr_perso',
     pinHash: '',
     syncStatus: 'local', // local | syncing | synced | locked
-    serverKeys: { tmdb: false, rawg: false, omdb: false },
+    serverKeys: { tmdb: false, rawg: false, omdb: false, steam: false, deepseek: false },
     activeTab: 'library',
     viewMode: 'grid', // grid | list
     filters: {
@@ -78,6 +79,15 @@
       tag: '',
       subsOnly: false,
       duel: null // { queue, currentA, currentB, round, totalDuels }
+    },
+    ai: {
+      mode: 'discover', // discover | backlog
+      mediaType: 'all',
+      mood: '',
+      loading: false,
+      summary: '',
+      recommendations: [],
+      error: ''
     },
     addModal: {
       mode: 'search', // search | manual
@@ -285,7 +295,8 @@
             rawgKeyOverride: data.settings.rawgKeyOverride ?? state.settings.rawgKeyOverride ?? '',
             omdbKeyOverride: data.settings.omdbKeyOverride ?? state.settings.omdbKeyOverride ?? '',
             steamProfileUrl: data.settings.steamProfileUrl ?? state.settings.steamProfileUrl ?? '',
-            steamKeyOverride: data.settings.steamKeyOverride ?? state.settings.steamKeyOverride ?? ''
+            steamKeyOverride: data.settings.steamKeyOverride ?? state.settings.steamKeyOverride ?? '',
+            deepseekKeyOverride: data.settings.deepseekKeyOverride ?? state.settings.deepseekKeyOverride ?? ''
           };
         }
         saveLocalState();
@@ -326,13 +337,24 @@
 
   async function checkServerApiConfig() {
     try {
-      const res = await fetch('/api/media-search?action=config');
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.ok && data.serverKeys) {
-        state.serverKeys = data.serverKeys;
-        updateApiConfigDisplay();
+      const [searchRes, recRes] = await Promise.allSettled([
+        fetch('/api/media-search?action=config'),
+        fetch('/api/media-recommend?action=config')
+      ]);
+      if (searchRes.status === 'fulfilled' && searchRes.value.ok) {
+        const data = await searchRes.value.json();
+        if (data.ok && data.serverKeys) {
+          state.serverKeys = { ...state.serverKeys, ...data.serverKeys };
+        }
       }
+      if (recRes.status === 'fulfilled' && recRes.value.ok) {
+        const recData = await recRes.value.json();
+        if (recData.ok) {
+          state.serverKeys.deepseek = Boolean(recData.hasDeepSeekKey);
+          state.serverKeys.steam = Boolean(recData.hasSteamKey);
+        }
+      }
+      updateApiConfigDisplay();
     } catch (_) {}
   }
 
@@ -342,10 +364,14 @@
     const tmdbReady = state.serverKeys.tmdb || Boolean(state.settings.tmdbKeyOverride);
     const rawgReady = state.serverKeys.rawg || Boolean(state.settings.rawgKeyOverride);
     const omdbReady = state.serverKeys.omdb || Boolean(state.settings.omdbKeyOverride);
+    const steamReady = state.serverKeys.steam || Boolean(state.settings.steamKeyOverride);
+    const aiReady = state.serverKeys.deepseek || Boolean(state.settings.deepseekKeyOverride);
     el.innerHTML = [
-      `<span style="margin-right:0.8rem;">TMDB : <strong style="color:${tmdbReady ? 'var(--mm-accent)' : 'var(--mm-amber)'};">${state.serverKeys.tmdb ? 'Clé Cloudflare active' : tmdbReady ? 'Clé perso active' : 'Non configurée'}</strong></span>`,
-      `<span style="margin-right:0.8rem;">OMDb (IMDb/RT/MC) : <strong style="color:${omdbReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.omdb ? 'Clé Cloudflare active' : omdbReady ? 'Clé perso active' : 'Optionnel'}</strong></span>`,
-      `<span>RAWG : <strong style="color:${rawgReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.rawg ? 'Clé Cloudflare active' : rawgReady ? 'Clé perso active' : 'Fallback Steam actif'}</strong></span>`
+      `<span style="margin-right:0.75rem;">TMDB : <strong style="color:${tmdbReady ? 'var(--mm-accent)' : 'var(--mm-amber)'};">${state.serverKeys.tmdb ? 'Cloudflare ✓' : tmdbReady ? 'Clé perso ✓' : 'Manquante'}</strong></span>`,
+      `<span style="margin-right:0.75rem;">Steam : <strong style="color:${steamReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.steam ? 'Cloudflare ✓' : steamReady ? 'Clé perso ✓' : 'Fallback XML'}</strong></span>`,
+      `<span style="margin-right:0.75rem;">DeepSeek IA : <strong style="color:${aiReady ? 'var(--mm-accent)' : 'var(--mm-amber)'};">${state.serverKeys.deepseek ? 'Cloudflare ✓' : aiReady ? 'Clé perso ✓' : 'Manquante'}</strong></span>`,
+      `<span style="margin-right:0.75rem;">OMDb : <strong style="color:${omdbReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.omdb ? 'Cloudflare ✓' : omdbReady ? 'Clé perso ✓' : 'Optionnel'}</strong></span>`,
+      `<span>RAWG : <strong style="color:${rawgReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.rawg ? 'Cloudflare ✓' : rawgReady ? 'Clé perso ✓' : 'Fallback Steam'}</strong></span>`
     ].join('');
   }
 
@@ -2092,6 +2118,7 @@
     $('inputTmdbKey').value = state.settings.tmdbKeyOverride || '';
     $('inputRawgKey').value = state.settings.rawgKeyOverride || '';
     $('inputOmdbKey').value = state.settings.omdbKeyOverride || '';
+    if ($('inputDeepSeekKey')) $('inputDeepSeekKey').value = state.settings.deepseekKeyOverride || '';
     if ($('inputSteamProfile')) $('inputSteamProfile').value = state.settings.steamProfileUrl || '';
     if ($('inputSteamKey')) $('inputSteamKey').value = state.settings.steamKeyOverride || '';
     if ($('steamImportStatus')) $('steamImportStatus').textContent = '';
@@ -2155,6 +2182,7 @@
     state.settings.tmdbKeyOverride = ($('inputTmdbKey')?.value || '').trim();
     state.settings.rawgKeyOverride = ($('inputRawgKey')?.value || '').trim();
     state.settings.omdbKeyOverride = ($('inputOmdbKey')?.value || '').trim();
+    if ($('inputDeepSeekKey')) state.settings.deepseekKeyOverride = $('inputDeepSeekKey').value.trim();
     if ($('inputSteamProfile')) state.settings.steamProfileUrl = $('inputSteamProfile').value.trim();
     if ($('inputSteamKey')) state.settings.steamKeyOverride = $('inputSteamKey').value.trim();
     saveLocalState();
@@ -2914,6 +2942,286 @@
     return lines.join('\n');
   }
 
+  // ── AI Recommendations (DeepSeek) ────────────────────────────
+  function buildTasteProfileForAi(mode, targetType) {
+    const fmt = (it) => {
+      const m = MEDIA_TYPES[it.mediaType]?.short || it.mediaType;
+      const rev = it.review ? ` — avis: "${it.review.replace(/\s+/g, ' ').slice(0, 110)}"` : '';
+      return `(${m}) ${it.title}${it.releaseYear ? ' (' + it.releaseYear + ')' : ''}${it.rating ? ' ' + it.rating + '/5' : ''}${rev}`;
+    };
+
+    const loved = state.items
+      .filter((it) => it.isFavorite || Number(it.rating) >= 4.5)
+      .sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0))
+      .slice(0, 35)
+      .map(fmt);
+
+    const liked = state.items
+      .filter((it) => !it.isFavorite && Number(it.rating) >= 3.5 && Number(it.rating) < 4.5)
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+      .slice(0, 25)
+      .map(fmt);
+
+    const disliked = state.items
+      .filter((it) => Number(it.rating) > 0 && Number(it.rating) <= 2.5)
+      .slice(0, 20)
+      .map(fmt);
+
+    const recent = state.items
+      .filter((it) => it.status === 'completed' && it.finishedAt)
+      .sort((a, b) => String(b.finishedAt || '').localeCompare(String(a.finishedAt || '')))
+      .slice(0, 15)
+      .map(fmt);
+
+    const excludedTitles = state.items
+      .filter((it) => targetType === 'all' || it.mediaType === targetType)
+      .map((it) => it.title)
+      .slice(0, 220);
+
+    const wishlistCandidates = mode === 'backlog'
+      ? state.items
+          .filter((it) => (it.status === 'wishlist' || it.status === 'in_progress') && (targetType === 'all' || it.mediaType === targetType))
+          .slice(0, 75)
+          .map((it) => ({
+            id: it.id,
+            type: MEDIA_TYPES[it.mediaType]?.short || it.mediaType,
+            title: it.title,
+            year: it.releaseYear || null,
+            rating: getGlobalRatingInfo(it)?.avg || null,
+            subs: getMatchingUserProviders(it).map((p) => p.name).join(', '),
+            tags: (it.tags || []).slice(0, 4).join(', ')
+          }))
+      : [];
+
+    return { loved, liked, disliked, recent, excludedTitles, wishlistCandidates };
+  }
+
+  function renderAiView() {
+    const container = $('aiResultsContainer');
+    if (!container) return;
+
+    const isDiscover = state.ai.mode === 'discover';
+    $('btnAiModeDiscover')?.classList.toggle('mm-btn-primary', isDiscover);
+    $('btnAiModeDiscover')?.classList.toggle('mm-btn-ghost', !isDiscover);
+    $('btnAiModeBacklog')?.classList.toggle('mm-btn-primary', !isDiscover);
+    $('btnAiModeBacklog')?.classList.toggle('mm-btn-ghost', isDiscover);
+
+    if (state.ai.loading) {
+      container.innerHTML = `
+        <div class="mm-empty">
+          <div class="mm-empty-icon">✨</div>
+          <h3>DeepSeek analyse tes goûts…</h3>
+          <p>Croisement de tes notes, coups de cœur, reviews et abonnements en cours.</p>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.ai.error) {
+      container.innerHTML = `<div class="mm-alert mm-alert-warn">${escapeHtml(state.ai.error)}</div>`;
+      return;
+    }
+
+    if (!state.ai.recommendations.length) {
+      const ratedCount = state.items.filter((it) => Number(it.rating) > 0 || it.isFavorite).length;
+      const wishCount = state.items.filter((it) => it.status === 'wishlist' || it.status === 'in_progress').length;
+      container.innerHTML = `
+        <div class="mm-empty">
+          <div class="mm-empty-icon">✨</div>
+          <h3>Prêt pour des recommandations sur-mesure ?</h3>
+          <p>Ta base contient <strong>${ratedCount}</strong> œuvres notées/favorites et <strong>${wishCount}</strong> à découvrir/en cours. Choisis un type ou une humeur ci-dessus et clique sur « Recommander ».</p>
+          <button type="button" class="mm-btn mm-btn-primary" id="btnAiEmptyGo">✨ Lancer ma première reco IA</button>
+        </div>
+      `;
+      $('btnAiEmptyGo')?.addEventListener('click', runAiRecommendations);
+      return;
+    }
+
+    const itemsById = new Map(state.items.map((it) => [it.id, it]));
+    const summaryHtml = state.ai.summary
+      ? `<div class="mm-ai-summary"><strong>Lecture de ton profil :</strong> ${escapeHtml(state.ai.summary)}</div>`
+      : '';
+
+    const cardsHtml = state.ai.recommendations.map((rec, idx) => {
+      const matchedItem = rec.id ? itemsById.get(rec.id) : null;
+      const mType = matchedItem?.mediaType || (MEDIA_TYPES[rec.mediaType] ? rec.mediaType : 'movie');
+      const meta = MEDIA_TYPES[mType] || MEDIA_TYPES.movie;
+      const year = matchedItem?.releaseYear || rec.year || '';
+      const creator = matchedItem?.creator || rec.creator || '';
+      const similar = Array.isArray(rec.similarTo) ? rec.similarTo.filter(Boolean) : [];
+      const alreadyOwned = matchedItem || findExistingItem({ mediaType: mType, title: rec.title, releaseYear: year });
+
+      return `
+        <article class="mm-ai-card">
+          <div class="${matchedItem ? 'mm-ai-card-with-poster' : ''}">
+            ${matchedItem ? `<div class="mm-ai-poster-sm">${renderPosterInner(matchedItem)}</div>` : ''}
+            <div style="flex:1;min-width:0;">
+              <div class="mm-ai-card-head">
+                <div>
+                  <h3 class="mm-ai-card-title">${escapeHtml(matchedItem?.title || rec.title)}</h3>
+                  <div class="mm-ai-card-meta">
+                    ${meta.icon} ${meta.label}${year ? ' · ' + year : ''}${creator ? ' · ' + escapeHtml(creator) : ''}
+                  </div>
+                </div>
+                ${matchedItem && getGlobalRatingInfo(matchedItem)
+                  ? `<span class="mm-global-inline ${getGlobalRatingInfo(matchedItem).tier}">${getGlobalRatingInfo(matchedItem).avg.toFixed(1)}/10</span>`
+                  : ''}
+              </div>
+              ${rec.pitch ? `<p class="mm-ai-pitch" style="margin-top:0.5rem;">${escapeHtml(rec.pitch)}</p>` : ''}
+            </div>
+          </div>
+          ${rec.reason ? `<div class="mm-ai-reason"><strong>Pourquoi pour toi :</strong> ${escapeHtml(rec.reason)}</div>` : ''}
+          ${similar.length ? `<div class="mm-ai-similar"><span>Proche de :</span>${similar.map((s) => `<span class="mm-genre-chip">${escapeHtml(s)}</span>`).join('')}</div>` : ''}
+          <div class="mm-ai-card-actions">
+            ${alreadyOwned
+              ? `<button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-open="${escapeHtml(alreadyOwned.id)}">Ouvrir la fiche</button>`
+              : `
+                <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-add="${idx}">+ Ajouter à découvrir (affiche auto)</button>
+                <button type="button" class="mm-btn mm-btn-sm" data-ai-search="${idx}">Prévisualiser</button>
+              `
+            }
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    container.innerHTML = summaryHtml + `<div class="mm-ai-card-grid">${cardsHtml}</div>`;
+
+    container.querySelectorAll('[data-ai-open]').forEach((btn) => {
+      btn.addEventListener('click', () => openDetailModal(btn.dataset.aiOpen));
+    });
+
+    container.querySelectorAll('[data-ai-search]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rec = state.ai.recommendations[Number(btn.dataset.aiSearch)];
+        if (!rec) return;
+        openAddModal();
+        setAddType(MEDIA_TYPES[rec.mediaType] ? rec.mediaType : 'movie');
+        $('inputAutoSearch').value = rec.title || '';
+        runAutoSearch();
+      });
+    });
+
+    container.querySelectorAll('[data-ai-add]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const rec = state.ai.recommendations[Number(btn.dataset.aiAdd)];
+        if (!rec) return;
+        btn.disabled = true;
+        btn.textContent = 'Recherche affiche…';
+        await quickAddAiRecommendation(rec, btn);
+      });
+    });
+  }
+
+  async function quickAddAiRecommendation(rec, btn) {
+    const type = MEDIA_TYPES[rec.mediaType] ? rec.mediaType : 'movie';
+    const title = String(rec.title || '').trim();
+    if (!title) return;
+
+    try {
+      const res = await fetch(`/api/media-search?type=${encodeURIComponent(type)}&q=${encodeURIComponent(title)}`, {
+        headers: getSearchHeaders()
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const results = data?.results || [];
+        if (results.length > 0) {
+          const targetYear = Number(rec.year) || null;
+          const exact = results.find((r) =>
+            r.title.toLowerCase() === title.toLowerCase() &&
+            (!targetYear || !r.releaseYear || Math.abs(r.releaseYear - targetYear) <= 1)
+          ) || (targetYear ? results.find((r) => r.releaseYear && Math.abs(r.releaseYear - targetYear) <= 1) : null) || results[0];
+
+          await addItemFromSearchResult(exact, 'wishlist');
+          btn.textContent = '✓ Ajouté !';
+          renderAiView();
+          return;
+        }
+      }
+    } catch (_) {}
+
+    // Fallback manual entry if search finds nothing
+    const now = new Date().toISOString();
+    const fallbackItem = {
+      id: generateId('med'),
+      mediaType: type,
+      title,
+      originalTitle: rec.originalTitle || '',
+      creator: rec.creator || '',
+      releaseYear: Number(rec.year) || null,
+      coverUrl: '',
+      backdropUrl: '',
+      synopsis: rec.pitch || '',
+      genres: [],
+      runtimeInfo: '',
+      externalSource: 'deepseek_reco',
+      externalId: '',
+      status: 'wishlist',
+      rating: null,
+      isFavorite: false,
+      review: '',
+      tags: ['reco-ia'],
+      progress: {},
+      watchProviders: {},
+      ratings: { sources: [], globalAverage10: null },
+      rewatchCount: 0,
+      finishedAt: null,
+      createdAt: now,
+      updatedAt: now
+    };
+    state.items.unshift(fallbackItem);
+    saveLocalState();
+    renderAll();
+    await syncPostAction({ action: 'upsert_item', item: fallbackItem });
+    showToast(`"${title}" ajouté à ta liste !`);
+    renderAiView();
+  }
+
+  async function runAiRecommendations() {
+    if (state.ai.loading) return;
+    state.ai.mediaType = $('aiTypeSelect')?.value || 'all';
+    state.ai.mood = ($('aiMoodInput')?.value || '').trim();
+    state.ai.loading = true;
+    state.ai.error = '';
+    renderAiView();
+
+    const activeSubLabels = FR_SUBSCRIPTIONS
+      .filter((s) => (state.settings.subscriptions || []).includes(s.id))
+      .map((s) => s.label);
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (state.settings.deepseekKeyOverride) {
+      headers['X-DeepSeek-Key'] = state.settings.deepseekKeyOverride.trim();
+    }
+
+    try {
+      const res = await fetch('/api/media-recommend', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          mode: state.ai.mode,
+          mediaType: state.ai.mediaType,
+          mood: state.ai.mood,
+          subscriptions: activeSubLabels,
+          profile: buildTasteProfileForAi(state.ai.mode, state.ai.mediaType)
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        state.ai.error = data.error || 'Impossible de générer les recommandations IA.';
+        state.ai.recommendations = [];
+      } else {
+        state.ai.summary = data.summary || '';
+        state.ai.recommendations = Array.isArray(data.recommendations) ? data.recommendations : [];
+      }
+    } catch (_) {
+      state.ai.error = 'Erreur réseau lors de l\'appel à /api/media-recommend.';
+    } finally {
+      state.ai.loading = false;
+      renderAiView();
+    }
+  }
+
   // ── Tab Switching ────────────────────────────────────────────
   function switchTab(tab) {
     state.activeTab = tab;
@@ -2921,6 +3229,7 @@
     $('viewDiary').classList.toggle('hidden', tab !== 'diary');
     $('viewStats').classList.toggle('hidden', tab !== 'stats');
     $('viewPicker').classList.toggle('hidden', tab !== 'picker');
+    $('viewAi')?.classList.toggle('hidden', tab !== 'ai');
 
     document.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tab === tab);
@@ -2936,6 +3245,7 @@
         $('pickerStage').innerHTML = `<div class="mm-empty"><div class="mm-empty-icon">🎲</div><h3>Prêt à trancher ?</h3><p>Choisis tes filtres ci-dessus puis lance un tirage au sort ou un mini-duel 1v1.</p></div>`;
       }
     }
+    if (tab === 'ai') renderAiView();
   }
 
   function renderAll() {
@@ -3089,6 +3399,24 @@
     $('btnPickerSubsOnly')?.addEventListener('click', () => { state.picker.subsOnly = !state.picker.subsOnly; updatePickerPoolBadge(); });
     $('btnPickRandom')?.addEventListener('click', runRandomPick);
     $('btnStartDuel')?.addEventListener('click', startDuelTournament);
+    $('btnJumpToAi')?.addEventListener('click', () => switchTab('ai'));
+
+    // AI Advisor controls
+    $('btnAiModeDiscover')?.addEventListener('click', () => { state.ai.mode = 'discover'; state.ai.recommendations = []; state.ai.summary = ''; state.ai.error = ''; renderAiView(); });
+    $('btnAiModeBacklog')?.addEventListener('click', () => { state.ai.mode = 'backlog'; state.ai.recommendations = []; state.ai.summary = ''; state.ai.error = ''; renderAiView(); });
+    $('btnRunAiRecommend')?.addEventListener('click', runAiRecommendations);
+    $('aiMoodInput')?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        runAiRecommendations();
+      }
+    });
+    document.querySelectorAll('#aiMoodChips [data-ai-mood]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if ($('aiMoodInput')) $('aiMoodInput').value = btn.dataset.aiMood;
+        runAiRecommendations();
+      });
+    });
 
     // Add Modal controls
     $('btnAddModeSearch')?.addEventListener('click', () => setAddMode('search'));
