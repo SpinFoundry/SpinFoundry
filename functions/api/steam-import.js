@@ -16,9 +16,13 @@ function jsonResponse(data, status = 200) {
   });
 }
 
+function cleanApiKey(raw) {
+  return String(raw || '').trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
 function getSteamKey(context) {
-  const headerKey = (context.request.headers.get('X-Steam-Key') || '').trim();
-  const envKey = String(context.env?.STEAM_API_KEY || context.env?.STEAM_KEY || '').trim();
+  const headerKey = cleanApiKey(context.request.headers.get('X-Steam-Key'));
+  const envKey = cleanApiKey(context.env?.STEAM_API_KEY || context.env?.STEAM_KEY);
   return headerKey || envKey;
 }
 
@@ -110,7 +114,16 @@ async function fetchOwnedGamesViaApi(steamId, steamKey) {
   const res = await fetchWithTimeout(
     `https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=${encodeURIComponent(steamKey)}&steamid=${encodeURIComponent(steamId)}&include_appinfo=1&include_played_free_games=1`
   );
-  if (!res.ok) return { ok: false, games: [], error: `Steam API HTTP ${res.status}` };
+  if (!res.ok) {
+    let detail = `Steam API HTTP ${res.status}`;
+    if (res.status === 401 || res.status === 403) {
+      const looksHex32 = /^[a-fA-F0-9]{32}$/.test(steamKey);
+      detail = looksHex32
+        ? `Steam API HTTP ${res.status} : clé rejetée par Steam (vérifie qu'elle n'est pas révoquée sur steamcommunity.com/dev/apikey et que « Détails des jeux » est Public).`
+        : `Steam API HTTP ${res.status} : format de STEAM_API_KEY invalide (reçu ${steamKey.length} caractères ; une clé Web API Steam fait exactement 32 caractères hexadécimaux, sans guillemets ni espace).`;
+    }
+    return { ok: false, games: [], status: res.status, error: detail };
+  }
   const data = await res.json();
   const list = data?.response?.games;
   if (!Array.isArray(list)) {
@@ -282,7 +295,14 @@ export async function onRequestGet(context) {
         if (apiRes.ok) {
           ownedGames = apiRes.games;
         } else {
-          warnings.push(apiRes.error || 'Bibliothèque Steam non accessible.');
+          // Try public XML fallback even if API key failed (e.g. invalid/revoked key)
+          const xmlFallback = await fetchOwnedGamesViaXml(steamId);
+          if (xmlFallback.ok) {
+            ownedGames = xmlFallback.games;
+            warnings.push(`${apiRes.error} (bascule réussie sur le flux XML public)`);
+          } else {
+            warnings.push(apiRes.error || 'Bibliothèque Steam non accessible.');
+          }
         }
       } else {
         const xmlRes = await fetchOwnedGamesViaXml(steamId);
