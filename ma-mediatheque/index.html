@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>MaMédiathèque — Suivi Films, Séries, Anime, Livres &amp; Jeux Vidéo</title>
+  <meta name="description" content="Suivez et notez tous vos films, séries, anime, livres et jeux vidéo : affiches automatiques, plateformes de streaming FR, notes demi-étoiles, journal, statistiques et synchro Cloudflare D1.">
+  <link rel="canonical" href="https://spinfoundry.pages.dev/ma-mediatheque/">
+
+  <!-- PWA -->
+  <link rel="manifest" href="/ma-mediatheque/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/ma-mediatheque/icon.svg">
+  <link rel="apple-touch-icon" href="/ma-mediatheque/icon.svg">
+  <meta name="theme-color" content="#14181c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Médiathèque">
+
+  <!-- OpenGraph / Twitter -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="MaMédiathèque — Suivi Films, Séries, Anime, Livres &amp; Jeux Vidéo">
+  <meta property="og:description" content="Bookmarkez vos médias à découvrir, récupérez automatiquement les affiches et les plateformes de streaming FR, rédigez vos reviews et suivez votre journal annuel.">
+  <meta property="og:url" content="https://spinfoundry.pages.dev/ma-mediatheque/">
+  <meta name="twitter:card" content="summary">
+
+  <!-- SpinFoundry Static Stylesheet + Self-Contained Cinema Theme -->
+  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/ma-mediatheque/app.css">
+
+  <!-- JSON-LD WebApplication Schema -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "MaMédiathèque",
+    "url": "https://spinfoundry.pages.dev/ma-mediatheque/",
+    "applicationCategory": "EntertainmentApplication",
+    "operatingSystem": "All",
+    "browserRequirements": "Requires JavaScript. Requires HTML5.",
+    "inLanguage": "fr",
+    "description": "Journal et médiathèque personnelle pour suivre, bookmarker et noter films, séries, anime, livres et jeux vidéo avec illustrations automatiques, plateformes de streaming FR et synchronisation Cloudflare D1."
+  }
+  </script>
+</head>
+<body class="mm-body">
+
+  <!-- Top Navigation Chrome -->
+  <header class="mm-header">
+    <div class="mm-header-inner">
+      <div class="mm-brand">
+        <a href="/" class="mm-hub-link" title="Retour au hub SpinFoundry">&larr; Hub</a>
+        <div class="mm-logo-group">
+          <span class="mm-logo-dots" aria-hidden="true">
+            <span class="mm-dot mm-dot-orange"></span>
+            <span class="mm-dot mm-dot-green"></span>
+            <span class="mm-dot mm-dot-blue"></span>
+          </span>
+          <span class="mm-app-title">MaMédiathèque</span>
+          <span class="mm-cat-badge">Médiathèque</span>
+        </div>
+      </div>
+
+      <!-- Desktop Tabs -->
+      <nav class="mm-nav-desktop" aria-label="Navigation principale">
+        <button type="button" class="mm-nav-btn active" data-tab="library">Bibliothèque</button>
+        <button type="button" class="mm-nav-btn" data-tab="diary">Journal</button>
+        <button type="button" class="mm-nav-btn" data-tab="stats">Stats</button>
+        <button type="button" class="mm-nav-btn" data-tab="picker">Quoi lancer ?</button>
+      </nav>
+
+      <!-- Header Actions -->
+      <div class="mm-header-actions">
+        <button type="button" id="btnInstallPwa" class="mm-btn mm-btn-sm hidden" title="Installer en application PWA">Installer</button>
+        <button type="button" id="btnSyncPill" class="mm-sync-pill" title="Synchro Cloudflare D1 et code PIN">
+          <span id="syncDot" class="mm-sync-dot local"></span>
+          <span id="syncLabel" class="mm-only-sm">Local</span>
+        </button>
+        <button type="button" id="btnOpenSettings" class="mm-btn mm-btn-icon" title="Réglages, abonnements &amp; clés API" aria-label="Réglages">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <button type="button" id="btnOpenAdd" class="mm-btn mm-btn-primary">
+          <span>+</span><span class="mm-only-sm">Ajouter</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="mm-main">
+
+    <!-- ═══ VIEW 1: BIBLIOTHÈQUE ═══ -->
+    <section id="viewLibrary">
+      <div class="mm-toolbar">
+        <!-- Row 1: Media Type Pills + Search -->
+        <div class="mm-toolbar-row">
+          <div class="mm-pills-scroll" id="typeFilterPills">
+            <button type="button" class="mm-pill active" data-type="all">Tous <span class="mm-pill-count" id="countTypeAll">0</span></button>
+            <button type="button" class="mm-pill" data-type="movie">🎬 Films <span class="mm-pill-count" id="countTypeMovie">0</span></button>
+            <button type="button" class="mm-pill" data-type="tv">📺 Séries <span class="mm-pill-count" id="countTypeTv">0</span></button>
+            <button type="button" class="mm-pill" data-type="anime">⛩️ Anime <span class="mm-pill-count" id="countTypeAnime">0</span></button>
+            <button type="button" class="mm-pill" data-type="book">📚 Livres <span class="mm-pill-count" id="countTypeBook">0</span></button>
+            <button type="button" class="mm-pill" data-type="game">🎮 Jeux <span class="mm-pill-count" id="countTypeGame">0</span></button>
+          </div>
+
+          <div class="mm-search-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+            <input type="search" id="librarySearch" class="mm-input" placeholder="Filtrer par titre, auteur, tag…">
+          </div>
+        </div>
+
+        <!-- Row 2: Status Pills + Smart Filters + Sort + Grid/List -->
+        <div class="mm-toolbar-row">
+          <div class="mm-pills-scroll" id="statusFilterPills">
+            <button type="button" class="mm-pill active" data-status="all">Tous les statuts</button>
+            <button type="button" class="mm-pill" data-status="wishlist">À découvrir</button>
+            <button type="button" class="mm-pill" data-status="in_progress">En cours</button>
+            <button type="button" class="mm-pill" data-status="completed">Terminé</button>
+            <button type="button" class="mm-pill" data-status="dropped">Pause / Abandonné</button>
+          </div>
+
+          <div class="mm-controls-right">
+            <button type="button" id="btnFilterSubs" class="mm-pill" title="Afficher uniquement les médias disponibles sur mes abonnements">
+              ▶ Mes abos
+            </button>
+            <button type="button" id="btnFilterFavs" class="mm-pill" title="Afficher uniquement mes coups de cœur">
+              ♥ Favoris
+            </button>
+            <select id="tagFilterSelect" class="mm-select" aria-label="Filtrer par tag">
+              <option value="">Tous les tags</option>
+            </select>
+            <select id="sortSelect" class="mm-select" aria-label="Trier par">
+              <option value="updated_desc">Récemment modifié</option>
+              <option value="created_desc">Dernier ajouté</option>
+              <option value="rating_desc">Meilleure note</option>
+              <option value="finished_desc">Date de fin</option>
+              <option value="year_desc">Année de sortie</option>
+              <option value="title_asc">Titre (A-Z)</option>
+            </select>
+            <div class="mm-view-toggle" role="group" aria-label="Mode d'affichage">
+              <button type="button" id="btnViewGrid" class="active" title="Grille d'affiches">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+              </button>
+              <button type="button" id="btnViewList" title="Liste compacte">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Library Items Container -->
+      <div id="libraryContainer"></div>
+    </section>
+
+    <!-- ═══ VIEW 2: JOURNAL (DIARY) ═══ -->
+    <section id="viewDiary" class="hidden">
+      <div class="mm-toolbar">
+        <div class="mm-toolbar-row">
+          <div>
+            <h1 style="margin:0;font-size:1.15rem;font-weight:800;">Journal chronologique</h1>
+            <p style="margin:0.2rem 0 0;font-size:0.78rem;color:var(--mm-muted);">Historique de tes visionnages, lectures, sessions et re-visionnages.</p>
+          </div>
+          <div class="mm-controls-right">
+            <select id="diaryYearSelect" class="mm-select" aria-label="Filtrer par année"></select>
+            <select id="diaryTypeSelect" class="mm-select" aria-label="Filtrer par type">
+              <option value="all">Tous les types</option>
+              <option value="movie">🎬 Films</option>
+              <option value="tv">📺 Séries</option>
+              <option value="anime">⛩️ Anime</option>
+              <option value="book">📚 Livres</option>
+              <option value="game">🎮 Jeux</option>
+            </select>
+            <button type="button" id="btnCopyDiaryMd" class="mm-btn mm-btn-sm">Copier en Markdown</button>
+          </div>
+        </div>
+      </div>
+      <div id="diaryContainer"></div>
+    </section>
+
+    <!-- ═══ VIEW 3: STATISTIQUES ═══ -->
+    <section id="viewStats" class="hidden">
+      <div class="mm-toolbar">
+        <div class="mm-toolbar-row">
+          <div>
+            <h1 style="margin:0;font-size:1.15rem;font-weight:800;">Statistiques &amp; Bilan</h1>
+            <p style="margin:0.2rem 0 0;font-size:0.78rem;color:var(--mm-muted);">Vue d'ensemble de ta consommation culturelle et de tes notes.</p>
+          </div>
+          <div class="mm-controls-right">
+            <select id="statsYearSelect" class="mm-select" aria-label="Année des statistiques"></select>
+            <button type="button" id="btnCopyStatsMd" class="mm-btn mm-btn-sm">Exporter le bilan</button>
+          </div>
+        </div>
+      </div>
+      <div id="statsContainer"></div>
+    </section>
+
+    <!-- ═══ VIEW 4: QUOI LANCER ? (PICKER & 1v1 DUEL) ═══ -->
+    <section id="viewPicker" class="hidden">
+      <div class="mm-toolbar">
+        <div class="mm-toolbar-row">
+          <div>
+            <h1 style="margin:0;font-size:1.15rem;font-weight:800;">Quoi lancer maintenant ?</h1>
+            <p style="margin:0.2rem 0 0;font-size:0.78rem;color:var(--mm-muted);">Tranche ta watchlist par tirage au sort filtré ou en mini-duel 1v1.</p>
+          </div>
+        </div>
+        <div class="mm-picker-controls">
+          <select id="pickerTypeSelect" class="mm-select">
+            <option value="all">Tous les médias</option>
+            <option value="movie">🎬 Films</option>
+            <option value="tv">📺 Séries</option>
+            <option value="anime">⛩️ Anime</option>
+            <option value="book">📚 Livres</option>
+            <option value="game">🎮 Jeux vidéo</option>
+          </select>
+          <select id="pickerStatusSelect" class="mm-select">
+            <option value="wishlist">À découvrir uniquement</option>
+            <option value="active">À découvrir + En cours</option>
+            <option value="in_progress">En cours uniquement</option>
+          </select>
+          <select id="pickerTagSelect" class="mm-select">
+            <option value="">Tous les tags</option>
+          </select>
+          <button type="button" id="btnPickerSubsOnly" class="mm-pill">▶ Mes abos uniquement</button>
+          <span id="pickerPoolCount" style="font-size:0.78rem;color:var(--mm-muted);font-weight:600;">0 candidat</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:0.6rem;">
+          <button type="button" id="btnPickRandom" class="mm-btn mm-btn-primary">🎲 Tirer au sort</button>
+          <button type="button" id="btnStartDuel" class="mm-btn">⚔️ Lancer un mini-duel 1v1</button>
+        </div>
+      </div>
+      <div id="pickerStage"></div>
+    </section>
+
+  </main>
+
+  <!-- Contextual Footer & Curated Discovery Resources -->
+  <footer class="mm-footer">
+    <div style="font-size:0.69rem;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.55rem;color:var(--mm-muted);">
+      Ressources &amp; bases recommandées (liens informatifs / partenaires)
+    </div>
+    <div class="mm-affiliate-grid">
+      <a class="mm-affiliate-card" href="https://www.justwatch.com/fr" target="_blank" rel="noopener noreferrer">
+        <div class="mm-affiliate-title">JustWatch France &rarr;</div>
+        <div class="mm-affiliate-desc">Comparateur légal des catalogues streaming, VOD et abonnements en France (source des badges TMDB).</div>
+      </a>
+      <a class="mm-affiliate-card" href="https://www.placedeslibraires.fr/" target="_blank" rel="noopener noreferrer">
+        <div class="mm-affiliate-title">Place des Libraires &rarr;</div>
+        <div class="mm-affiliate-desc">Vérifiez la disponibilité de vos prochains livres dans les librairies indépendantes près de chez vous.</div>
+      </a>
+      <a class="mm-affiliate-card" href="https://www.dekudeals.com/" target="_blank" rel="noopener noreferrer">
+        <div class="mm-affiliate-title">Deku Deals &amp; Steam &rarr;</div>
+        <div class="mm-affiliate-desc">Suivez l'historique des prix et promotions sur Switch, PlayStation, Xbox et PC pour votre backlog jeux vidéo.</div>
+      </a>
+    </div>
+    <div class="mm-footer-bottom">
+      <span>MaMédiathèque · Données streaming FR fournies par <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">TMDB</a> / JustWatch, <a href="https://anilist.co/" target="_blank" rel="noopener noreferrer">AniList</a>, Google Books &amp; RAWG.</span>
+      <div style="display:flex;gap:1rem;">
+        <a href="/">SpinFoundry Hub</a>
+        <a href="https://github.com/SpinFoundry/SpinFoundry" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mm-nav-mobile" aria-label="Navigation mobile">
+    <button type="button" class="mm-mob-btn active" data-tab="library">
+      <span>🎞️</span><span>Biblio</span>
+    </button>
+    <button type="button" class="mm-mob-btn" data-tab="diary">
+      <span>📅</span><span>Journal</span>
+    </button>
+    <button type="button" class="mm-mob-btn mm-mob-btn-add" id="btnMobAdd">
+      <span>＋</span><span>Ajouter</span>
+    </button>
+    <button type="button" class="mm-mob-btn" data-tab="stats">
+      <span>📊</span><span>Stats</span>
+    </button>
+    <button type="button" class="mm-mob-btn" data-tab="picker">
+      <span>🎲</span><span>Choisir</span>
+    </button>
+  </nav>
+
+  <!-- ═══════════════════════════════════════════════════════════ -->
+  <!-- MODAL 1: AJOUTER / RECHERCHE AUTO & SAISIE MANUELLE         -->
+  <!-- ═══════════════════════════════════════════════════════════ -->
+  <div id="modalAdd" class="mm-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalAddTitle">
+    <div class="mm-modal">
+      <div class="mm-modal-header">
+        <h2 id="modalAddTitle" class="mm-modal-title">Ajouter un média</h2>
+        <div style="display:flex;align-items:center;gap:0.45rem;">
+          <button type="button" id="btnAddModeSearch" class="mm-btn mm-btn-sm mm-btn-primary">Recherche auto</button>
+          <button type="button" id="btnAddModeManual" class="mm-btn mm-btn-sm">Saisie manuelle</button>
+          <button type="button" class="mm-btn mm-btn-icon mm-btn-ghost" data-close-modal="modalAdd" aria-label="Fermer">&times;</button>
+        </div>
+      </div>
+
+      <div class="mm-modal-body">
+        <!-- Media Type Selector -->
+        <div class="mm-pills-scroll" id="addTypeSelector" style="margin-bottom:0.85rem;">
+          <button type="button" class="mm-pill active" data-add-type="movie">🎬 Film</button>
+          <button type="button" class="mm-pill" data-add-type="tv">📺 Série</button>
+          <button type="button" class="mm-pill" data-add-type="anime">⛩️ Anime</button>
+          <button type="button" class="mm-pill" data-add-type="book">📚 Livre</button>
+          <button type="button" class="mm-pill" data-add-type="game">🎮 Jeu vidéo</button>
+        </div>
+
+        <!-- Panel: Auto Search -->
+        <div id="panelAddSearch">
+          <form id="formAutoSearch" style="display:flex;gap:0.5rem;">
+            <input type="search" id="inputAutoSearch" class="mm-input" placeholder="Ex : Dune, Severance, Frieren, La Horde du Contrevent, Hollow Knight…" autocomplete="off">
+            <button type="submit" id="btnRunSearch" class="mm-btn mm-btn-primary">Chercher</button>
+          </form>
+          <div id="searchHintBox"></div>
+          <div id="searchResultsList" class="mm-search-results"></div>
+        </div>
+
+        <!-- Panel: Manual / Edit Form -->
+        <form id="panelAddManual" class="hidden">
+          <input type="hidden" id="manualEditId">
+          <div class="mm-form-grid mm-form-grid-2">
+            <div class="mm-field">
+              <label for="manualTitle">Titre *</label>
+              <input type="text" id="manualTitle" class="mm-input" required placeholder="Titre du média">
+            </div>
+            <div class="mm-field">
+              <label for="manualOriginalTitle">Titre original / sous-titre</label>
+              <input type="text" id="manualOriginalTitle" class="mm-input" placeholder="Optionnel">
+            </div>
+            <div class="mm-field">
+              <label for="manualCreator">Réalisateur / Auteur / Studio</label>
+              <input type="text" id="manualCreator" class="mm-input" placeholder="Ex : Denis Villeneuve, Studio Ghibli…">
+            </div>
+            <div class="mm-field">
+              <label for="manualYear">Année</label>
+              <input type="number" id="manualYear" class="mm-input" min="1880" max="2100" placeholder="2024">
+            </div>
+            <div class="mm-field">
+              <label for="manualRuntime">Durée / Pages / Épisodes</label>
+              <input type="text" id="manualRuntime" class="mm-input" placeholder="Ex : 2h15, 24 ép., 420 pages…">
+            </div>
+            <div class="mm-field">
+              <label for="manualStatus">Statut initial</label>
+              <select id="manualStatus" class="mm-input">
+                <option value="wishlist">À découvrir</option>
+                <option value="in_progress">En cours</option>
+                <option value="completed">Terminé</option>
+                <option value="dropped">Pause / Abandonné</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mm-form-grid" style="margin-top:0.75rem;">
+            <div class="mm-field">
+              <label for="manualCoverUrl">URL de l'affiche / couverture</label>
+              <div style="display:flex;gap:0.65rem;align-items:center;">
+                <input type="url" id="manualCoverUrl" class="mm-input" placeholder="https://…">
+                <img id="manualCoverPreview" alt="" style="width:40px;height:60px;object-fit:cover;border-radius:5px;border:1px solid var(--mm-border);display:none;flex-shrink:0;">
+              </div>
+            </div>
+            <div class="mm-field">
+              <label for="manualGenres">Genres (séparés par des virgules)</label>
+              <input type="text" id="manualGenres" class="mm-input" placeholder="Science-Fiction, Drame, Aventure">
+            </div>
+            <div class="mm-field">
+              <label for="manualSynopsis">Synopsis / Résumé</label>
+              <textarea id="manualSynopsis" class="mm-textarea" rows="3" placeholder="Court résumé…"></textarea>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;gap:0.5rem;margin-top:1rem;">
+            <button type="button" class="mm-btn" data-close-modal="modalAdd">Annuler</button>
+            <button type="submit" id="btnSaveManual" class="mm-btn mm-btn-primary">Enregistrer</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════ -->
+  <!-- MODAL 2: FICHE DÉTAIL, NOTE, PROGRESSION, REVIEW & STREAM   -->
+  <!-- ═══════════════════════════════════════════════════════════ -->
+  <div id="modalDetail" class="mm-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="mm-modal">
+      <div id="detailHero" class="mm-detail-hero">
+        <div id="detailPosterBox" class="mm-detail-poster"></div>
+        <div class="mm-detail-head">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;">
+            <h2 id="detailTitle" class="mm-detail-title"></h2>
+            <button type="button" class="mm-btn mm-btn-icon mm-btn-ghost" data-close-modal="modalDetail" aria-label="Fermer">&times;</button>
+          </div>
+          <div id="detailOrig" class="mm-detail-orig"></div>
+          <div id="detailFacts" class="mm-detail-facts"></div>
+          <div id="detailGenres" style="display:flex;flex-wrap:wrap;gap:0.3rem;margin-top:0.5rem;"></div>
+        </div>
+      </div>
+
+      <div class="mm-modal-body">
+        <!-- Synopsis -->
+        <p id="detailSynopsis" style="margin:0 0 1rem;font-size:0.82rem;line-height:1.55;color:var(--mm-ink-2);"></p>
+
+        <!-- Status selector -->
+        <div class="mm-section">
+          <div class="mm-section-label">Statut</div>
+          <div class="mm-pills-scroll" id="detailStatusGroup">
+            <button type="button" class="mm-pill" data-detail-status="wishlist">🔖 À découvrir</button>
+            <button type="button" class="mm-pill" data-detail-status="in_progress">▶ En cours</button>
+            <button type="button" class="mm-pill" data-detail-status="completed">✓ Terminé</button>
+            <button type="button" class="mm-pill" data-detail-status="dropped">⏸ Pause / Abandonné</button>
+          </div>
+        </div>
+
+        <!-- Adaptive Progress Tracker -->
+        <div class="mm-section" id="detailProgressSection">
+          <div class="mm-section-label">
+            <span>Progression</span>
+            <span id="detailProgressSummary" style="color:var(--mm-accent);text-transform:none;letter-spacing:0;"></span>
+          </div>
+          <div id="detailProgressControls" class="mm-progress-box"></div>
+        </div>
+
+        <!-- Half-Star Rating, Favorite, Finished Date & Rewatch -->
+        <div class="mm-section">
+          <div class="mm-section-label">
+            <span>Note &amp; Coup de cœur</span>
+            <span id="detailRatingText" style="color:var(--mm-accent);text-transform:none;letter-spacing:0;"></span>
+          </div>
+          <div class="mm-rating-bar">
+            <div id="detailStarsPicker" class="mm-stars-picker" aria-label="Note de 0.5 à 5 étoiles"></div>
+            <button type="button" id="btnClearRating" class="mm-btn mm-btn-sm mm-btn-ghost" title="Retirer la note">Effacer</button>
+            <button type="button" id="btnDetailFavorite" class="mm-heart-btn">♥ Coup de cœur</button>
+          </div>
+
+          <div class="mm-form-grid mm-form-grid-2" style="margin-top:0.75rem;">
+            <div class="mm-field">
+              <label for="detailFinishedAt">Date de fin (journal)</label>
+              <input type="date" id="detailFinishedAt" class="mm-input">
+            </div>
+            <div class="mm-field">
+              <label>Re-visionnages / Re-lectures</label>
+              <div style="display:flex;align-items:center;gap:0.45rem;">
+                <span id="detailRewatchCount" style="font-size:0.86rem;font-weight:700;padding:0.45rem 0.7rem;background:var(--mm-bg);border:1px solid var(--mm-border);border-radius:var(--mm-radius-sm);">0×</span>
+                <button type="button" id="btnLogRewatch" class="mm-btn mm-btn-sm">+ Logger aujourd'hui</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Review & Tags -->
+        <div class="mm-section">
+          <div class="mm-section-label">
+            <span>Ma review / notes</span>
+            <button type="button" id="btnCopyReview" class="mm-btn mm-btn-sm mm-btn-ghost">Copier la review</button>
+          </div>
+          <textarea id="detailReview" class="mm-textarea" placeholder="Qu'as-tu pensé de cette œuvre ? Un passage marquant, une reco…"></textarea>
+        </div>
+
+        <div class="mm-section">
+          <div class="mm-section-label">Tags personnels</div>
+          <div id="detailTagsList" class="mm-tags-wrap"></div>
+          <div style="display:flex;gap:0.45rem;">
+            <input type="text" id="detailTagInput" class="mm-input" placeholder="Ajouter un tag (ex : chef-d'œuvre, SF, en couple)…" list="existingTagsDatalist">
+            <datalist id="existingTagsDatalist"></datalist>
+            <button type="button" id="btnAddDetailTag" class="mm-btn mm-btn-sm">Ajouter</button>
+          </div>
+        </div>
+
+        <!-- Where to Watch / Read / Play -->
+        <div class="mm-section">
+          <div class="mm-section-label">
+            <span>Où voir / lire / jouer (FR)</span>
+            <button type="button" id="btnRefreshProviders" class="mm-btn mm-btn-sm mm-btn-ghost">↻ Actualiser</button>
+          </div>
+          <div id="detailProvidersArea"></div>
+          <div id="detailQuickLinks" class="mm-links-row" style="margin-top:0.65rem;"></div>
+        </div>
+      </div>
+
+      <div class="mm-modal-footer">
+        <div style="display:flex;gap:0.45rem;">
+          <button type="button" id="btnEditMetadata" class="mm-btn mm-btn-sm">Modifier infos</button>
+          <button type="button" id="btnDeleteItem" class="mm-btn mm-btn-sm mm-btn-danger">Supprimer</button>
+        </div>
+        <div style="display:flex;gap:0.45rem;">
+          <button type="button" class="mm-btn" data-close-modal="modalDetail">Fermer</button>
+          <button type="button" id="btnSaveDetail" class="mm-btn mm-btn-primary">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════ -->
+  <!-- MODAL 3: RÉGLAGES (D1 + PIN, ABONNEMENTS, APIs, RACCOURCIS) -->
+  <!-- ═══════════════════════════════════════════════════════════ -->
+  <div id="modalSettings" class="mm-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalSettingsTitle">
+    <div class="mm-modal">
+      <div class="mm-modal-header">
+        <h2 id="modalSettingsTitle" class="mm-modal-title">Réglages, Synchro &amp; Abonnements</h2>
+        <button type="button" class="mm-btn mm-btn-icon mm-btn-ghost" data-close-modal="modalSettings" aria-label="Fermer">&times;</button>
+      </div>
+
+      <div class="mm-modal-body">
+        <!-- 1. Sync Cloudflare D1 & PIN -->
+        <div class="mm-panel mm-section">
+          <div class="mm-panel-title">
+            <span>☁️ Synchronisation Cloudflare D1 &amp; Code PIN</span>
+            <span id="settingsSyncBadge" style="font-size:0.72rem;color:var(--mm-muted);">Local</span>
+          </div>
+          <div class="mm-form-grid mm-form-grid-2">
+            <div class="mm-field">
+              <label for="inputUserId">Identifiant D1 (solo ou foyer)</label>
+              <input type="text" id="inputUserId" class="mm-input" placeholder="ex : usr_perso ou usr_famille">
+            </div>
+            <div class="mm-field">
+              <label for="inputPin">Code PIN (accès base D1)</label>
+              <input type="password" id="inputPin" class="mm-input" inputmode="numeric" placeholder="Saisir le PIN">
+            </div>
+          </div>
+          <div id="pinStatusMsg" style="font-size:0.75rem;color:var(--mm-muted);margin-top:0.5rem;"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:0.45rem;margin-top:0.75rem;">
+            <button type="button" id="btnConnectSync" class="mm-btn mm-btn-primary mm-btn-sm">Connecter &amp; synchroniser</button>
+            <button type="button" id="btnSetNewPin" class="mm-btn mm-btn-sm">Définir / changer le PIN</button>
+            <button type="button" id="btnPushLocalToCloud" class="mm-btn mm-btn-sm">Envoyer ma base locale &rarr; D1</button>
+          </div>
+        </div>
+
+        <!-- 2. Mes abonnements streaming -->
+        <div class="mm-panel mm-section">
+          <div class="mm-panel-title"><span>▶ Mes abonnements actifs (FR)</span></div>
+          <p style="margin:0 0 0.65rem;font-size:0.76rem;color:var(--mm-muted);">Coche tes abonnements pour les mettre en vert sur les fiches et activer le filtre « Mes abos ».</p>
+          <div id="subscriptionsList" style="display:flex;flex-wrap:wrap;gap:0.4rem;"></div>
+        </div>
+
+        <!-- 3. Clés API fallback -->
+        <div class="mm-panel mm-section">
+          <div class="mm-panel-title"><span>🔑 Clés API (Illustrations &amp; Streaming)</span></div>
+          <div id="apiKeyServerStatus" style="font-size:0.76rem;color:var(--mm-ink-2);margin-bottom:0.65rem;">Vérification de la configuration Cloudflare…</div>
+          <div class="mm-form-grid mm-form-grid-2">
+            <div class="mm-field">
+              <label for="inputTmdbKey">Clé TMDB (v3 ou Bearer Token v4)</label>
+              <input type="password" id="inputTmdbKey" class="mm-input" placeholder="Optionnel si TMDB_API_KEY est sur Cloudflare">
+            </div>
+            <div class="mm-field">
+              <label for="inputRawgKey">Clé RAWG (jeux PS/Switch/Xbox/PC)</label>
+              <input type="password" id="inputRawgKey" class="mm-input" placeholder="Optionnel si RAWG_API_KEY est sur Cloudflare">
+            </div>
+          </div>
+          <p style="margin:0.5rem 0 0;font-size:0.72rem;color:var(--mm-muted);">
+            AniList (Anime), Google Books &amp; Open Library (Livres) et Steam (Jeux PC) fonctionnent sans aucune clé.
+            <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer" style="color:var(--mm-blue);">Créer une clé TMDB</a> ·
+            <a href="https://rawg.io/apidocs" target="_blank" rel="noopener noreferrer" style="color:var(--mm-blue);">Créer une clé RAWG</a>
+          </p>
+        </div>
+
+        <!-- 4. Custom Search Shortcuts -->
+        <div class="mm-panel mm-section">
+          <div class="mm-panel-title"><span>🔗 Raccourcis de recherche personnalisés</span></div>
+          <p style="margin:0 0 0.6rem;font-size:0.75rem;color:var(--mm-muted);">Ajoute tes propres sites (médiathèque, plateforme, site d'avis) en utilisant <code>{title}</code> dans l'URL.</p>
+          <div id="customShortcutsList" style="display:flex;flex-direction:column;gap:0.4rem;margin-bottom:0.65rem;"></div>
+          <div class="mm-form-grid mm-form-grid-2">
+            <input type="text" id="newShortcutLabel" class="mm-input" placeholder="Nom du bouton (ex : Médiathèque)">
+            <input type="url" id="newShortcutUrl" class="mm-input" placeholder="https://site.fr/search?q={title}">
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-top:0.5rem;flex-wrap:wrap;">
+            <select id="newShortcutType" class="mm-select">
+              <option value="all">Tous les types</option>
+              <option value="movie">Films uniquement</option>
+              <option value="tv">Séries uniquement</option>
+              <option value="anime">Anime uniquement</option>
+              <option value="book">Livres uniquement</option>
+              <option value="game">Jeux uniquement</option>
+            </select>
+            <button type="button" id="btnAddShortcut" class="mm-btn mm-btn-sm">+ Ajouter ce raccourci</button>
+          </div>
+        </div>
+
+        <!-- 5. Backup Export / Import JSON -->
+        <div class="mm-panel">
+          <div class="mm-panel-title"><span>💾 Sauvegarde &amp; Export JSON</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+            <button type="button" id="btnExportJson" class="mm-btn mm-btn-sm">Télécharger JSON</button>
+            <label class="mm-btn mm-btn-sm" style="cursor:pointer;">
+              Importer JSON
+              <input type="file" id="inputImportJson" accept=".json,application/json" style="display:none;">
+            </label>
+            <button type="button" id="btnCopyLibraryMd" class="mm-btn mm-btn-sm">Copier en Markdown</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mm-modal-footer">
+        <span style="font-size:0.73rem;color:var(--mm-muted);">Les préférences locales sont sauvegardées automatiquement.</span>
+        <button type="button" id="btnSaveSettings" class="mm-btn mm-btn-primary">Enregistrer les réglages</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="mmToast" class="mm-toast" role="status" aria-live="polite"></div>
+
+  <script src="/ma-mediatheque/app.js"></script>
+</body>
+</html>

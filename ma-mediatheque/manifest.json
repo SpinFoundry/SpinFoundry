@@ -1,0 +1,20 @@
+{
+  "name": "MaMédiathèque — Films, Séries, Anime, Livres & Jeux",
+  "short_name": "Médiathèque",
+  "description": "Suivez tous vos films, séries, anime, livres et jeux vidéo : affiches automatiques, plateformes de streaming FR, notes demi-étoiles, journal et synchro Cloudflare D1.",
+  "start_url": "/ma-mediatheque/",
+  "scope": "/ma-mediatheque/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#14181c",
+  "theme_color": "#14181c",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/ma-mediatheque/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

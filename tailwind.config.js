@@ -4,6 +4,7 @@ module.exports = {
     "./index.html",
     "./dough-hydration-calculator/**/*.{html,js}",
     "./polyptyque-modulaire/**/*.{html,js}",
+    "./ma-mediatheque/**/*.{html,js}",
     "./**/*.html"
   ],
   darkMode: 'class',

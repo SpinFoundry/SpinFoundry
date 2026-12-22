@@ -137,3 +137,58 @@ CREATE TABLE IF NOT EXISTS story_settings (
   settings_json TEXT DEFAULT '{}',
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+-- ═════════════════════════════════════════════
+-- Cloudflare D1 SQL Schema for MaMédiathèque
+-- ═════════════════════════════════════════════
+
+CREATE TABLE IF NOT EXISTS media_items (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  media_type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  original_title TEXT DEFAULT '',
+  creator TEXT DEFAULT '',
+  release_year INTEGER DEFAULT NULL,
+  cover_url TEXT DEFAULT '',
+  backdrop_url TEXT DEFAULT '',
+  synopsis TEXT DEFAULT '',
+  genres TEXT DEFAULT '[]',
+  runtime_info TEXT DEFAULT '',
+  external_source TEXT DEFAULT '',
+  external_id TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'wishlist',
+  rating REAL DEFAULT NULL,
+  is_favorite INTEGER DEFAULT 0,
+  review TEXT DEFAULT '',
+  tags TEXT DEFAULT '[]',
+  progress_json TEXT DEFAULT '{}',
+  watch_providers_json TEXT DEFAULT '{}',
+  rewatch_count INTEGER DEFAULT 0,
+  finished_at TEXT DEFAULT NULL,
+  deleted_at DATETIME DEFAULT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_items_user ON media_items(user_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_media_items_type ON media_items(user_id, media_type, status);
+
+CREATE TABLE IF NOT EXISTS media_logs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  media_id TEXT NOT NULL,
+  logged_date TEXT NOT NULL,
+  action TEXT NOT NULL DEFAULT 'completed',
+  rating REAL DEFAULT NULL,
+  note TEXT DEFAULT '',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_logs_user ON media_logs(user_id, logged_date DESC);
+
+CREATE TABLE IF NOT EXISTS media_settings (
+  user_id TEXT PRIMARY KEY,
+  settings_json TEXT DEFAULT '{}',
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);

@@ -106,6 +106,14 @@
       "category": "dev-tools",
       "path": "/polyptyque-modulaire/",
       "dateAdded": "2026-12-10"
+    },
+    {
+      "id": "ma-mediatheque",
+      "title": "MaMédiathèque : Films, Séries, Anime, Livres & Jeux",
+      "description": "Journal et médiathèque personnelle façon cinéma sombre : affiches et plateformes streaming FR automatiques (TMDB, AniList, Google Books, RAWG), notes demi-étoiles, progression, mini-duel 1v1 et synchro Cloudflare D1.",
+      "category": "games",
+      "path": "/ma-mediatheque/",
+      "dateAdded": "2026-12-22"
     }
   ]
 }
