@@ -63,6 +63,7 @@
       <!-- Desktop Tabs -->
       <nav class="mm-nav-desktop" aria-label="Navigation principale">
         <button type="button" class="mm-nav-btn active" data-tab="library">Bibliothèque</button>
+        <button type="button" class="mm-nav-btn" data-tab="rate">Noter <span id="navRateCount" class="mm-nav-badge hidden">0</span></button>
         <button type="button" class="mm-nav-btn" data-tab="diary">Journal</button>
         <button type="button" class="mm-nav-btn" data-tab="stats">Stats</button>
         <button type="button" class="mm-nav-btn" data-tab="picker">Quoi lancer ?</button>
@@ -273,6 +274,37 @@
       <div id="aiResultsContainer"></div>
     </section>
 
+    <!-- ═══ VIEW 6: NOTER (TIRAGE ALÉATOIRE DES MÉDIAS TERMINÉS NON NOTÉS) ═══ -->
+    <section id="viewRate" class="hidden">
+      <div class="mm-toolbar">
+        <div class="mm-toolbar-row">
+          <div>
+            <h1 style="margin:0;font-size:1.15rem;font-weight:800;">★ Noter mes médias terminés</h1>
+            <p style="margin:0.2rem 0 0;font-size:0.78rem;color:var(--mm-muted);">Tirage aléatoire parmi tes médias marqués « Terminé » sans note. Attribue une note rapide ou passe au suivant.</p>
+          </div>
+          <div class="mm-controls-right">
+            <span id="rateRemainingBadge" class="mm-pill" style="cursor:default;">0 à noter</span>
+            <span id="rateSessionBadge" class="mm-pill active-green hidden" style="cursor:default;">0 notés</span>
+          </div>
+        </div>
+        <div class="mm-toolbar-row">
+          <div class="mm-pills-scroll" id="rateTypePills">
+            <button type="button" class="mm-pill active" data-rate-type="all">Tous</button>
+            <button type="button" class="mm-pill" data-rate-type="movie">🎬 Films</button>
+            <button type="button" class="mm-pill" data-rate-type="tv">📺 Séries</button>
+            <button type="button" class="mm-pill" data-rate-type="anime">⛩️ Anime</button>
+            <button type="button" class="mm-pill" data-rate-type="book">📚 Livres</button>
+            <button type="button" class="mm-pill" data-rate-type="game">🎮 Jeux</button>
+          </div>
+          <div class="mm-controls-right">
+            <button type="button" id="btnRateReshuffle" class="mm-btn mm-btn-sm">🎲 Tirer un autre</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="rateStage"></div>
+    </section>
+
   </main>
 
   <!-- Contextual Footer & Curated Discovery Resources -->
@@ -308,11 +340,14 @@
     <button type="button" class="mm-mob-btn active" data-tab="library">
       <span>🎞️</span><span>Biblio</span>
     </button>
-    <button type="button" class="mm-mob-btn" data-tab="diary">
-      <span>📅</span><span>Journal</span>
+    <button type="button" class="mm-mob-btn" data-tab="rate">
+      <span>★</span><span>Noter</span>
     </button>
     <button type="button" class="mm-mob-btn mm-mob-btn-add" id="btnMobAdd">
       <span>＋</span><span>Ajouter</span>
+    </button>
+    <button type="button" class="mm-mob-btn" data-tab="diary">
+      <span>📅</span><span>Journal</span>
     </button>
     <button type="button" class="mm-mob-btn" data-tab="stats">
       <span>📊</span><span>Stats</span>

@@ -89,6 +89,16 @@
       recommendations: [],
       error: ''
     },
+    rate: {
+      type: 'all',
+      currentId: null,
+      draftRating: null,
+      draftFavorite: false,
+      draftReview: '',
+      skippedIds: [],
+      historyIds: [],
+      sessionRatedCount: 0
+    },
     addModal: {
       mode: 'search', // search | manual
       type: 'movie',
@@ -3222,10 +3232,266 @@
     }
   }
 
+  // ── Rate Tab (Random Unrated Completed Media) ────────────────
+  function getUnratedCompletedPool(typeFilter = null) {
+    const t = typeFilter === null ? state.rate.type : typeFilter;
+    return state.items.filter((it) => {
+      if (it.status !== 'completed') return false;
+      if (Number(it.rating) > 0) return false;
+      if (t !== 'all' && it.mediaType !== t) return false;
+      return true;
+    });
+  }
+
+  function updateRateNavBadge() {
+    const totalUnrated = getUnratedCompletedPool('all').length;
+    const badge = $('navRateCount');
+    if (badge) {
+      badge.textContent = String(totalUnrated);
+      badge.classList.toggle('hidden', totalUnrated === 0);
+    }
+  }
+
+  function pickNextUnratedItem(excludeId = null) {
+    const pool = getUnratedCompletedPool();
+    if (!pool.length) {
+      state.rate.currentId = null;
+      return null;
+    }
+
+    const skippedSet = new Set(state.rate.skippedIds || []);
+    let candidates = pool.filter((it) => !skippedSet.has(it.id) && it.id !== excludeId);
+
+    // Once every item has been skipped in this cycle, reset skips and cycle cleanly
+    if (!candidates.length) {
+      state.rate.skippedIds = [];
+      candidates = pool.filter((it) => it.id !== excludeId);
+      if (!candidates.length) candidates = pool;
+    }
+
+    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    state.rate.currentId = chosen.id;
+    state.rate.draftRating = null;
+    state.rate.draftFavorite = Boolean(chosen.isFavorite);
+    state.rate.draftReview = chosen.review || '';
+    return chosen;
+  }
+
+  function renderRateStarsOnly() {
+    const picker = $('rateStarsPicker');
+    const txt = $('rateRatingText');
+    if (!picker) return;
+    const val = Number(state.rate.draftRating) || 0;
+    if (txt) txt.textContent = val > 0 ? `${val} / 5` : 'Choisis une note';
+
+    let html = '';
+    for (let i = 1; i <= 5; i++) {
+      const fillState = val >= i ? 'full' : val >= i - 0.5 ? 'half' : 'empty';
+      html += `
+        <span class="mm-star-slot">
+          ${renderHalfStarSvg(fillState, `rt_${i}_${val}`)}
+          <button type="button" class="mm-star-half-btn mm-star-half-left" data-rate-star="${i - 0.5}" title="${i - 0.5} / 5"></button>
+          <button type="button" class="mm-star-half-btn mm-star-half-right" data-rate-star="${i}" title="${i} / 5"></button>
+        </span>
+      `;
+    }
+    picker.innerHTML = html;
+
+    picker.querySelectorAll('[data-rate-star]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const picked = parseFloat(btn.dataset.rateStar);
+        state.rate.draftRating = state.rate.draftRating === picked ? null : picked;
+        renderRateStarsOnly();
+      });
+    });
+
+    const saveBtn = $('btnRateSaveNext');
+    if (saveBtn) {
+      saveBtn.textContent = val > 0 ? `Valider ${val}/5 & suivant →` : 'Valider & suivant →';
+    }
+  }
+
+  function renderRateView() {
+    updateRateNavBadge();
+
+    document.querySelectorAll('#rateTypePills [data-rate-type]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.rateType === state.rate.type);
+    });
+
+    const pool = getUnratedCompletedPool();
+    const remBadge = $('rateRemainingBadge');
+    if (remBadge) {
+      remBadge.textContent = `${pool.length} à noter`;
+    }
+    const sesBadge = $('rateSessionBadge');
+    if (sesBadge) {
+      sesBadge.textContent = `${state.rate.sessionRatedCount} noté${state.rate.sessionRatedCount > 1 ? 's' : ''} cette session`;
+      sesBadge.classList.toggle('hidden', state.rate.sessionRatedCount === 0);
+    }
+
+    const stage = $('rateStage');
+    if (!stage) return;
+
+    if (!pool.length) {
+      const hasAnyCompleted = state.items.some((it) => it.status === 'completed' && (state.rate.type === 'all' || it.mediaType === state.rate.type));
+      stage.innerHTML = `
+        <div class="mm-empty">
+          <div class="mm-empty-icon">${hasAnyCompleted ? '🎉' : '★'}</div>
+          <h3>${hasAnyCompleted ? 'Tout est noté dans cette catégorie !' : 'Aucun média terminé à noter'}</h3>
+          <p>${hasAnyCompleted
+            ? 'Bravo, tu n\'as plus aucun média consommé sans note ici. Change de filtre ou reviens après ta prochaine découverte.'
+            : 'Passe un film, une série, un anime, un livre ou un jeu en « Terminé » sans note pour le retrouver ici.'
+          }</p>
+          ${state.rate.type !== 'all' ? '<button type="button" class="mm-btn mm-btn-primary" id="btnRateResetType">Voir tous les types</button>' : ''}
+        </div>
+      `;
+      $('btnRateResetType')?.addEventListener('click', () => {
+        state.rate.type = 'all';
+        state.rate.currentId = null;
+        renderRateView();
+      });
+      return;
+    }
+
+    let current = pool.find((it) => it.id === state.rate.currentId);
+    if (!current) {
+      current = pickNextUnratedItem();
+    }
+    if (!current) return;
+
+    const meta = MEDIA_TYPES[current.mediaType] || MEDIA_TYPES.movie;
+    const gInfo = getGlobalRatingInfo(current);
+    const hasPrev = state.rate.historyIds.length > 0;
+
+    stage.innerHTML = `
+      <div class="mm-rate-card">
+        <div class="mm-rate-poster">${renderPosterInner(current)}</div>
+        <div class="mm-rate-body">
+          <div>
+            <h2 class="mm-rate-title">${escapeHtml(current.title)}</h2>
+            <div class="mm-rate-meta">
+              <span>${meta.icon} ${meta.label}</span>
+              ${current.releaseYear ? `<span>· ${current.releaseYear}</span>` : ''}
+              ${current.creator ? `<span>· ${escapeHtml(current.creator)}</span>` : ''}
+              ${current.runtimeInfo ? `<span>· ${escapeHtml(current.runtimeInfo)}</span>` : ''}
+              ${current.finishedAt ? `<span>· Terminé le ${escapeHtml(current.finishedAt)}</span>` : ''}
+              ${gInfo ? `<span class="mm-global-inline ${gInfo.tier}" title="Moyenne globale (${gInfo.count} sources)">Public ${gInfo.avg.toFixed(1)}/10</span>` : ''}
+            </div>
+          </div>
+
+          ${current.genres?.length ? `<div style="display:flex;flex-wrap:wrap;gap:0.3rem;">${current.genres.slice(0, 5).map((g) => `<span class="mm-genre-chip">${escapeHtml(g)}</span>`).join('')}</div>` : ''}
+          ${current.synopsis ? `<p class="mm-rate-synopsis">${escapeHtml(current.synopsis)}</p>` : ''}
+
+          <div class="mm-rate-stars-wrap">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;">
+              <span style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--mm-muted);">Ta note</span>
+              <span id="rateRatingText" style="font-size:0.86rem;font-weight:800;color:var(--mm-accent);"></span>
+            </div>
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+              <div id="rateStarsPicker" class="mm-stars-picker" aria-label="Note de 0.5 à 5 étoiles"></div>
+              <button type="button" id="btnRateFavorite" class="mm-heart-btn ${state.rate.draftFavorite ? 'active' : ''}">♥ Coup de cœur</button>
+            </div>
+          </div>
+
+          <div class="mm-field">
+            <label for="rateReviewInput">Avis rapide (optionnel)</label>
+            <textarea id="rateReviewInput" class="mm-textarea" style="min-height:70px;" placeholder="Un mot sur ce que tu en as pensé…">${escapeHtml(state.rate.draftReview)}</textarea>
+          </div>
+
+          <div class="mm-rate-actions">
+            <div style="display:flex;flex-wrap:wrap;gap:0.45rem;">
+              ${hasPrev ? '<button type="button" id="btnRateBack" class="mm-btn mm-btn-sm mm-btn-ghost">&larr; Précédent</button>' : ''}
+              <button type="button" id="btnRateSkip" class="mm-btn mm-btn-sm">Passer &rarr;</button>
+              <button type="button" id="btnRateOpenDetail" class="mm-btn mm-btn-sm mm-btn-ghost">Fiche complète</button>
+            </div>
+            <button type="button" id="btnRateSaveNext" class="mm-btn mm-btn-primary">Valider &amp; suivant &rarr;</button>
+          </div>
+        </div>
+      </div>
+      <div class="mm-rate-shortcuts-hint">
+        Raccourcis clavier : <kbd>1</kbd>–<kbd>5</kbd> note · <kbd>H</kbd> favori · <kbd>S</kbd> ou <kbd>&rarr;</kbd> passer · <kbd>Entrée</kbd> valider &amp; suivant
+      </div>
+    `;
+
+    renderRateStarsOnly();
+
+    $('btnRateFavorite')?.addEventListener('click', () => {
+      state.rate.draftFavorite = !state.rate.draftFavorite;
+      $('btnRateFavorite').classList.toggle('active', state.rate.draftFavorite);
+    });
+
+    $('rateReviewInput')?.addEventListener('input', (e) => {
+      state.rate.draftReview = e.target.value;
+    });
+
+    $('btnRateSkip')?.addEventListener('click', skipCurrentRateItem);
+    $('btnRateBack')?.addEventListener('click', goBackRateItem);
+    $('btnRateOpenDetail')?.addEventListener('click', () => openDetailModal(current.id));
+    $('btnRateSaveNext')?.addEventListener('click', saveCurrentRateItemAndNext);
+  }
+
+  function skipCurrentRateItem() {
+    const curId = state.rate.currentId;
+    if (curId) {
+      state.rate.historyIds.push(curId);
+      if (state.rate.historyIds.length > 30) state.rate.historyIds.shift();
+      if (!state.rate.skippedIds.includes(curId)) {
+        state.rate.skippedIds.push(curId);
+      }
+    }
+    pickNextUnratedItem(curId);
+    renderRateView();
+  }
+
+  function goBackRateItem() {
+    const prevId = state.rate.historyIds.pop();
+    if (!prevId) return;
+    const item = state.items.find((it) => it.id === prevId);
+    if (!item || Number(item.rating) > 0) {
+      renderRateView();
+      return;
+    }
+    state.rate.skippedIds = state.rate.skippedIds.filter((id) => id !== prevId);
+    state.rate.currentId = prevId;
+    state.rate.draftRating = null;
+    state.rate.draftFavorite = Boolean(item.isFavorite);
+    state.rate.draftReview = item.review || '';
+    renderRateView();
+  }
+
+  async function saveCurrentRateItemAndNext() {
+    const item = state.items.find((it) => it.id === state.rate.currentId);
+    if (!item) return;
+
+    const ratingVal = Number(state.rate.draftRating) || 0;
+    if (ratingVal <= 0) {
+      showToast('Choisis une note entre 0,5 et 5 étoiles avant de valider.');
+      return;
+    }
+
+    item.rating = ratingVal;
+    item.isFavorite = Boolean(state.rate.draftFavorite);
+    item.review = ($('rateReviewInput')?.value ?? state.rate.draftReview ?? '').trim();
+    item.updatedAt = new Date().toISOString();
+
+    state.rate.sessionRatedCount++;
+    state.rate.skippedIds = state.rate.skippedIds.filter((id) => id !== item.id);
+    const prevTitle = item.title;
+
+    saveLocalState();
+    pickNextUnratedItem(item.id);
+    renderLibrary();
+    renderRateView();
+
+    showToast(`« ${prevTitle} » noté ${ratingVal}/5 !`);
+    await syncPostAction({ action: 'upsert_item', item });
+  }
+
   // ── Tab Switching ────────────────────────────────────────────
   function switchTab(tab) {
     state.activeTab = tab;
     $('viewLibrary').classList.toggle('hidden', tab !== 'library');
+    $('viewRate')?.classList.toggle('hidden', tab !== 'rate');
     $('viewDiary').classList.toggle('hidden', tab !== 'diary');
     $('viewStats').classList.toggle('hidden', tab !== 'stats');
     $('viewPicker').classList.toggle('hidden', tab !== 'picker');
@@ -3236,6 +3502,7 @@
     });
 
     if (tab === 'library') renderLibrary();
+    if (tab === 'rate') renderRateView();
     if (tab === 'diary') renderDiary();
     if (tab === 'stats') renderStats();
     if (tab === 'picker') {
@@ -3250,7 +3517,9 @@
 
   function renderAll() {
     syncFilterButtonsUi();
+    updateRateNavBadge();
     renderLibrary();
+    if (state.activeTab === 'rate') renderRateView();
     if (state.activeTab === 'diary') renderDiary();
     if (state.activeTab === 'stats') renderStats();
     if (state.activeTab === 'picker') updatePickerPoolBadge();
@@ -3302,13 +3571,34 @@
       });
     });
 
-    // Global keyboard shortcuts (Escape to close modal, Arrow keys in Duel)
+    // Global keyboard shortcuts (Escape to close modal, Arrow keys in Duel, quick rating in Noter)
     document.addEventListener('keydown', (ev) => {
+      const hasOpenModal = Boolean(document.querySelector('.mm-modal-backdrop:not(.hidden)'));
       if (ev.key === 'Escape') {
         document.querySelectorAll('.mm-modal-backdrop:not(.hidden)').forEach((m) => closeModal(m.id));
-      } else if (state.activeTab === 'picker' && state.picker.duel && !document.querySelector('.mm-modal-backdrop:not(.hidden)')) {
+        return;
+      }
+      if (hasOpenModal) return;
+
+      const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : '';
+      const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
+
+      if (state.activeTab === 'picker' && state.picker.duel && !isTyping) {
         if (ev.key === 'ArrowLeft') resolveDuelStep('A');
         if (ev.key === 'ArrowRight') resolveDuelStep('B');
+      } else if (state.activeTab === 'rate' && !isTyping && state.rate.currentId) {
+        if (/^[1-5]$/.test(ev.key)) {
+          state.rate.draftRating = parseInt(ev.key, 10);
+          renderRateStarsOnly();
+        } else if (ev.key.toLowerCase() === 'h') {
+          state.rate.draftFavorite = !state.rate.draftFavorite;
+          $('btnRateFavorite')?.classList.toggle('active', state.rate.draftFavorite);
+        } else if (ev.key.toLowerCase() === 's' || ev.key === 'ArrowRight') {
+          skipCurrentRateItem();
+        } else if (ev.key === 'Enter') {
+          ev.preventDefault();
+          saveCurrentRateItemAndNext();
+        }
       }
     });
 
@@ -3391,6 +3681,17 @@
     $('btnCopyStatsMd')?.addEventListener('click', () => {
       copyToClipboard(buildMarkdownLibrary(), 'Bilan copié en Markdown !');
     });
+
+    // Rate Tab controls
+    document.querySelectorAll('#rateTypePills [data-rate-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.rate.type = btn.dataset.rateType;
+        state.rate.currentId = null;
+        state.rate.skippedIds = [];
+        renderRateView();
+      });
+    });
+    $('btnRateReshuffle')?.addEventListener('click', skipCurrentRateItem);
 
     // Picker controls
     $('pickerTypeSelect')?.addEventListener('change', (e) => { state.picker.type = e.target.value; updatePickerPoolBadge(); });
