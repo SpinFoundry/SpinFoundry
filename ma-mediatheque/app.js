@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   MaMédiathèque — Client Application (Vanilla ES6, Zero Runtime)
+   MyMediaShelf — Client Application (Vanilla ES6, Zero Runtime)
    Sync: Cloudflare D1 + Shared PIN + LocalStorage instant cache
    APIs: /api/media & /api/media-search (TMDB, AniList, Books, RAWG)
    ═══════════════════════════════════════════════════════════════ */
@@ -9,18 +9,18 @@
   const STORAGE_KEY = 'spinfoundry_ma_mediatheque_v1';
 
   const MEDIA_TYPES = {
-    movie: { label: 'Film', plural: 'Films', icon: '🎬', short: 'Film' },
-    tv: { label: 'Série', plural: 'Séries', icon: '📺', short: 'Série' },
+    movie: { label: 'Movie', plural: 'Movies', icon: '🎬', short: 'Movie' },
+    tv: { label: 'Series', plural: 'Series', icon: '📺', short: 'Series' },
     anime: { label: 'Anime', plural: 'Anime', icon: '⛩️', short: 'Anime' },
-    book: { label: 'Livre', plural: 'Livres', icon: '📚', short: 'Livre' },
-    game: { label: 'Jeu vidéo', plural: 'Jeux vidéo', icon: '🎮', short: 'Jeu' }
+    book: { label: 'Book', plural: 'Books', icon: '📚', short: 'Book' },
+    game: { label: 'Game', plural: 'Games', icon: '🎮', short: 'Game' }
   };
 
   const STATUS_META = {
-    wishlist: { label: 'À découvrir', short: 'À découvrir', cls: 'mm-status-wishlist' },
-    in_progress: { label: 'En cours', short: 'En cours', cls: 'mm-status-in_progress' },
-    completed: { label: 'Terminé', short: 'Terminé', cls: 'mm-status-completed' },
-    dropped: { label: 'Pause / Abandonné', short: 'Pause', cls: 'mm-status-dropped' }
+    wishlist: { label: 'Backlog', short: 'Backlog', cls: 'mm-status-wishlist' },
+    in_progress: { label: 'In Progress', short: 'In Progress', cls: 'mm-status-in_progress' },
+    completed: { label: 'Completed', short: 'Done', cls: 'mm-status-completed' },
+    dropped: { label: 'Paused / Dropped', short: 'Paused', cls: 'mm-status-dropped' }
   };
 
   const FR_SUBSCRIPTIONS = [
@@ -165,7 +165,7 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
   }
 
-  async function copyToClipboard(text, successMsg = 'Copié dans le presse-papiers !') {
+  async function copyToClipboard(text, successMsg = 'Copied to clipboard!') {
     try {
       await navigator.clipboard.writeText(text);
       showToast(successMsg);
@@ -259,9 +259,9 @@
     const badge = $('settingsSyncBadge');
     const labels = {
       local: 'Local',
-      syncing: 'Synchro…',
+      syncing: 'Syncing…',
       synced: 'D1 Sync',
-      locked: 'PIN requis'
+      locked: 'PIN required'
     };
     const text = labelOverride || labels[status] || 'Local';
     if (dot) dot.className = `mm-sync-dot ${status}`;
@@ -280,22 +280,22 @@
       if (res.status === 401) {
         setSyncStatus('locked');
         if (!silent) {
-          showToast('Code PIN requis pour cette base D1.');
+          showToast('PIN code required for this D1 database.');
           openSettingsModal();
         }
         return false;
       }
       if (!res.ok) {
         setSyncStatus('local');
-        if (!silent) showToast('Mode local (Cloudflare D1 non joignable).');
+        if (!silent) showToast('Local mode (Cloudflare D1 unreachable).');
         return false;
       }
       const data = await res.json();
       if (data.ok) {
         // Merge safely if local has items and cloud is empty -> preserve local until user pushes
         if (data.items.length === 0 && state.items.length > 0) {
-          setSyncStatus('synced', 'D1 prêt');
-          if (!silent) showToast('Connecté à D1 (base vide — clique sur "Envoyer ma base locale").');
+          setSyncStatus('synced', 'D1 ready');
+          if (!silent) showToast('Connected to D1 (empty DB — click "Push local DB").');
           return true;
         }
         state.items = data.items || [];
@@ -317,12 +317,12 @@
         saveLocalState();
         setSyncStatus('synced');
         renderAll();
-        if (!silent) showToast(`Synchronisé (${state.items.length} médias)`);
+        if (!silent) showToast(`Synced (${state.items.length} items)`);
         return true;
       }
     } catch (_) {
       setSyncStatus('local');
-      if (!silent) showToast('Mode hors-ligne / local.');
+      if (!silent) showToast('Offline / local mode.');
     }
     return false;
   }
@@ -337,7 +337,7 @@
       });
       if (res.status === 401) {
         setSyncStatus('locked');
-        showToast('PIN requis pour synchroniser sur D1.');
+        showToast('PIN required to sync with D1.');
         return null;
       }
       if (res.ok) {
@@ -382,11 +382,11 @@
     const steamReady = state.serverKeys.steam || Boolean(state.settings.steamKeyOverride);
     const aiReady = state.serverKeys.deepseek || Boolean(state.settings.deepseekKeyOverride);
     el.innerHTML = [
-      `<span style="margin-right:0.75rem;">TMDB : <strong style="color:${tmdbReady ? 'var(--mm-accent)' : 'var(--mm-amber)'};">${state.serverKeys.tmdb ? 'Cloudflare ✓' : tmdbReady ? 'Clé perso ✓' : 'Manquante'}</strong></span>`,
-      `<span style="margin-right:0.75rem;">Steam : <strong style="color:${steamReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.steam ? 'Cloudflare ✓' : steamReady ? 'Clé perso ✓' : 'Fallback XML'}</strong></span>`,
-      `<span style="margin-right:0.75rem;">DeepSeek IA : <strong style="color:${aiReady ? 'var(--mm-accent)' : 'var(--mm-amber)'};">${state.serverKeys.deepseek ? 'Cloudflare ✓' : aiReady ? 'Clé perso ✓' : 'Manquante'}</strong></span>`,
-      `<span style="margin-right:0.75rem;">OMDb : <strong style="color:${omdbReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.omdb ? 'Cloudflare ✓' : omdbReady ? 'Clé perso ✓' : 'Optionnel'}</strong></span>`,
-      `<span>RAWG : <strong style="color:${rawgReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.rawg ? 'Cloudflare ✓' : rawgReady ? 'Clé perso ✓' : 'Fallback Steam'}</strong></span>`
+      `<span style="margin-right:0.75rem;">TMDB: <strong style="color:${tmdbReady ? 'var(--mm-accent)' : 'var(--mm-amber)'};">${state.serverKeys.tmdb ? 'Cloudflare ✓' : tmdbReady ? 'Custom key ✓' : 'Missing'}</strong></span>`,
+      `<span style="margin-right:0.75rem;">Steam: <strong style="color:${steamReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.steam ? 'Cloudflare ✓' : steamReady ? 'Custom key ✓' : 'XML fallback'}</strong></span>`,
+      `<span style="margin-right:0.75rem;">DeepSeek AI: <strong style="color:${aiReady ? 'var(--mm-accent)' : 'var(--mm-amber)'};">${state.serverKeys.deepseek ? 'Cloudflare ✓' : aiReady ? 'Custom key ✓' : 'Missing'}</strong></span>`,
+      `<span style="margin-right:0.75rem;">OMDb: <strong style="color:${omdbReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.omdb ? 'Cloudflare ✓' : omdbReady ? 'Custom key ✓' : 'Optional'}</strong></span>`,
+      `<span>RAWG: <strong style="color:${rawgReady ? 'var(--mm-accent)' : 'var(--mm-muted)'};">${state.serverKeys.rawg ? 'Cloudflare ✓' : rawgReady ? 'Custom key ✓' : 'Steam fallback'}</strong></span>`
     ].join('');
   }
 
@@ -507,7 +507,7 @@
       const tot = Number(p.totalEpisodes) || 0;
       if (e > 0 || tot > 0) {
         const prefix = item.mediaType === 'tv' ? `S${String(s).padStart(2, '0')} · ` : '';
-        const text = `${prefix}Ép. ${e}${tot ? '/' + tot : ''}`;
+        const text = `${prefix}Ep. ${e}${tot ? '/' + tot : ''}`;
         const pct = tot > 0 ? Math.min(100, Math.round((e / tot) * 100)) : 0;
         return { text, pct };
       }
@@ -605,7 +605,7 @@
         if (!map.has(key)) map.set(key, tag);
       }
     }
-    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'fr'));
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'en'));
   }
 
   function getFilteredItems() {
@@ -646,7 +646,7 @@
         case 'year_desc':
           return (Number(b.releaseYear) || 0) - (Number(a.releaseYear) || 0);
         case 'title_asc':
-          return String(a.title || '').localeCompare(String(b.title || ''), 'fr');
+          return String(a.title || '').localeCompare(String(b.title || ''), 'en');
         case 'updated_desc':
         default:
           return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
@@ -665,7 +665,7 @@
 
     const buildOpts = (sel, currentVal) => {
       if (!sel) return;
-      sel.innerHTML = '<option value="">Tous les tags</option>' +
+      sel.innerHTML = '<option value="">All tags</option>' +
         tags.map((t) => `<option value="${escapeHtml(t)}">#${escapeHtml(t)}</option>`).join('');
       sel.value = tags.some((t) => t === currentVal) ? currentVal : '';
     };
@@ -716,9 +716,9 @@
       container.innerHTML = `
         <div class="mm-empty">
           <div class="mm-empty-icon">🎬</div>
-          <h3>Ta médiathèque est encore vide</h3>
-          <p>Ajoute ton premier film, série, anime, livre ou jeu vidéo : les affiches et les plateformes FR se remplissent automatiquement.</p>
-          <button type="button" class="mm-btn mm-btn-primary" id="btnEmptyAdd">+ Ajouter mon premier média</button>
+          <h3>Your shelf is empty</h3>
+          <p>Add your first movie, series, anime, book, or game — posters, ratings, and FR streaming badges load automatically.</p>
+          <button type="button" class="mm-btn mm-btn-primary" id="btnEmptyAdd">+ Add my first item</button>
         </div>
       `;
       const btn = $('btnEmptyAdd');
@@ -730,9 +730,9 @@
       container.innerHTML = `
         <div class="mm-empty">
           <div class="mm-empty-icon">🔍</div>
-          <h3>Aucun média ne correspond à ces filtres</h3>
-          <p>Essaie d'élargir ta recherche ou de réinitialiser les filtres actifs.</p>
-          <button type="button" class="mm-btn" id="btnResetFilters">Réinitialiser les filtres</button>
+          <h3>No items match these filters</h3>
+          <p>Try widening your search or resetting active filters.</p>
+          <button type="button" class="mm-btn" id="btnResetFilters">Reset filters</button>
         </div>
       `;
       const btn = $('btnResetFilters');
@@ -769,7 +769,7 @@
                 ${item.rating ? renderStarsText(item.rating) : '<span style="color:var(--mm-muted);font-weight:500;">—</span>'}
                 ${item.isFavorite ? '<span class="mm-heart-mini">♥</span>' : ''}
               </div>
-              ${gInfo ? `<span class="mm-global-inline ${gInfo.tier}" title="Moyenne globale (${gInfo.count} source${gInfo.count > 1 ? 's' : ''})">Moy. ${gInfo.avg.toFixed(1)}/10</span>` : ''}
+              ${gInfo ? `<span class="mm-global-inline ${gInfo.tier}" title="Global average (${gInfo.count} source${gInfo.count > 1 ? 's' : ''})">Avg ${gInfo.avg.toFixed(1)}/10</span>` : ''}
               ${item.finishedAt ? `<span style="font-size:0.7rem;color:var(--mm-muted);">${escapeHtml(item.finishedAt)}</span>` : ''}
             </div>
           </article>
@@ -789,11 +789,11 @@
               ${renderPosterInner(item)}
               <span class="mm-badge-top-left">${meta.icon} ${meta.short}</span>
               ${matchedSubs.length ? `
-                <div class="mm-badge-top-right" title="Disponible sur : ${escapeHtml(matchedSubs.map((s) => s.name).join(', '))}">
+                <div class="mm-badge-top-right" title="Available on: ${escapeHtml(matchedSubs.map((s) => s.name).join(', '))}">
                   ${matchedSubs.map((p) => `<span class="mm-sub-dot">${safeUrl(p.logo) ? `<img src="${escapeHtml(safeUrl(p.logo))}" alt="${escapeHtml(p.name)}">` : '▶'}</span>`).join('')}
                 </div>
               ` : ''}
-              ${gInfo ? `<span class="mm-global-badge ${gInfo.tier} ${prog ? 'has-progress' : ''}" title="Moyenne globale (${gInfo.count} source${gInfo.count > 1 ? 's' : ''})">${gInfo.avg.toFixed(1)}</span>` : ''}
+              ${gInfo ? `<span class="mm-global-badge ${gInfo.tier} ${prog ? 'has-progress' : ''}" title="Global average (${gInfo.count} source${gInfo.count > 1 ? 's' : ''})">${gInfo.avg.toFixed(1)}</span>` : ''}
               ${prog ? `
                 <div class="mm-progress-strip">
                   <div>${escapeHtml(prog.text)}</div>
@@ -908,7 +908,7 @@
 
     if (yearSel) {
       const prev = state.diaryFilter.year;
-      yearSel.innerHTML = '<option value="all">Toutes les années</option>' +
+      yearSel.innerHTML = '<option value="all">All years</option>' +
         years.map((y) => `<option value="${y}">${y}</option>`).join('');
       yearSel.value = prev === 'all' || years.includes(prev) ? prev : 'all';
       state.diaryFilter.year = yearSel.value;
@@ -924,29 +924,29 @@
       container.innerHTML = `
         <div class="mm-empty">
           <div class="mm-empty-icon">📅</div>
-          <h3>Aucune entrée dans le journal</h3>
-          <p>Passe un média en « Terminé » avec une date ou clique sur « + Logger aujourd'hui » sur sa fiche pour alimenter ton journal chronologique.</p>
+          <h3>No diary entries yet</h3>
+          <p>Mark a title as Completed with a date or click “+ Log today” on its card to populate your timeline.</p>
         </div>
       `;
       return;
     }
 
-    const monthFmt = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' });
-    const shortMonFmt = new Intl.DateTimeFormat('fr-FR', { month: 'short' });
+    const monthFmt = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
+    const shortMonFmt = new Intl.DateTimeFormat('en-US', { month: 'short' });
     const groups = new Map();
 
     for (const entry of filtered) {
       const d = new Date(entry.date + 'T12:00:00');
-      const key = Number.isNaN(d.getTime()) ? 'Sans date' : monthFmt.format(d);
+      const key = Number.isNaN(d.getTime()) ? 'Undated' : monthFmt.format(d);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push({ ...entry, parsedDate: d });
     }
 
     const actionLabels = {
-      completed: 'Terminé',
-      rewatch: 'Re-vu / Re-lu',
-      started: 'Commencé',
-      dropped: 'Pause'
+      completed: 'Completed',
+      rewatch: 'Rewatch / Reread',
+      started: 'Started',
+      dropped: 'Paused'
     };
 
     let html = '';
@@ -966,7 +966,7 @@
             <div class="mm-list-main">
               <div class="mm-list-title-row">
                 <span class="mm-list-title">${escapeHtml(row.item.title)}</span>
-                <span class="mm-status-chip ${row.action === 'rewatch' ? 'mm-status-wishlist' : 'mm-status-completed'}">${actionLabels[row.action] || 'Terminé'}</span>
+                <span class="mm-status-chip ${row.action === 'rewatch' ? 'mm-status-wishlist' : 'mm-status-completed'}">${actionLabels[row.action] || 'Completed'}</span>
               </div>
               <div class="mm-list-sub">
                 <span>${meta.icon} ${meta.short}</span>
@@ -979,7 +979,7 @@
                 ${row.rating ? renderStarsText(row.rating) : ''}
                 ${row.item.isFavorite ? '<span class="mm-heart-mini">♥</span>' : ''}
               </div>
-              ${row.isRealLog ? `<button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-del-log="${escapeHtml(row.id)}" title="Supprimer cette entrée du journal">&times;</button>` : ''}
+              ${row.isRealLog ? `<button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-del-log="${escapeHtml(row.id)}" title="Delete diary entry">&times;</button>` : ''}
             </div>
           </div>
         `;
@@ -1004,7 +1004,7 @@
         saveLocalState();
         renderDiary();
         await syncPostAction({ action: 'delete_log', logId });
-        showToast('Entrée supprimée du journal.');
+        showToast('Entry removed from diary.');
       });
     });
   }
@@ -1026,7 +1026,7 @@
 
     if (yearSel) {
       const prev = state.statsYear;
-      yearSel.innerHTML = '<option value="all">Toutes les années</option>' +
+      yearSel.innerHTML = '<option value="all">All years</option>' +
         years.map((y) => `<option value="${y}">${y}</option>`).join('');
       yearSel.value = prev === 'all' || years.includes(prev) ? prev : 'all';
       state.statsYear = yearSel.value;
@@ -1070,31 +1070,31 @@
     container.innerHTML = `
       <div class="mm-kpi-grid">
         <div class="mm-kpi-card">
-          <div class="mm-kpi-label">Terminés${year !== 'all' ? ' (' + year + ')' : ''}</div>
+          <div class="mm-kpi-label">Completed${year !== 'all' ? ' (' + year + ')' : ''}</div>
           <div class="mm-kpi-value" style="color:var(--mm-accent);">${completed.length}</div>
         </div>
         <div class="mm-kpi-card">
-          <div class="mm-kpi-label">Ma moyenne</div>
+          <div class="mm-kpi-label">My Average</div>
           <div class="mm-kpi-value">${avgRating}<span style="font-size:0.9rem;color:var(--mm-muted);">/5</span></div>
-          ${avgPublic10 !== '—' ? `<div style="font-size:0.68rem;color:var(--mm-muted);margin-top:0.2rem;">Public : ${avgPublic10}/10</div>` : ''}
+          ${avgPublic10 !== '—' ? `<div style="font-size:0.68rem;color:var(--mm-muted);margin-top:0.2rem;">Public: ${avgPublic10}/10</div>` : ''}
         </div>
         <div class="mm-kpi-card">
-          <div class="mm-kpi-label">Coups de cœur ♥</div>
+          <div class="mm-kpi-label">Favorites ♥</div>
           <div class="mm-kpi-value" style="color:var(--mm-heart);">${favCount}</div>
         </div>
         <div class="mm-kpi-card">
-          <div class="mm-kpi-label">En cours</div>
+          <div class="mm-kpi-label">In Progress</div>
           <div class="mm-kpi-value" style="color:var(--mm-amber);">${inProgressCount}</div>
         </div>
         <div class="mm-kpi-card">
-          <div class="mm-kpi-label">À découvrir</div>
+          <div class="mm-kpi-label">Backlog</div>
           <div class="mm-kpi-value" style="color:var(--mm-blue);">${wishlistCount}</div>
         </div>
       </div>
 
       <div class="mm-stats-cols">
         <div class="mm-panel">
-          <h2 class="mm-panel-title"><span>Répartition par média (terminés)</span></h2>
+          <h2 class="mm-panel-title"><span>Breakdown by Type (completed)</span></h2>
           ${Object.entries(MEDIA_TYPES).map(([k, m]) => {
             const val = typeCounts[k];
             const pct = Math.round((val / maxType) * 100);
@@ -1109,13 +1109,13 @@
         </div>
 
         <div class="mm-panel">
-          <h2 class="mm-panel-title"><span>Distribution des notes</span><span style="font-size:0.74rem;color:var(--mm-muted);">${rated.length} notés</span></h2>
+          <h2 class="mm-panel-title"><span>Rating Distribution</span><span style="font-size:0.74rem;color:var(--mm-muted);">${rated.length} rated</span></h2>
           <div class="mm-histogram">
             ${buckets.map((b, idx) => {
               const count = histCounts[idx];
               const hPct = count > 0 ? Math.max(8, Math.round((count / maxHist) * 100)) : 3;
               return `
-                <div class="mm-hist-col" title="${b}★ : ${count}">
+                <div class="mm-hist-col" title="${b}★: ${count}">
                   <span class="mm-hist-lbl">${count || ''}</span>
                   <div class="mm-hist-bar" style="height:${hPct}%;opacity:${count ? 1 : 0.2}"></div>
                   <span class="mm-hist-lbl">${b}</span>
@@ -1128,7 +1128,7 @@
 
       ${topFavs.length ? `
         <div class="mm-panel">
-          <h2 class="mm-panel-title"><span>Coups de cœur &amp; meilleures notes</span></h2>
+          <h2 class="mm-panel-title"><span>Favorites &amp; Highest Rated</span></h2>
           <div class="mm-poster-grid">
             ${topFavs.map((item) => `
               <article class="mm-card" data-open-id="${escapeHtml(item.id)}">
@@ -1168,11 +1168,11 @@
   function updatePickerPoolBadge() {
     const pool = getPickerPool();
     const el = $('pickerPoolCount');
-    if (el) el.textContent = `${pool.length} candidat${pool.length > 1 ? 's' : ''}`;
+    if (el) el.textContent = `${pool.length} candidate${pool.length !== 1 ? 's' : ''}`;
     if ($('btnPickerSubsOnly')) $('btnPickerSubsOnly').classList.toggle('active-green', state.picker.subsOnly);
   }
 
-  function renderPickerWinner(item, subtitle = 'Sélectionné pour toi') {
+  function renderPickerWinner(item, subtitle = 'Picked for you') {
     const stage = $('pickerStage');
     if (!stage) return;
     const meta = MEDIA_TYPES[item.mediaType] || MEDIA_TYPES.movie;
@@ -1187,7 +1187,7 @@
           <h2 style="margin:0;font-size:1.25rem;">${escapeHtml(item.title)}</h2>
           <div style="font-size:0.8rem;color:var(--mm-muted);margin-top:0.25rem;">
             ${meta.icon} ${meta.label}${item.releaseYear ? ' · ' + item.releaseYear : ''}${item.runtimeInfo ? ' · ' + escapeHtml(item.runtimeInfo) : ''}
-            ${gInfo ? ` · <span class="mm-global-inline ${gInfo.tier}">Moy. ${gInfo.avg.toFixed(1)}/10</span>` : ''}
+            ${gInfo ? ` · <span class="mm-global-inline ${gInfo.tier}">Avg ${gInfo.avg.toFixed(1)}/10</span>` : ''}
           </div>
           ${subs.length ? `
             <div style="margin-top:0.6rem;display:flex;justify-content:center;flex-wrap:wrap;gap:0.4rem;">
@@ -1197,9 +1197,9 @@
           ${item.synopsis ? `<p style="font-size:0.8rem;color:var(--mm-ink-2);line-height:1.5;margin:0.75rem 0 0;max-width:460px;">${escapeHtml(item.synopsis.slice(0, 220))}${item.synopsis.length > 220 ? '…' : ''}</p>` : ''}
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:0.5rem;justify-content:center;margin-top:0.25rem;">
-          <button type="button" class="mm-btn mm-btn-primary" id="btnWinnerStart">▶ Passer « En cours »</button>
-          <button type="button" class="mm-btn" id="btnWinnerOpen">Ouvrir la fiche</button>
-          <button type="button" class="mm-btn mm-btn-ghost" id="btnWinnerAgain">Relancer</button>
+          <button type="button" class="mm-btn mm-btn-primary" id="btnWinnerStart">▶ Move to “In Progress”</button>
+          <button type="button" class="mm-btn" id="btnWinnerOpen">Open card</button>
+          <button type="button" class="mm-btn mm-btn-ghost" id="btnWinnerAgain">Pick again</button>
         </div>
       </div>
     `;
@@ -1211,7 +1211,7 @@
       renderLibrary();
       updatePickerPoolBadge();
       await syncPostAction({ action: 'upsert_item', item });
-      showToast(`"${item.title}" passé en cours !`);
+      showToast(`"${item.title}" moved to In Progress!`);
       openDetailModal(item.id);
     });
     $('btnWinnerOpen')?.addEventListener('click', () => openDetailModal(item.id));
@@ -1225,11 +1225,11 @@
     if (!stage) return;
 
     if (pool.length === 0) {
-      stage.innerHTML = `<div class="mm-empty"><div class="mm-empty-icon">🎲</div><h3>Aucun candidat avec ces filtres</h3><p>Ajoute des médias en « À découvrir » ou élargis les filtres ci-dessus.</p></div>`;
+      stage.innerHTML = `<div class="mm-empty"><div class="mm-empty-icon">🎲</div><h3>No candidates match these filters</h3><p>Add titles to your Backlog or broaden the filters above.</p></div>`;
       return;
     }
     if (pool.length === 1) {
-      renderPickerWinner(pool[0], 'Seul candidat correspondant');
+      renderPickerWinner(pool[0], 'Only matching candidate');
       return;
     }
 
@@ -1241,11 +1241,11 @@
       if (ticks >= maxTicks) {
         clearInterval(interval);
         const winner = pool[Math.floor(Math.random() * pool.length)];
-        renderPickerWinner(winner, 'Tirage au sort gagnant');
+        renderPickerWinner(winner, 'Random pick winner');
       } else {
         stage.innerHTML = `
           <div class="mm-winner-card" style="opacity:0.8;">
-            <span class="mm-status-chip mm-status-wishlist">Tirage en cours…</span>
+            <span class="mm-status-chip mm-status-wishlist">Rolling…</span>
             <div class="mm-duel-poster" style="width:150px;">${renderPosterInner(sample)}</div>
             <strong>${escapeHtml(sample.title)}</strong>
           </div>
@@ -1259,7 +1259,7 @@
     const stage = $('pickerStage');
     if (!stage) return;
     if (pool.length < 2) {
-      stage.innerHTML = `<div class="mm-empty"><div class="mm-empty-icon">⚔️</div><h3>Il faut au moins 2 candidats</h3><p>Élargis les filtres ou ajoute des médias à ta watchlist pour lancer un duel 1v1.</p></div>`;
+      stage.innerHTML = `<div class="mm-empty"><div class="mm-empty-icon">⚔️</div><h3>Need at least 2 candidates</h3><p>Broaden the filters or add more items to your backlog to start a 1v1 duel.</p></div>`;
       return;
     }
 
@@ -1293,16 +1293,16 @@
           <span style="font-size:0.75rem;color:var(--mm-muted);margin-top:0.2rem;">
             ${meta.icon} ${meta.short}${item.releaseYear ? ' · ' + item.releaseYear : ''}${item.runtimeInfo ? ' · ' + escapeHtml(item.runtimeInfo) : ''}
           </span>
-          ${gInfo ? `<span class="mm-global-inline ${gInfo.tier}" style="margin-top:0.35rem;">Moy. ${gInfo.avg.toFixed(1)}/10 (${gInfo.count} src)</span>` : ''}
+          ${gInfo ? `<span class="mm-global-inline ${gInfo.tier}" style="margin-top:0.35rem;">Avg ${gInfo.avg.toFixed(1)}/10 (${gInfo.count} src)</span>` : ''}
           ${subs.length ? `<span style="font-size:0.72rem;color:var(--mm-accent);margin-top:0.35rem;">▶ ${escapeHtml(subs.map((s) => s.name).join(', '))}</span>` : ''}
-          <span style="font-size:0.68rem;color:var(--mm-muted);margin-top:0.55rem;">Touche ${side === 'A' ? '←' : '→'}</span>
+          <span style="font-size:0.68rem;color:var(--mm-muted);margin-top:0.55rem;">Key ${side === 'A' ? '←' : '→'}</span>
         </button>
       `;
     };
 
     stage.innerHTML = `
       <div style="text-align:center;margin-bottom:0.85rem;font-size:0.8rem;color:var(--mm-muted);">
-        Duel <strong>${duel.round} / ${duel.totalDuels}</strong> — Clique sur celui qui te fait le plus envie !
+        Duel <strong>${duel.round} / ${duel.totalDuels}</strong> — Pick the one you want more right now!
       </div>
       <div class="mm-duel-arena">
         ${cardHtml(duel.currentA, 'A')}
@@ -1322,7 +1322,7 @@
     const winner = choice === 'A' ? duel.currentA : duel.currentB;
     if (duel.queue.length === 0) {
       state.picker.duel = null;
-      renderPickerWinner(winner, '🏆 Champion du duel 1v1');
+      renderPickerWinner(winner, '🏆 1v1 Duel Champion');
       return;
     }
     const nextChallenger = duel.queue.shift();
@@ -1365,14 +1365,14 @@
       btn.classList.toggle('active', btn.dataset.addType === type);
     });
     const placeholders = {
-      movie: 'Ex : Dune, Parasite, Interstellar, Anatomie d\'une chute…',
-      tv: 'Ex : Severance, Breaking Bad, The Bear, Dark…',
-      anime: 'Ex : Frieren, Cowboy Bebop, Jujutsu Kaisen, Vinland Saga…',
-      book: 'Ex : La Horde du Contrevent, Dune, Projet Dernière Chance…',
-      game: 'Ex : Hollow Knight, Elden Ring, Clair Obscur, Hades…'
+      movie: 'e.g. Dune, Parasite, Interstellar, Arrival…',
+      tv: 'e.g. Severance, Breaking Bad, The Bear, Dark…',
+      anime: 'e.g. Frieren, Cowboy Bebop, Jujutsu Kaisen, Vinland Saga…',
+      book: 'e.g. Project Hail Mary, Dune, Hyperion, The Name of the Wind…',
+      game: 'e.g. Hollow Knight, Elden Ring, Clair Obscur, Hades…'
     };
     const inp = $('inputAutoSearch');
-    if (inp) inp.placeholder = placeholders[type] || 'Rechercher…';
+    if (inp) inp.placeholder = placeholders[type] || 'Search…';
   }
 
   function openAddModal(editItem = null) {
@@ -1381,7 +1381,7 @@
     $('searchHintBox').innerHTML = '';
 
     if (editItem) {
-      $('modalAddTitle').textContent = 'Modifier les informations';
+      $('modalAddTitle').textContent = 'Edit Item Info';
       setAddType(editItem.mediaType || 'movie');
       setAddMode('manual');
       $('manualEditId').value = editItem.id;
@@ -1396,7 +1396,7 @@
       $('manualSynopsis').value = editItem.synopsis || '';
       updateManualCoverPreview();
     } else {
-      $('modalAddTitle').textContent = 'Ajouter un média';
+      $('modalAddTitle').textContent = 'Add Media';
       const defaultType = state.filters.type !== 'all' ? state.filters.type : state.addModal.type;
       setAddType(defaultType);
       setAddMode('search');
@@ -1432,12 +1432,12 @@
     if (!listEl || !hintEl) return;
 
     if (q.length < 2) {
-      hintEl.innerHTML = `<div class="mm-alert mm-alert-info">Tape au moins 2 caractères pour lancer la recherche.</div>`;
+      hintEl.innerHTML = `<div class="mm-alert mm-alert-info">Enter at least 2 characters to search.</div>`;
       return;
     }
 
     hintEl.innerHTML = '';
-    listEl.innerHTML = `<div style="text-align:center;padding:1.5rem;color:var(--mm-muted);font-size:0.84rem;">Recherche en cours…</div>`;
+    listEl.innerHTML = `<div style="text-align:center;padding:1.5rem;color:var(--mm-muted);font-size:0.84rem;">Searching…</div>`;
 
     try {
       const url = `/api/media-search?type=${encodeURIComponent(state.addModal.type)}&q=${encodeURIComponent(q)}`;
@@ -1445,7 +1445,7 @@
       const data = await res.json();
 
       if (!res.ok || data.ok === false) {
-        hintEl.innerHTML = `<div class="mm-alert mm-alert-warn">${escapeHtml(data.error || 'Erreur de recherche API.')}</div>`;
+        hintEl.innerHTML = `<div class="mm-alert mm-alert-warn">${escapeHtml(data.error || 'API search error.')}</div>`;
         listEl.innerHTML = '';
         return;
       }
@@ -1454,7 +1454,7 @@
         hintEl.innerHTML = `
           <div class="mm-alert mm-alert-warn">
             ${escapeHtml(data.warning)}
-            ${data.needsKey ? ' <button type="button" class="mm-btn mm-btn-sm" id="btnOpenSettingsFromSearch" style="margin-left:0.4rem;">Ouvrir les Réglages</button>' : ''}
+            ${data.needsKey ? ' <button type="button" class="mm-btn mm-btn-sm" id="btnOpenSettingsFromSearch" style="margin-left:0.4rem;">Open Settings</button>' : ''}
           </div>
         `;
         $('btnOpenSettingsFromSearch')?.addEventListener('click', () => {
@@ -1469,8 +1469,8 @@
       if (results.length === 0) {
         listEl.innerHTML = `
           <div class="mm-empty" style="padding:1.5rem;">
-            <p style="margin-bottom:0.75rem;">Aucun résultat trouvé pour « ${escapeHtml(q)} ».</p>
-            <button type="button" class="mm-btn mm-btn-sm" id="btnSwitchManualNotFound">Ajouter manuellement</button>
+            <p style="margin-bottom:0.75rem;">No results found for “${escapeHtml(q)}”.</p>
+            <button type="button" class="mm-btn mm-btn-sm" id="btnSwitchManualNotFound">Add manually</button>
           </div>
         `;
         $('btnSwitchManualNotFound')?.addEventListener('click', () => {
@@ -1500,11 +1500,11 @@
               ${r.synopsis ? `<div class="mm-result-desc">${escapeHtml(r.synopsis)}</div>` : ''}
               <div class="mm-result-actions">
                 ${already
-                  ? `<button type="button" class="mm-btn mm-btn-sm" data-open-existing="${escapeHtml(already.id)}">Déjà dans ta biblio — Ouvrir</button>`
+                  ? `<button type="button" class="mm-btn mm-btn-sm" data-open-existing="${escapeHtml(already.id)}">Already in library — Open</button>`
                   : `
-                    <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-pick-idx="${idx}" data-pick-status="wishlist">+ À découvrir</button>
-                    <button type="button" class="mm-btn mm-btn-sm" data-pick-idx="${idx}" data-pick-status="completed">✓ Déjà vu / Noter</button>
-                    <button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-pick-idx="${idx}" data-pick-status="in_progress">▶ En cours</button>
+                    <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-pick-idx="${idx}" data-pick-status="wishlist">+ Backlog</button>
+                    <button type="button" class="mm-btn mm-btn-sm" data-pick-idx="${idx}" data-pick-status="completed">✓ Completed / Rate</button>
+                    <button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-pick-idx="${idx}" data-pick-status="in_progress">▶ In Progress</button>
                   `
                 }
               </div>
@@ -1527,12 +1527,12 @@
           const result = state.addModal.results[idx];
           if (!result) return;
           btn.disabled = true;
-          btn.textContent = 'Ajout…';
+          btn.textContent = 'Adding…';
           await addItemFromSearchResult(result, status);
         });
       });
     } catch (_) {
-      hintEl.innerHTML = `<div class="mm-alert mm-alert-warn">Impossible de contacter <code>/api/media-search</code> (es-tu hors-ligne ?). Utilise l'onglet « Saisie manuelle ».</div>`;
+      hintEl.innerHTML = `<div class="mm-alert mm-alert-warn">Could not reach <code>/api/media-search</code> (offline?). Switch to “Manual Entry”.</div>`;
       listEl.innerHTML = '';
     }
   }
@@ -1658,7 +1658,7 @@
     closeModal('modalAdd');
 
     await syncPostAction({ action: 'upsert_item', item: newItem, log: createdLog });
-    showToast(`"${newItem.title}" ajouté !`);
+    showToast(`"${newItem.title}" added!`);
 
     if (status === 'completed' || status === 'in_progress') {
       openDetailModal(newItem.id);
@@ -1725,7 +1725,7 @@
     renderAll();
     closeModal('modalAdd');
     await syncPostAction({ action: 'upsert_item', item });
-    showToast(editId ? 'Informations mises à jour.' : `"${item.title}" ajouté !`);
+    showToast(editId ? 'Info updated.' : `"${item.title}" added!`);
     if (editId) openDetailModal(item.id);
   }
 
@@ -1816,10 +1816,10 @@
       const tot = Number(d.progress.totalEpisodes) || '';
       box.innerHTML = `
         ${d.mediaType === 'tv' ? `
-          <label style="font-size:0.74rem;color:var(--mm-muted);">Saison</label>
+          <label style="font-size:0.74rem;color:var(--mm-muted);">Season</label>
           <input type="number" id="progSeason" class="mm-input" min="1" value="${season}">
         ` : ''}
-        <label style="font-size:0.74rem;color:var(--mm-muted);">Épisode</label>
+        <label style="font-size:0.74rem;color:var(--mm-muted);">Episode</label>
         <button type="button" class="mm-btn mm-btn-sm" id="btnProgEpMinus">-1</button>
         <input type="number" id="progEpisode" class="mm-input" min="0" value="${ep}">
         <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" id="btnProgEpPlus">+1</button>
@@ -1850,10 +1850,10 @@
       const hours = Number(d.progress.hours) || 0;
       const tot = Number(d.progress.totalHours) || '';
       box.innerHTML = `
-        <label style="font-size:0.74rem;color:var(--mm-muted);">Heures jouées</label>
+        <label style="font-size:0.74rem;color:var(--mm-muted);">Hours played</label>
         <input type="number" id="progHours" class="mm-input" min="0" step="0.5" value="${hours}">
         <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" id="btnProgHour1">+1h</button>
-        <label style="font-size:0.74rem;color:var(--mm-muted);">/ Durée estimée (h)</label>
+        <label style="font-size:0.74rem;color:var(--mm-muted);">/ Est. length (h)</label>
         <input type="number" id="progTotalHours" class="mm-input" min="0" placeholder="?" value="${tot}">
       `;
       $('progHours')?.addEventListener('input', (e) => { d.progress.hours = Math.max(0, parseFloat(e.target.value) || 0); renderDetailProgressSummaryOnly(); });
@@ -1883,7 +1883,7 @@
     if (!picker || !d) return;
 
     const val = Number(d.rating) || 0;
-    if (txt) txt.textContent = val > 0 ? `${val} / 5` : 'Non noté';
+    if (txt) txt.textContent = val > 0 ? `${val} / 5` : 'Unrated';
 
     let html = '';
     for (let i = 1; i <= 5; i++) {
@@ -1914,7 +1914,7 @@
     wrap.innerHTML = (d.tags || []).map((t, idx) => `
       <span class="mm-tag-chip">
         #${escapeHtml(t)}
-        <button type="button" data-rm-tag="${idx}" aria-label="Retirer ${escapeHtml(t)}">&times;</button>
+        <button type="button" data-rm-tag="${idx}" aria-label="Remove ${escapeHtml(t)}">&times;</button>
       </span>
     `).join('');
 
@@ -1938,7 +1938,7 @@
       area.innerHTML = `
         <div class="mm-ratings-box">
           <div style="font-size:0.78rem;color:var(--mm-muted);">
-            Aucune note publique enregistrée pour l'instant. Clique sur <strong>« ↻ Actualiser les notes »</strong> pour récupérer les notes disponibles (TMDB, IMDb, Rotten Tomatoes, Metacritic, TVMaze, AniList, MyAnimeList, Google Books, Open Library, Steam, RAWG) et calculer la moyenne globale.
+            No public ratings stored yet. Click <strong>“↻ Refresh ratings”</strong> to pull available scores (TMDB, IMDb, Rotten Tomatoes, Metacritic, TVMaze, AniList, MyAnimeList, Google Books, Open Library, Steam, RAWG) and compute the global average.
           </div>
         </div>
       `;
@@ -1954,7 +1954,7 @@
       const inner = `
         <span class="mm-rating-chip-src">${escapeHtml(s.source)}</span>
         <span class="mm-rating-chip-val ${tier}">${escapeHtml(s.display || `${Number(s.score10).toFixed(1)}/10`)}</span>
-        <span class="mm-rating-chip-votes">${votesTxt ? `${votesTxt} avis` : `≈ ${Number(s.score10).toFixed(1)}/10`}</span>
+        <span class="mm-rating-chip-votes">${votesTxt ? `${votesTxt} votes` : `≈ ${Number(s.score10).toFixed(1)}/10`}</span>
       `;
       const href = safeUrl(s.url || '');
       return href
@@ -1965,7 +1965,7 @@
     area.innerHTML = `
       <div class="mm-ratings-box">
         <div class="mm-global-avg-pill ${avgTier}">
-          <span class="mm-rating-chip-src">Moyenne globale</span>
+          <span class="mm-rating-chip-src">Global Average</span>
           <span class="mm-global-avg-num ${avgTier}">${avgDisplay}<span style="font-size:0.78rem;color:var(--mm-muted);font-weight:600;">/10</span></span>
           <span class="mm-global-avg-sub">${sources.length} source${sources.length > 1 ? 's' : ''}</span>
         </div>
@@ -1983,10 +1983,10 @@
     const wp = d.watchProviders || {};
     const aliases = getActiveSubAliases();
     const groups = [
-      { key: 'flatrate', label: 'Inclus abonnement (FR)' },
-      { key: 'free', label: 'Gratuit / Public (FR)' },
-      { key: 'rent', label: 'Location VOD (FR)' },
-      { key: 'buy', label: 'Achat numérique (FR)' }
+      { key: 'flatrate', label: 'Included with subscription (FR)' },
+      { key: 'free', label: 'Free / Ad-supported (FR)' },
+      { key: 'rent', label: 'Rent VOD (FR)' },
+      { key: 'buy', label: 'Buy digital (FR)' }
     ];
 
     let html = '';
@@ -2002,7 +2002,7 @@
             ${list.map((p) => {
               const subMatch = (grp.key === 'flatrate' || grp.key === 'free') && isProviderSubscribed(p.name, aliases);
               return `
-                <a class="mm-provider-badge ${subMatch ? 'is-subscribed' : ''}" href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" title="${subMatch ? 'Inclus dans tes abonnements' : p.name}">
+                <a class="mm-provider-badge ${subMatch ? 'is-subscribed' : ''}" href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" title="${subMatch ? 'Included in your subscriptions' : p.name}">
                   ${safeUrl(p.logo) ? `<img src="${escapeHtml(safeUrl(p.logo))}" alt="">` : ''}
                   <span>${escapeHtml(p.name)}${subMatch ? ' ✓' : ''}</span>
                 </a>
@@ -2016,7 +2016,7 @@
     if (Array.isArray(wp.externalLinks) && wp.externalLinks.length) {
       html += `
         <div class="mm-provider-group">
-          <div class="mm-provider-group-title">Plateformes / Stores officiels</div>
+          <div class="mm-provider-group-title">Official Platforms / Stores</div>
           <div class="mm-provider-list">
             ${wp.externalLinks.filter((l) => safeUrl(l.url)).map((l) => {
               const subMatch = isProviderSubscribed(l.name, aliases);
@@ -2029,9 +2029,9 @@
 
     if (!html) {
       if (d.mediaType === 'movie' || d.mediaType === 'tv' || d.mediaType === 'anime') {
-        html = `<div style="font-size:0.76rem;color:var(--mm-muted);">Aucune offre streaming FR chargée pour le moment. Clique sur « ↻ Actualiser » (avec clé TMDB) ou utilise les raccourcis ci-dessous.</div>`;
+        html = `<div style="font-size:0.76rem;color:var(--mm-muted);">No FR streaming offers loaded yet. Click “↻ Refresh” (requires TMDB key) or use the quick links below.</div>`;
       } else {
-        html = `<div style="font-size:0.76rem;color:var(--mm-muted);">Accès direct aux fiches, librairies et stores :</div>`;
+        html = `<div style="font-size:0.76rem;color:var(--mm-muted);">Quick links to reviews, bookstores, and stores:</div>`;
       }
     }
 
@@ -2077,7 +2077,7 @@
     renderAll();
     closeModal('modalDetail');
     await syncPostAction({ action: 'upsert_item', item: d, log: createdLog });
-    showToast('Fiche enregistrée !');
+    showToast('Saved!');
   }
 
   async function logRewatchToday() {
@@ -2106,13 +2106,13 @@
     saveLocalState();
     renderAll();
     await syncPostAction({ action: 'upsert_item', item: d, log: newLog });
-    showToast('Re-visionnage / re-lecture enregistré dans le journal !');
+    showToast('Rewatch / reread logged to diary!');
   }
 
   async function deleteCurrentDetailItem() {
     const d = state.detail.draft;
     if (!d) return;
-    if (!window.confirm(`Supprimer définitivement « ${d.title} » de ta médiathèque ?`)) return;
+    if (!window.confirm(`Permanently delete “${d.title}” from your library?`)) return;
 
     state.items = state.items.filter((it) => it.id !== d.id);
     state.logs = state.logs.filter((l) => l.mediaId !== d.id);
@@ -2120,7 +2120,7 @@
     renderAll();
     closeModal('modalDetail');
     await syncPostAction({ action: 'delete_item', id: d.id });
-    showToast('Média supprimé.');
+    showToast('Item deleted.');
   }
 
   // ── Settings Modal (D1 + PIN, Subscriptions, API Keys, Shortcuts, Backup) ──
@@ -2128,8 +2128,8 @@
     $('inputUserId').value = state.userId || 'usr_perso';
     $('inputPin').value = '';
     $('pinStatusMsg').textContent = state.pinHash
-      ? 'Un code PIN est mémorisé localement pour cet identifiant.'
-      : 'Aucun PIN saisi sur cet appareil (laisse vide si ta base D1 n\'est pas verrouillée).';
+      ? 'A PIN code is stored locally for this ID.'
+      : 'No PIN saved on this device (leave blank if your D1 database is unlocked).';
     $('inputTmdbKey').value = state.settings.tmdbKeyOverride || '';
     $('inputRawgKey').value = state.settings.rawgKeyOverride || '';
     $('inputOmdbKey').value = state.settings.omdbKeyOverride || '';
@@ -2172,14 +2172,14 @@
     if (!wrap) return;
     const list = state.settings.customShortcuts || [];
     if (!list.length) {
-      wrap.innerHTML = `<div style="font-size:0.75rem;color:var(--mm-muted);">Aucun raccourci personnalisé.</div>`;
+      wrap.innerHTML = `<div style="font-size:0.75rem;color:var(--mm-muted);">No custom shortcuts yet.</div>`;
       return;
     }
     wrap.innerHTML = list.map((sc, idx) => `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.4rem 0.6rem;background:var(--mm-bg);border:1px solid var(--mm-border);border-radius:6px;font-size:0.76rem;">
         <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
           <strong>${escapeHtml(sc.label)}</strong>
-          <span style="color:var(--mm-muted);"> (${sc.type === 'all' ? 'Tous' : MEDIA_TYPES[sc.type]?.short || sc.type}) — ${escapeHtml(sc.url)}</span>
+          <span style="color:var(--mm-muted);"> (${sc.type === 'all' ? 'All' : MEDIA_TYPES[sc.type]?.short || sc.type}) — ${escapeHtml(sc.url)}</span>
         </div>
         <button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-del-shortcut="${idx}">&times;</button>
       </div>
@@ -2211,7 +2211,7 @@
     };
     await syncPostAction({ action: 'save_settings', settings: cloudSettings });
     closeModal('modalSettings');
-    showToast('Réglages enregistrés !');
+    showToast('Settings saved!');
   }
 
   async function connectAndSyncWithPin() {
@@ -2232,7 +2232,7 @@
       });
       if (res.status === 401) {
         setSyncStatus('locked');
-        $('pinStatusMsg').textContent = 'Code PIN incorrect ou requis pour cet identifiant.';
+        $('pinStatusMsg').textContent = 'Incorrect or required PIN code for this user ID.';
         $('pinStatusMsg').style.color = 'var(--mm-amber)';
         return;
       }
@@ -2242,7 +2242,7 @@
 
     const ok = await syncPullFromCloud(false);
     if (ok) {
-      $('pinStatusMsg').textContent = `Connecté et synchronisé sur D1 (${state.userId}).`;
+      $('pinStatusMsg').textContent = `Connected and synced with D1 (${state.userId}).`;
       $('pinStatusMsg').style.color = 'var(--mm-accent)';
     }
   }
@@ -2250,7 +2250,7 @@
   async function setOrChangePin() {
     const rawPin = ($('inputPin')?.value || '').trim();
     if (rawPin.length < 4) {
-      showToast('Choisis un code PIN d\'au moins 4 caractères.');
+      showToast('Choose a PIN of at least 4 characters.');
       return;
     }
     const newUid = ($('inputUserId')?.value || '').trim() || 'usr_perso';
@@ -2265,23 +2265,23 @@
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || 'Impossible de modifier le PIN (saisis d\'abord le PIN actuel si déjà défini).');
+        showToast(data.error || 'Could not update PIN (enter the current PIN first if already set).');
         return;
       }
       state.pinHash = newPinHash;
       saveLocalState();
-      $('pinStatusMsg').textContent = 'Code PIN enregistré sur Cloudflare D1 !';
+      $('pinStatusMsg').textContent = 'PIN code saved to Cloudflare D1!';
       $('pinStatusMsg').style.color = 'var(--mm-accent)';
-      showToast('Code PIN mis à jour !');
+      showToast('PIN code updated!');
       await syncPullFromCloud(true);
     } catch (_) {
-      showToast('Cloudflare D1 non joignable.');
+      showToast('Cloudflare D1 unreachable.');
     }
   }
 
   async function pushLocalToCloud() {
     if (!state.items.length) {
-      showToast('Ta base locale est vide.');
+      showToast('Your local library is empty.');
       return;
     }
     const res = await syncPostAction({
@@ -2294,16 +2294,16 @@
       }
     });
     if (res?.ok) {
-      showToast(`${state.items.length} médias envoyés vers Cloudflare D1 !`);
+      showToast(`${state.items.length} items pushed to Cloudflare D1!`);
     } else {
-      showToast('Échec de l\'envoi vers D1 (vérifie le PIN ou la connexion).');
+      showToast('Push to D1 failed (check PIN or connection).');
     }
   }
 
   // ── Exports & Imports ────────────────────────────────────────
   function exportLibraryJson() {
     const payload = {
-      app: 'MaMédiathèque',
+      app: 'MyMediaShelf',
       version: 1,
       exportedAt: new Date().toISOString(),
       items: state.items,
@@ -2317,21 +2317,21 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ma-mediatheque-${todayYmd()}.json`;
+    a.download = `mymediashelf-${todayYmd()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Sauvegarde JSON téléchargée !');
+    showToast('JSON backup downloaded!');
   }
 
-  // ── List-Only Export (categorie, titre, auteur, note, review) ─
+  // ── List-Only Export (category, title, author, rating, review) ─
   function buildListOnlyRows() {
     const useFiltered = Boolean($('chkListOnlyFiltered')?.checked);
     const source = useFiltered ? getFilteredItems() : state.items;
     return source.map((it) => ({
-      categorie: MEDIA_TYPES[it.mediaType]?.label || it.mediaType || '',
-      titre: String(it.title || '').trim(),
-      auteur: String(it.creator || '').trim(),
-      note: it.rating !== null && it.rating !== undefined && Number(it.rating) > 0 ? Number(it.rating) : '',
+      category: MEDIA_TYPES[it.mediaType]?.label || it.mediaType || '',
+      title: String(it.title || '').trim(),
+      author: String(it.creator || '').trim(),
+      rating: it.rating !== null && it.rating !== undefined && Number(it.rating) > 0 ? Number(it.rating) : '',
       review: String(it.review || '').trim()
     }));
   }
@@ -2357,41 +2357,41 @@
   function exportListOnlyCsv() {
     const rows = buildListOnlyRows();
     if (!rows.length) {
-      showToast('Aucun média à exporter.');
+      showToast('No items to export.');
       return;
     }
-    const headers = ['categorie', 'titre', 'auteur', 'note', 'review'];
+    const headers = ['category', 'title', 'author', 'rating', 'review'];
     const lines = [headers.join(',')];
     for (const r of rows) {
       lines.push(headers.map((h) => escapeCsvCell(r[h])).join(','));
     }
     // Prepend UTF-8 BOM for proper accent handling in Excel / Sheets
-    downloadFile('\uFEFF' + lines.join('\r\n'), `ma-mediatheque-list-only-${todayYmd()}.csv`, 'text/csv;charset=utf-8');
-    showToast(`Export CSV « list only » téléchargé (${rows.length} médias) !`);
+    downloadFile('\uFEFF' + lines.join('\r\n'), `mymediashelf-list-only-${todayYmd()}.csv`, 'text/csv;charset=utf-8');
+    showToast(`List-only CSV downloaded (${rows.length} items)!`);
   }
 
   function exportListOnlyJson() {
     const rows = buildListOnlyRows();
     if (!rows.length) {
-      showToast('Aucun média à exporter.');
+      showToast('No items to export.');
       return;
     }
-    downloadFile(JSON.stringify(rows, null, 2), `ma-mediatheque-list-only-${todayYmd()}.json`, 'application/json');
-    showToast(`Export JSON « list only » téléchargé (${rows.length} médias) !`);
+    downloadFile(JSON.stringify(rows, null, 2), `mymediashelf-list-only-${todayYmd()}.json`, 'application/json');
+    showToast(`List-only JSON downloaded (${rows.length} items)!`);
   }
 
   function copyListOnlyText() {
     const rows = buildListOnlyRows();
     if (!rows.length) {
-      showToast('Aucun média à copier.');
+      showToast('No items to copy.');
       return;
     }
-    const lines = ['categorie | titre | auteur | note | review'];
+    const lines = ['category | title | author | rating | review'];
     for (const r of rows) {
       const cleanRev = r.review.replace(/\r?\n+/g, ' ');
-      lines.push(`${r.categorie} | ${r.titre} | ${r.auteur} | ${r.note} | ${cleanRev}`);
+      lines.push(`${r.category} | ${r.title} | ${r.author} | ${r.rating} | ${cleanRev}`);
     }
-    copyToClipboard(lines.join('\n'), `Liste seule copiée (${rows.length} médias) !`);
+    copyToClipboard(lines.join('\n'), `List-only copied (${rows.length} items)!`);
   }
 
   async function importLibraryJson(file) {
@@ -2402,7 +2402,7 @@
       const importedItems = Array.isArray(parsed.items) ? parsed.items : [];
       const importedLogs = Array.isArray(parsed.logs) ? parsed.logs : [];
       if (!importedItems.length) {
-        showToast('Aucun média trouvé dans ce fichier JSON.');
+        showToast('No items found in this JSON file.');
         return;
       }
 
@@ -2429,9 +2429,9 @@
       saveLocalState();
       renderAll();
       await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs, settings: state.settings });
-      showToast(`${importedItems.length} médias importés !`);
+      showToast(`${importedItems.length} items imported!`);
     } catch (_) {
-      showToast('Fichier JSON invalide.');
+      showToast('Invalid JSON file.');
     }
   }
 
@@ -2608,7 +2608,7 @@
       const text = await file.text();
       const rows = parseCsvText(text);
       if (!rows.length || rows[0]['Title'] === undefined) {
-        showToast('Format CSV Goodreads non reconnu (colonne Title manquante).');
+        showToast('Unrecognized Goodreads CSV format (missing Title column).');
         return;
       }
 
@@ -2672,11 +2672,11 @@
 
       saveLocalState();
       renderAll();
-      showToast(`Goodreads importé : ${added} ajoutés, ${updated} mis à jour. Synchro D1…`);
+      showToast(`Goodreads imported: ${added} added, ${updated} updated. Syncing D1…`);
       await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
-      showToast(`Import Goodreads terminé (${added + updated} livres synchronisés) !`);
+      showToast(`Goodreads import complete (${added + updated} books synced)!`);
     } catch (_) {
-      showToast('Erreur lors de la lecture du CSV Goodreads.');
+      showToast('Error reading Goodreads CSV.');
     }
   }
 
@@ -2777,7 +2777,7 @@
       const text = await file.text();
       const rows = parseCsvText(text);
       if (!rows.length || (rows[0]['Const'] === undefined && rows[0]['Title'] === undefined)) {
-        showToast('Format CSV IMDb non reconnu (colonnes Const / Title manquantes).');
+        showToast('Unrecognized IMDb CSV format (missing Const / Title columns).');
         return;
       }
 
@@ -2848,11 +2848,11 @@
 
       saveLocalState();
       renderAll();
-      showToast(`IMDb importé : ${added} ajoutés, ${updated} mis à jour. Synchro D1…`);
+      showToast(`IMDb imported: ${added} added, ${updated} updated. Syncing D1…`);
       await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
-      showToast(`Import IMDb terminé (${added + updated} titres) ! Clique sur « Compléter couvertures » pour les affiches & streaming FR.`);
+      showToast(`IMDb import complete (${added + updated} titles)! Click “Fill missing covers & ratings” for posters & FR streaming.`);
     } catch (_) {
-      showToast('Erreur lors de la lecture du CSV IMDb.');
+      showToast('Error reading IMDb CSV.');
     }
   }
 
@@ -2866,11 +2866,11 @@
     const btn = $('btnImportSteam');
 
     if (!profileUrl) {
-      showToast('Colle d\'abord l\'URL de ton profil Steam ou ton SteamID64.');
+      showToast('Paste your Steam profile URL or SteamID64 first.');
       return;
     }
     if (!includeOwned && !includeWishlist) {
-      showToast('Coche au moins « Jeux possédés » ou « Wishlist publique ».');
+      showToast('Check at least “Owned games” or “Public wishlist”.');
       return;
     }
 
@@ -2879,10 +2879,10 @@
     saveLocalState();
 
     btn.disabled = true;
-    btn.textContent = 'Import en cours…';
+    btn.textContent = 'Importing…';
     if (statusEl) {
       statusEl.style.color = 'var(--mm-muted)';
-      statusEl.textContent = 'Connexion à Steam et récupération de tes jeux…';
+      statusEl.textContent = 'Connecting to Steam and fetching your games…';
     }
 
     try {
@@ -2900,9 +2900,9 @@
       if (!res.ok || !data.ok) {
         if (statusEl) {
           statusEl.style.color = 'var(--mm-amber)';
-          statusEl.textContent = data.error || 'Import Steam impossible.';
+          statusEl.textContent = data.error || 'Steam import failed.';
         }
-        showToast(data.error || 'Import Steam impossible.');
+        showToast(data.error || 'Steam import failed.');
         return;
       }
 
@@ -2953,7 +2953,7 @@
             backdropUrl: g.backdropUrl || '',
             synopsis: '',
             genres: Array.isArray(g.genres) ? g.genres : [],
-            runtimeInfo: hours > 0 ? `${hours} h jouées` : '',
+            runtimeInfo: hours > 0 ? `${hours}h played` : '',
             externalSource: 'steam',
             externalId: appId,
             status,
@@ -2983,22 +2983,22 @@
       const warnText = (data.warnings || []).length ? ` — ${data.warnings[0]}` : '';
       if (statusEl) {
         statusEl.style.color = 'var(--mm-accent)';
-        statusEl.textContent = `✓ Importé : ${added} ajoutés, ${updated} mis à jour (${data.ownedCount || 0} possédés, ${data.wishlistCount || 0} wishlist)${warnText}`;
+        statusEl.textContent = `✓ Imported: ${added} added, ${updated} updated (${data.ownedCount || 0} owned, ${data.wishlistCount || 0} wishlist)${warnText}`;
       }
-      showToast(`Steam importé : ${added} nouveaux jeux !`);
+      showToast(`Steam imported: ${added} new games!`);
     } catch (_) {
       if (statusEl) {
         statusEl.style.color = 'var(--mm-amber)';
-        statusEl.textContent = 'Erreur réseau lors de l\'appel à /api/steam-import.';
+        statusEl.textContent = 'Network error calling /api/steam-import.';
       }
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Importer Steam';
+      btn.textContent = 'Import Steam';
     }
   }
 
   function buildMarkdownLibrary() {
-    const lines = [`# MaMédiathèque (${state.items.length} médias)\n`];
+    const lines = [`# MyMediaShelf (${state.items.length} items)\n`];
     for (const [typeKey, meta] of Object.entries(MEDIA_TYPES)) {
       const subset = state.items.filter((it) => it.mediaType === typeKey);
       if (!subset.length) continue;
@@ -3019,7 +3019,7 @@
       (state.diaryFilter.year === 'all' || String(e.date || '').startsWith(state.diaryFilter.year)) &&
       (state.diaryFilter.type === 'all' || e.item.mediaType === state.diaryFilter.type)
     );
-    const lines = [`# Journal MaMédiathèque${state.diaryFilter.year !== 'all' ? ' ' + state.diaryFilter.year : ''}\n`];
+    const lines = [`# MyMediaShelf Diary${state.diaryFilter.year !== 'all' ? ' ' + state.diaryFilter.year : ''}\n`];
     for (const e of entries) {
       const m = MEDIA_TYPES[e.item.mediaType]?.short || '';
       const stars = e.rating ? ` — ${e.rating}/5` : '';
@@ -3032,7 +3032,7 @@
   function buildTasteProfileForAi(mode, targetType) {
     const fmt = (it) => {
       const m = MEDIA_TYPES[it.mediaType]?.short || it.mediaType;
-      const rev = it.review ? ` — avis: "${it.review.replace(/\s+/g, ' ').slice(0, 110)}"` : '';
+      const rev = it.review ? ` — note: "${it.review.replace(/\s+/g, ' ').slice(0, 110)}"` : '';
       return `(${m}) ${it.title}${it.releaseYear ? ' (' + it.releaseYear + ')' : ''}${it.rating ? ' ' + it.rating + '/5' : ''}${rev}`;
     };
 
@@ -3096,8 +3096,8 @@
       container.innerHTML = `
         <div class="mm-empty">
           <div class="mm-empty-icon">✨</div>
-          <h3>DeepSeek analyse tes goûts…</h3>
-          <p>Croisement de tes notes, coups de cœur, reviews et abonnements en cours.</p>
+          <h3>DeepSeek is analyzing your taste…</h3>
+          <p>Cross-referencing your ratings, favorites, reviews, and active subscriptions.</p>
         </div>
       `;
       return;
@@ -3114,9 +3114,9 @@
       container.innerHTML = `
         <div class="mm-empty">
           <div class="mm-empty-icon">✨</div>
-          <h3>Prêt pour des recommandations sur-mesure ?</h3>
-          <p>Ta base contient <strong>${ratedCount}</strong> œuvres notées/favorites et <strong>${wishCount}</strong> à découvrir/en cours. Choisis un type ou une humeur ci-dessus et clique sur « Recommander ».</p>
-          <button type="button" class="mm-btn mm-btn-primary" id="btnAiEmptyGo">✨ Lancer ma première reco IA</button>
+          <h3>Ready for tailored recommendations?</h3>
+          <p>Your shelf has <strong>${ratedCount}</strong> rated/favorite titles and <strong>${wishCount}</strong> in Backlog / In Progress. Pick a type or mood above and hit “Recommend”.</p>
+          <button type="button" class="mm-btn mm-btn-primary" id="btnAiEmptyGo">✨ Get my first AI picks</button>
         </div>
       `;
       $('btnAiEmptyGo')?.addEventListener('click', runAiRecommendations);
@@ -3125,7 +3125,7 @@
 
     const itemsById = new Map(state.items.map((it) => [it.id, it]));
     const summaryHtml = state.ai.summary
-      ? `<div class="mm-ai-summary"><strong>Lecture de ton profil :</strong> ${escapeHtml(state.ai.summary)}</div>`
+      ? `<div class="mm-ai-summary"><strong>Taste profile read:</strong> ${escapeHtml(state.ai.summary)}</div>`
       : '';
 
     const cardsHtml = state.ai.recommendations.map((rec, idx) => {
@@ -3137,7 +3137,7 @@
       const similar = Array.isArray(rec.similarTo) ? rec.similarTo.filter(Boolean) : [];
       const alreadyOwned = matchedItem || findExistingItem({ mediaType: mType, title: rec.title, releaseYear: year });
       const isQuickRatingOpen = state.ai.ratingIdx === idx;
-      const doneVerb = mType === 'book' ? 'Déjà lu' : mType === 'game' ? 'Déjà joué' : 'Déjà vu';
+      const doneVerb = mType === 'book' ? 'Already read' : mType === 'game' ? 'Already played' : 'Already seen';
 
       let quickRateHtml = '';
       if (isQuickRatingOpen) {
@@ -3156,16 +3156,16 @@
         quickRateHtml = `
           <div class="mm-ai-quick-rate">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;">
-              <span style="font-size:0.72rem;font-weight:700;color:var(--mm-muted);">${doneVerb} — Note rapide</span>
-              <span style="font-size:0.78rem;font-weight:800;color:var(--mm-accent);">${val > 0 ? val + ' / 5' : 'Choisis une note'}</span>
+              <span style="font-size:0.72rem;font-weight:700;color:var(--mm-muted);">${doneVerb} — Quick rate</span>
+              <span style="font-size:0.78rem;font-weight:800;color:var(--mm-accent);">${val > 0 ? val + ' / 5' : 'Pick a rating'}</span>
             </div>
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:0.6rem;">
               <div class="mm-stars-picker">${starsHtml}</div>
               <button type="button" class="mm-heart-btn ${state.ai.draftFav ? 'active' : ''}" data-ai-fav-toggle="${idx}" style="padding:0.28rem 0.62rem;font-size:0.73rem;">♥</button>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:0.4rem;justify-content:flex-end;">
-              <button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-ai-rate-cancel="${idx}">Annuler</button>
-              <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-rate-save="${idx}">${val > 0 ? `Valider ${val}/5` : `Marquer ${doneVerb}`}</button>
+              <button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-ai-rate-cancel="${idx}">Cancel</button>
+              <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-rate-save="${idx}">${val > 0 ? `Save ${val}/5` : `Mark ${doneVerb}`}</button>
             </div>
           </div>
         `;
@@ -3190,22 +3190,22 @@
               ${rec.pitch ? `<p class="mm-ai-pitch" style="margin-top:0.5rem;">${escapeHtml(rec.pitch)}</p>` : ''}
             </div>
           </div>
-          ${rec.reason ? `<div class="mm-ai-reason"><strong>Pourquoi pour toi :</strong> ${escapeHtml(rec.reason)}</div>` : ''}
-          ${similar.length ? `<div class="mm-ai-similar"><span>Proche de :</span>${similar.map((s) => `<span class="mm-genre-chip">${escapeHtml(s)}</span>`).join('')}</div>` : ''}
+          ${rec.reason ? `<div class="mm-ai-reason"><strong>Why for you:</strong> ${escapeHtml(rec.reason)}</div>` : ''}
+          ${similar.length ? `<div class="mm-ai-similar"><span>Similar to:</span>${similar.map((s) => `<span class="mm-genre-chip">${escapeHtml(s)}</span>`).join('')}</div>` : ''}
           ${quickRateHtml}
           <div class="mm-ai-card-actions">
             ${alreadyOwned
               ? `
-                <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-open="${escapeHtml(alreadyOwned.id)}">Ouvrir la fiche</button>
+                <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-open="${escapeHtml(alreadyOwned.id)}">Open card</button>
                 ${alreadyOwned.rating
                   ? `<span class="mm-stars-inline" style="font-size:0.8rem;">${renderStarsText(alreadyOwned.rating)} ${alreadyOwned.rating}/5${alreadyOwned.isFavorite ? ' <span class="mm-heart-mini">♥</span>' : ''}</span>`
-                  : `<button type="button" class="mm-btn mm-btn-sm" data-ai-rate-open="${idx}">✓ ${doneVerb} / Noter</button>`
+                  : `<button type="button" class="mm-btn mm-btn-sm" data-ai-rate-open="${idx}">✓ ${doneVerb} / Rate</button>`
                 }
               `
               : `
-                <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-add="${idx}">+ À découvrir</button>
-                <button type="button" class="mm-btn mm-btn-sm" data-ai-rate-open="${idx}">✓ ${doneVerb} / Noter</button>
-                <button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-ai-search="${idx}">Prévisualiser</button>
+                <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-add="${idx}">+ Backlog</button>
+                <button type="button" class="mm-btn mm-btn-sm" data-ai-rate-open="${idx}">✓ ${doneVerb} / Rate</button>
+                <button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-ai-search="${idx}">Preview</button>
               `
             }
           </div>
@@ -3235,7 +3235,7 @@
         const rec = state.ai.recommendations[Number(btn.dataset.aiAdd)];
         if (!rec) return;
         btn.disabled = true;
-        btn.textContent = 'Recherche affiche…';
+        btn.textContent = 'Fetching poster…';
         await quickAddAiRecommendation(rec, btn, { status: 'wishlist' });
       });
     });
@@ -3282,7 +3282,7 @@
         const rating = Number(state.ai.draftRating) || null;
         const isFavorite = Boolean(state.ai.draftFav);
         btn.disabled = true;
-        btn.textContent = 'Enregistrement…';
+        btn.textContent = 'Saving…';
         await quickSaveAiAsCompleted(rec, rating, isFavorite, btn);
       });
     });
@@ -3314,7 +3314,7 @@
       saveLocalState();
       renderAll();
       await syncPostAction({ action: 'upsert_item', item: existing, log: newLog });
-      showToast(`« ${existing.title} » marqué terminé${rating ? ` (${rating}/5)` : ''} !`);
+      showToast(`“${existing.title}” marked completed${rating ? ` (${rating}/5)` : ''}!`);
       return;
     }
 
@@ -3399,9 +3399,9 @@
           renderAll();
           await syncPostAction({ action: 'upsert_item', item: newItem, log: createdLog });
           showToast(targetStatus === 'completed'
-            ? `« ${newItem.title} » ajouté en Terminé${targetRating ? ` (${targetRating}/5)` : ''} !`
-            : `« ${newItem.title} » ajouté à découvrir !`);
-          if (btn) btn.textContent = '✓ Ajouté !';
+            ? `“${newItem.title}” added as Completed${targetRating ? ` (${targetRating}/5)` : ''}!`
+            : `“${newItem.title}” added to Backlog!`);
+          if (btn) btn.textContent = '✓ Added!';
           return;
         }
       }
@@ -3454,7 +3454,7 @@
     saveLocalState();
     renderAll();
     await syncPostAction({ action: 'upsert_item', item: fallbackItem, log: createdLog });
-    showToast(`"${title}" ajouté${targetRating ? ` (${targetRating}/5)` : ''} !`);
+    showToast(`"${title}" added${targetRating ? ` (${targetRating}/5)` : ''}!`);
   }
 
   async function runAiRecommendations() {
@@ -3488,14 +3488,14 @@
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        state.ai.error = data.error || 'Impossible de générer les recommandations IA.';
+        state.ai.error = data.error || 'Could not generate AI recommendations.';
         state.ai.recommendations = [];
       } else {
         state.ai.summary = data.summary || '';
         state.ai.recommendations = Array.isArray(data.recommendations) ? data.recommendations : [];
       }
     } catch (_) {
-      state.ai.error = 'Erreur réseau lors de l\'appel à /api/media-recommend.';
+      state.ai.error = 'Network error calling /api/media-recommend.';
     } finally {
       state.ai.loading = false;
       renderAiView();
@@ -3556,7 +3556,7 @@
     const txt = $('rateRatingText');
     if (!picker) return;
     const val = Number(state.rate.draftRating) || 0;
-    if (txt) txt.textContent = val > 0 ? `${val} / 5` : 'Choisis une note';
+    if (txt) txt.textContent = val > 0 ? `${val} / 5` : 'Pick a rating';
 
     let html = '';
     for (let i = 1; i <= 5; i++) {
@@ -3581,10 +3581,10 @@
 
     const saveBtn = $('btnRateSaveNext');
     if (saveBtn) {
-      const targetLbl = state.rate.draftStatus === 'completed' ? 'Terminé' : (STATUS_META[state.rate.draftStatus]?.short || '');
+      const targetLbl = state.rate.draftStatus === 'completed' ? 'Done' : (STATUS_META[state.rate.draftStatus]?.short || '');
       saveBtn.textContent = val > 0
-        ? `Valider ${val}/5 (${targetLbl}) →`
-        : 'Enregistrer & suivant →';
+        ? `Save ${val}/5 (${targetLbl}) →`
+        : 'Save & Next →';
     }
   }
 
@@ -3600,11 +3600,11 @@
     const pool = getUnratedCompletedPool();
     const remBadge = $('rateRemainingBadge');
     if (remBadge) {
-      remBadge.textContent = `${pool.length} à noter`;
+      remBadge.textContent = `${pool.length} left`;
     }
     const sesBadge = $('rateSessionBadge');
     if (sesBadge) {
-      sesBadge.textContent = `${state.rate.sessionRatedCount} noté${state.rate.sessionRatedCount > 1 ? 's' : ''} cette session`;
+      sesBadge.textContent = `${state.rate.sessionRatedCount} rated this session`;
       sesBadge.classList.toggle('hidden', state.rate.sessionRatedCount === 0);
     }
 
@@ -3615,9 +3615,9 @@
       stage.innerHTML = `
         <div class="mm-empty">
           <div class="mm-empty-icon">🎉</div>
-          <h3>Tout est noté dans ce filtre !</h3>
-          <p>Aucun média sans note pour ce périmètre et cette catégorie. Tu peux élargir le filtre en haut (ex. « Tout non noté ») ou changer de type.</p>
-          ${state.rate.type !== 'all' ? '<button type="button" class="mm-btn mm-btn-primary" id="btnRateResetType">Voir tous les types</button>' : ''}
+          <h3>All caught up in this filter!</h3>
+          <p>No unrated titles match this scope and category. Switch the filter above (e.g. “All unrated”) or pick another type.</p>
+          ${state.rate.type !== 'all' ? '<button type="button" class="mm-btn mm-btn-primary" id="btnRateResetType">Show all types</button>' : ''}
         </div>
       `;
       $('btnRateResetType')?.addEventListener('click', () => {
@@ -3647,13 +3647,13 @@
           <div>
             <h2 class="mm-rate-title">${escapeHtml(current.title)}</h2>
             <div class="mm-rate-meta">
-              <span class="mm-status-chip ${curStatusMeta.cls}">Actuel : ${curStatusMeta.short}</span>
+              <span class="mm-status-chip ${curStatusMeta.cls}">Current: ${curStatusMeta.short}</span>
               <span>${meta.icon} ${meta.label}</span>
               ${current.releaseYear ? `<span>· ${current.releaseYear}</span>` : ''}
               ${current.creator ? `<span>· ${escapeHtml(current.creator)}</span>` : ''}
               ${prog ? `<span style="color:var(--mm-amber);font-weight:700;">· ${escapeHtml(prog.text)}</span>` : (current.runtimeInfo ? `<span>· ${escapeHtml(current.runtimeInfo)}</span>` : '')}
-              ${current.finishedAt ? `<span>· Fini le ${escapeHtml(current.finishedAt)}</span>` : ''}
-              ${gInfo ? `<span class="mm-global-inline ${gInfo.tier}" title="Moyenne globale (${gInfo.count} sources)">Public ${gInfo.avg.toFixed(1)}/10</span>` : ''}
+              ${current.finishedAt ? `<span>· Finished ${escapeHtml(current.finishedAt)}</span>` : ''}
+              ${gInfo ? `<span class="mm-global-inline ${gInfo.tier}" title="Global average (${gInfo.count} sources)">Public ${gInfo.avg.toFixed(1)}/10</span>` : ''}
             </div>
           </div>
 
@@ -3661,43 +3661,43 @@
           ${current.synopsis ? `<p class="mm-rate-synopsis">${escapeHtml(current.synopsis)}</p>` : ''}
 
           <div>
-            <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--mm-muted);margin-bottom:0.4rem;">Statut à enregistrer</div>
+            <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--mm-muted);margin-bottom:0.4rem;">Status to save</div>
             <div class="mm-pills-scroll" id="rateStatusGroup">
-              <button type="button" class="mm-pill ${state.rate.draftStatus === 'completed' ? 'active-green' : ''}" data-rate-status="completed">✓ Terminé</button>
-              <button type="button" class="mm-pill ${state.rate.draftStatus === 'in_progress' ? 'active' : ''}" data-rate-status="in_progress">▶ En cours</button>
-              <button type="button" class="mm-pill ${state.rate.draftStatus === 'dropped' ? 'active' : ''}" data-rate-status="dropped">⏸ Pause / Abandonné</button>
-              <button type="button" class="mm-pill ${state.rate.draftStatus === 'wishlist' ? 'active' : ''}" data-rate-status="wishlist">🔖 Non joué / À découvrir</button>
+              <button type="button" class="mm-pill ${state.rate.draftStatus === 'completed' ? 'active-green' : ''}" data-rate-status="completed">✓ Completed</button>
+              <button type="button" class="mm-pill ${state.rate.draftStatus === 'in_progress' ? 'active' : ''}" data-rate-status="in_progress">▶ In Progress</button>
+              <button type="button" class="mm-pill ${state.rate.draftStatus === 'dropped' ? 'active' : ''}" data-rate-status="dropped">⏸ Paused / Dropped</button>
+              <button type="button" class="mm-pill ${state.rate.draftStatus === 'wishlist' ? 'active' : ''}" data-rate-status="wishlist">🔖 Unplayed / Backlog</button>
             </div>
           </div>
 
           <div class="mm-rate-stars-wrap">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;">
-              <span style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--mm-muted);">Ta note</span>
+              <span style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--mm-muted);">Your rating</span>
               <span id="rateRatingText" style="font-size:0.86rem;font-weight:800;color:var(--mm-accent);"></span>
             </div>
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:0.75rem;">
-              <div id="rateStarsPicker" class="mm-stars-picker" aria-label="Note de 0.5 à 5 étoiles"></div>
-              <button type="button" id="btnRateFavorite" class="mm-heart-btn ${state.rate.draftFavorite ? 'active' : ''}">♥ Coup de cœur</button>
+              <div id="rateStarsPicker" class="mm-stars-picker" aria-label="Rate from 0.5 to 5 stars"></div>
+              <button type="button" id="btnRateFavorite" class="mm-heart-btn ${state.rate.draftFavorite ? 'active' : ''}">♥ Favorite</button>
             </div>
           </div>
 
           <div class="mm-field">
-            <label for="rateReviewInput">Avis rapide (optionnel)</label>
-            <textarea id="rateReviewInput" class="mm-textarea" style="min-height:70px;" placeholder="Un mot sur ce que tu en as pensé…">${escapeHtml(state.rate.draftReview)}</textarea>
+            <label for="rateReviewInput">Quick review (optional)</label>
+            <textarea id="rateReviewInput" class="mm-textarea" style="min-height:70px;" placeholder="A quick thought about what you liked or didn't…">${escapeHtml(state.rate.draftReview)}</textarea>
           </div>
 
           <div class="mm-rate-actions">
             <div style="display:flex;flex-wrap:wrap;gap:0.45rem;">
-              ${hasPrev ? '<button type="button" id="btnRateBack" class="mm-btn mm-btn-sm mm-btn-ghost">&larr; Précédent</button>' : ''}
-              <button type="button" id="btnRateSkip" class="mm-btn mm-btn-sm">Passer &rarr;</button>
-              <button type="button" id="btnRateOpenDetail" class="mm-btn mm-btn-sm mm-btn-ghost">Fiche complète</button>
+              ${hasPrev ? '<button type="button" id="btnRateBack" class="mm-btn mm-btn-sm mm-btn-ghost">&larr; Previous</button>' : ''}
+              <button type="button" id="btnRateSkip" class="mm-btn mm-btn-sm">Skip &rarr;</button>
+              <button type="button" id="btnRateOpenDetail" class="mm-btn mm-btn-sm mm-btn-ghost">Full card</button>
             </div>
-            <button type="button" id="btnRateSaveNext" class="mm-btn mm-btn-primary">Valider &amp; suivant &rarr;</button>
+            <button type="button" id="btnRateSaveNext" class="mm-btn mm-btn-primary">Save &amp; Next &rarr;</button>
           </div>
         </div>
       </div>
       <div class="mm-rate-shortcuts-hint">
-        Raccourcis clavier : <kbd>1</kbd>–<kbd>5</kbd> note · <kbd>H</kbd> favori · <kbd>S</kbd> ou <kbd>&rarr;</kbd> passer · <kbd>Entrée</kbd> valider &amp; suivant
+        Shortcuts: <kbd>1</kbd>–<kbd>5</kbd> rate · <kbd>H</kbd> favorite · <kbd>S</kbd> or <kbd>&rarr;</kbd> skip · <kbd>Enter</kbd> save &amp; next
       </div>
     `;
 
@@ -3770,7 +3770,7 @@
     const statusChanged = nextStatus !== item.status;
 
     if (ratingVal <= 0 && !statusChanged) {
-      showToast('Choisis une note entre 0,5 et 5 étoiles (ou change le statut) avant de valider.');
+      showToast('Pick a rating between 0.5 and 5 stars (or change status) first.');
       return;
     }
 
@@ -3802,8 +3802,8 @@
     state.rate.skippedIds = state.rate.skippedIds.filter((id) => id !== item.id);
     const prevTitle = item.title;
     const prevMsg = ratingVal > 0
-      ? `« ${prevTitle} » noté ${ratingVal}/5 (${STATUS_META[nextStatus]?.short || nextStatus}) !`
-      : `« ${prevTitle} » déplacé vers « ${STATUS_META[nextStatus]?.short || nextStatus} ».`;
+      ? `“${prevTitle}” rated ${ratingVal}/5 (${STATUS_META[nextStatus]?.short || nextStatus})!`
+      : `“${prevTitle}” moved to “${STATUS_META[nextStatus]?.short || nextStatus}”.`;
 
     saveLocalState();
     pickNextUnratedItem(item.id);
@@ -3836,7 +3836,7 @@
       renderTagSelectors();
       updatePickerPoolBadge();
       if (!$('pickerStage').innerHTML.trim()) {
-        $('pickerStage').innerHTML = `<div class="mm-empty"><div class="mm-empty-icon">🎲</div><h3>Prêt à trancher ?</h3><p>Choisis tes filtres ci-dessus puis lance un tirage au sort ou un mini-duel 1v1.</p></div>`;
+        $('pickerStage').innerHTML = `<div class="mm-empty"><div class="mm-empty-icon">🎲</div><h3>Ready to decide?</h3><p>Pick your filters above, then launch a random roll or a 1v1 duel.</p></div>`;
       }
     }
     if (tab === 'ai') renderAiView();
@@ -3997,7 +3997,7 @@
       renderDiary();
     });
     $('btnCopyDiaryMd')?.addEventListener('click', () => {
-      copyToClipboard(buildMarkdownDiary(), 'Journal copié en Markdown !');
+      copyToClipboard(buildMarkdownDiary(), 'Diary copied as Markdown!');
     });
 
     // Stats controls
@@ -4006,7 +4006,7 @@
       renderStats();
     });
     $('btnCopyStatsMd')?.addEventListener('click', () => {
-      copyToClipboard(buildMarkdownLibrary(), 'Bilan copié en Markdown !');
+      copyToClipboard(buildMarkdownLibrary(), 'Summary copied as Markdown!');
     });
 
     // Rate Tab controls
@@ -4121,10 +4121,10 @@
       const rev = ($('detailReview')?.value || '').trim();
       const text = [
         `${d.title}${d.releaseYear ? ' (' + d.releaseYear + ')' : ''}`,
-        d.rating ? `Note : ${d.rating}/5 ${renderStarsText(d.rating)}${d.isFavorite ? ' ♥' : ''}` : '',
+        d.rating ? `Rating: ${d.rating}/5 ${renderStarsText(d.rating)}${d.isFavorite ? ' ♥' : ''}` : '',
         rev
       ].filter(Boolean).join('\n');
-      copyToClipboard(text, 'Review copiée !');
+      copyToClipboard(text, 'Review copied!');
     });
 
     const refreshCurrentItemMetadata = async (triggerBtn, labelDone) => {
@@ -4132,7 +4132,7 @@
       if (!d) return;
       const origText = triggerBtn.textContent;
       triggerBtn.disabled = true;
-      triggerBtn.textContent = 'Actualisation…';
+      triggerBtn.textContent = 'Refreshing…';
       await enrichItemDetails(d);
       triggerBtn.disabled = false;
       triggerBtn.textContent = origText;
@@ -4142,11 +4142,11 @@
     };
 
     $('btnRefreshRatings')?.addEventListener('click', () => {
-      refreshCurrentItemMetadata($('btnRefreshRatings'), 'Notes publiques et moyenne globale actualisées !');
+      refreshCurrentItemMetadata($('btnRefreshRatings'), 'Public ratings and global average updated!');
     });
 
     $('btnRefreshProviders')?.addEventListener('click', () => {
-      refreshCurrentItemMetadata($('btnRefreshProviders'), 'Plateformes FR et notes actualisées !');
+      refreshCurrentItemMetadata($('btnRefreshProviders'), 'FR streaming providers and ratings updated!');
     });
 
     let batchCancelFlag = false;
@@ -4160,7 +4160,7 @@
         : [...state.items];
 
       if (!targets.length) {
-        showToast('Tous tes médias ont déjà leur couverture et leurs notes !');
+        showToast('All items already have covers and ratings!');
         return;
       }
 
@@ -4191,8 +4191,8 @@
       triggerBtn.dataset.running = '0';
       triggerBtn.textContent = origText;
       showToast(batchCancelFlag
-        ? `Actualisation mise en pause (${done}/${targets.length} traités).`
-        : `${done} médias enrichis et synchronisés !`);
+        ? `Batch refresh paused (${done}/${targets.length} processed).`
+        : `${done} items enriched and synced!`);
     };
 
     $('btnBatchRefreshMissing')?.addEventListener('click', () => runBatchEnrich(true, $('btnBatchRefreshMissing')));
@@ -4219,7 +4219,7 @@
       const url = ($('newShortcutUrl')?.value || '').trim();
       const type = $('newShortcutType')?.value || 'all';
       if (!label || !safeUrl(url.replace(/\{title\}/g, 'test'))) {
-        showToast('Indique un nom et une URL valide (https://…).');
+        showToast('Enter a label and a valid URL (https://…).');
         return;
       }
       state.settings.customShortcuts = state.settings.customShortcuts || [];
@@ -4244,7 +4244,7 @@
       e.target.value = '';
     });
     $('btnCopyLibraryMd')?.addEventListener('click', () => {
-      copyToClipboard(buildMarkdownLibrary(), 'Médiathèque copiée en Markdown !');
+      copyToClipboard(buildMarkdownLibrary(), 'Library copied as Markdown!');
     });
     $('btnExportListOnlyCsv')?.addEventListener('click', exportListOnlyCsv);
     $('btnExportListOnlyJson')?.addEventListener('click', exportListOnlyJson);

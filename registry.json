@@ -109,8 +109,8 @@
     },
     {
       "id": "ma-mediatheque",
-      "title": "MaMédiathèque : Films, Séries, Anime, Livres & Jeux",
-      "description": "Journal et médiathèque personnelle façon cinéma sombre : affiches et plateformes streaming FR automatiques (TMDB, AniList, Google Books, RAWG), notes demi-étoiles, progression, mini-duel 1v1 et synchro Cloudflare D1.",
+      "title": "MyMediaShelf: Movies, Series, Anime, Books & Games",
+      "description": "Cinema-dark personal media tracker & diary with automatic artwork, multi-source ratings, FR streaming providers, half-star rating queue, 1v1 duel, DeepSeek AI picks, and Cloudflare D1 sync.",
       "category": "games",
       "path": "/ma-mediatheque/",
       "dateAdded": "2026-12-22"

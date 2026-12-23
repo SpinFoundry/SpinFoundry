@@ -1,14 +1,14 @@
 // Cloudflare Pages Function: /api/media-recommend
-// Personalized AI recommendations & advisor for MaMédiathèque powered by DeepSeek (DEEPSEEK_API env var).
+// Personalized AI recommendations & advisor for MyMediaShelf powered by DeepSeek (DEEPSEEK_API env var).
 
 const VALID_TYPES = new Set(['all', 'movie', 'tv', 'anime', 'book', 'game']);
-const TYPE_LABELS_FR = {
-  all: 'tous types confondus (film, série, anime, livre, jeu vidéo)',
-  movie: 'film',
-  tv: 'série TV',
+const TYPE_LABELS_EN = {
+  all: 'all media types (movie, TV series, anime, book, video game)',
+  movie: 'movie',
+  tv: 'TV series',
   anime: 'anime',
-  book: 'livre',
-  game: 'jeu vidéo'
+  book: 'book',
+  game: 'video game'
 };
 
 function jsonResponse(data, status = 200) {
@@ -68,7 +68,7 @@ export async function onRequestPost(context) {
     return jsonResponse({
       ok: false,
       needsKey: 'deepseek',
-      error: 'Clé DeepSeek non configurée. Vérifie la variable DEEPSEEK_API dans Cloudflare Pages ou renseigne-la dans les Réglages.'
+      error: 'DeepSeek key not configured. Check the DEEPSEEK_API variable in Cloudflare Pages or enter one in Settings.'
     }, 401);
   }
 
@@ -87,7 +87,7 @@ export async function onRequestPost(context) {
     const excludedTitles = Array.isArray(profile.excludedTitles) ? profile.excludedTitles.slice(0, 250) : [];
     const wishlistCandidates = Array.isArray(profile.wishlistCandidates) ? profile.wishlistCandidates.slice(0, 80) : [];
 
-    const fmtList = (arr) => (arr.length ? arr.map((x) => `- ${x}`).join('\n') : '(aucun)');
+    const fmtList = (arr) => (arr.length ? arr.map((x) => `- ${x}`).join('\n') : '(none)');
 
     let systemPrompt = '';
     let userPrompt = '';
@@ -96,87 +96,86 @@ export async function onRequestPost(context) {
       if (!wishlistCandidates.length) {
         return jsonResponse({
           ok: false,
-          error: 'Aucun média dans ta liste « À découvrir / En cours » correspondant à ce filtre.'
+          error: 'No items in your Backlog / In Progress list matching this filter.'
         }, 400);
       }
 
       systemPrompt = [
-        'Tu es un conseiller culturel exigeant, passionné et perspicace (films, séries, anime, livres, jeux vidéo).',
-        'L\'utilisateur veut choisir quoi lancer PARMI sa propre bibliothèque (wishlist / en cours).',
-        'Tu DOIS recommander UNIQUEMENT des œuvres présentes dans la liste des candidats fournie, en recopiant EXACTEMENT leur `id`.',
-        'Réponds exclusivement en JSON valide en français, sans texte autour.'
+        'You are a sharp, discerning media curator (movies, TV series, anime, books, video games).',
+        'The user wants to pick what to start next FROM their own backlog / in-progress list.',
+        'You MUST only recommend works present in the provided candidates list, copying their exact `id`.',
+        'Respond strictly in valid JSON in English, with no markdown or surrounding text.'
       ].join(' ');
 
       userPrompt = [
-        `Type souhaité : ${TYPE_LABELS_FR[targetType]}.`,
-        mood ? `Envie / humeur / contrainte du moment : "${mood}".` : 'Envie du moment : propose le meilleur choix selon son profil de goût.',
-        subscriptions.length ? `Abonnements streaming actifs (FR) : ${subscriptions.join(', ')}.` : '',
+        `Requested type: ${TYPE_LABELS_EN[targetType]}.`,
+        mood ? `Current mood / constraint: "${mood}".` : 'Current mood: pick the single best matches based on taste.',
+        subscriptions.length ? `Active streaming subscriptions (FR): ${subscriptions.join(', ')}.` : '',
         '',
-        'Œuvres adorées (4.5-5/5 ou coups de cœur) :',
+        'Loved works (4.5-5/5 or favorites):',
         fmtList(loved),
         '',
-        'Œuvres moins aimées (≤ 2.5/5) :',
+        'Lower-rated works (≤ 2.5/5):',
         fmtList(disliked),
         '',
-        'Candidats disponibles dans SA bibliothèque (choisis 3 à 5 œuvres parmi cette liste uniquement) :',
-        wishlistCandidates.map((c) => `- [id=${c.id}] (${c.type}) ${c.title}${c.year ? ` (${c.year})` : ''}${c.rating ? ` [note publique ${c.rating}/10]` : ''}${c.subs ? ` [dispo: ${c.subs}]` : ''}${c.tags ? ` [tags: ${c.tags}]` : ''}`).join('\n'),
+        'Candidates available in THEIR library (pick 3 to 5 from this list only):',
+        wishlistCandidates.map((c) => `- [id=${c.id}] (${c.type}) ${c.title}${c.year ? ` (${c.year})` : ''}${c.rating ? ` [public ${c.rating}/10]` : ''}${c.subs ? ` [avail: ${c.subs}]` : ''}${c.tags ? ` [tags: ${c.tags}]` : ''}`).join('\n'),
         '',
-        'Format JSON attendu :',
+        'Required JSON format:',
         '{',
-        '  "summary": "1-2 phrases d\'analyse directe sur le choix idéal maintenant",',
+        '  "summary": "1-2 sentences explaining the best pick right now",',
         '  "recommendations": [',
         '    {',
-        '      "id": "id EXACT du candidat",',
-        '      "title": "titre exact",',
+        '      "id": "EXACT candidate id",',
+        '      "title": "exact title",',
         '      "mediaType": "movie|tv|anime|book|game",',
-        '      "pitch": "accroche sans spoiler (1-2 phrases)",',
-        '      "reason": "pourquoi ça colle parfaitement à ses goûts et son envie du moment",',
-        '      "similarTo": ["1-2 œuvres qu\'il a aimées"]',
+        '      "pitch": "spoiler-free hook (1-2 sentences)",',
+        '      "reason": "why it fits their taste and mood right now",',
+        '      "similarTo": ["1-2 loved titles from their profile"]',
         '    }',
         '  ]',
         '}'
       ].filter(Boolean).join('\n');
     } else {
       systemPrompt = [
-        'Tu es un conseiller culturel exigeant, pointu et sans cliché (films, séries, anime, livres, jeux vidéo).',
-        'Analyse finement le profil de goût de l\'utilisateur (ses notes élevées, ses reviews, ce qu\'il a moins aimé) et propose 6 nouvelles découvertes qui ne sont PAS dans sa bibliothèque.',
-        'Évite les œuvres déjà listées dans la section à exclure. Varie intelligemment les angles (un incontournable s\'il est pertinent, et surtout des pépites ciblées qui matchent vraiment ses obsessions).',
-        'Utilise les vrais titres officiels (en français ou titre original reconnu sur TMDB/AniList/Google Books/Steam) et des années exactes.',
-        'Réponds exclusivement en JSON valide en français, sans markdown ni texte autour.'
+        'You are a sharp, opinionated media curator who avoids generic clichés (movies, TV series, anime, books, video games).',
+        'Analyze the user\'s taste deeply (high ratings, review notes, dislikes) and recommend 6 NEW discoveries NOT already in their library.',
+        'Do not suggest any title listed in the exclusion list. Use exact official English/original titles recognized by TMDB/AniList/Google Books/Steam and accurate release years.',
+        'Respond strictly in valid JSON in English, with no markdown or surrounding text.'
       ].join(' ');
 
       userPrompt = [
-        `Type demandé : ${TYPE_LABELS_FR[targetType]}.`,
-        mood ? `Envie / demande précise de l'utilisateur : "${mood}".` : 'Aucune contrainte particulière — surprends-le avec des recommandations ultra ciblées selon ses goûts.',
-        subscriptions.length ? `Abonnements actifs (FR) : ${subscriptions.join(', ')}.` : '',
+        `Requested type: ${TYPE_LABELS_EN[targetType]}.`,
+        mood ? `Specific request / mood: "${mood}".` : 'No specific constraint — surprise them with hyper-targeted recommendations based on their taste.',
+        subscriptions.length ? `Active streaming subscriptions (FR): ${subscriptions.join(', ')}.` : '',
         '',
-        'Œuvres adorées (4.5-5/5, favoris & extraits d\'avis) :',
+        'Loved works (4.5-5/5, favorites & review snippets):',
         fmtList(loved),
         '',
-        'Œuvres bien aimées (3.5-4/5) :',
+        'Liked works (3.5-4/5):',
         fmtList(liked),
         '',
-        'Œuvres décevantes / moins aimées (≤ 2.5/5 — à éviter en style/défauts similaires) :',
+        'Disliked / disappointing works (≤ 2.5/5 — avoid similar flaws/styles):',
         fmtList(disliked),
         '',
-        'Récemment terminées :',
+        'Recently completed:',
         fmtList(recent),
         '',
-        excludedTitles.length ? `Œuvres déjà connues / dans sa bibliothèque (NE PAS les proposer) : ${excludedTitles.join(' | ')}` : '',
+        excludedTitles.length ? `Already in library (DO NOT recommend these): ${excludedTitles.join(' | ')}` : '',
         '',
-        'Format JSON attendu :',
+        'Required JSON format:',
         '{',
-        '  "summary": "2 phrases de lecture de son profil de goût et de la logique des recommandations",',
+        '  "summary": "2 sentences reading their taste profile and recommendation angle",',
         '  "recommendations": [',
         '    {',
-        '      "title": "Titre exact de l\'œuvre",',
-        '      "originalTitle": "Titre original si différent",',
+        '      "title": "Exact title",',
+        '      "originalTitle": "Original title if different",',
         '      "mediaType": "movie|tv|anime|book|game",',
         '      "year": 2021,',
-        '      "creator": "Réalisateur / Auteur / Studio",',
-        '      "pitch": "Résumé accrocheur sans spoiler (1-2 phrases)",',
-        '      "reason": "Lien concret avec ses coups de cœur, ses avis ou sa demande",',
-        '      "similarTo": ["1-2 titres de son profil"]',
+        '      "creator": "Director / Author / Studio",',
+        '      "pitch": "Spoiler-free hook (1-2 sentences)",',
+        '      "reason": "Concrete link to their favorites, reviews, or prompt",',
+        '      "similarTo": ["1-2 titles from their profile"]',
         '    }',
         '  ]',
         '}'
@@ -208,7 +207,7 @@ export async function onRequestPost(context) {
         const parsedErr = JSON.parse(errText);
         msg = parsedErr?.error?.message || parsedErr?.message || msg;
       } catch (_) {}
-      return jsonResponse({ ok: false, error: `DeepSeek API : ${msg}` }, upstream.status === 401 ? 401 : 502);
+      return jsonResponse({ ok: false, error: `DeepSeek API: ${msg}` }, upstream.status === 401 ? 401 : 502);
     }
 
     const data = await upstream.json();
@@ -226,7 +225,7 @@ export async function onRequestPost(context) {
   } catch (err) {
     return jsonResponse({
       ok: false,
-      error: err.message || 'Erreur lors de la génération des recommandations IA.'
+      error: err.message || 'Error generating AI recommendations.'
     }, 500);
   }
 }

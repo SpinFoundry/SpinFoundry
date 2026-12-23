@@ -8,14 +8,14 @@
 
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
 
-const TMDB_GENRES_FR = {
-  28: 'Action', 12: 'Aventure', 16: 'Animation', 35: 'Comédie', 80: 'Crime',
-  99: 'Documentaire', 18: 'Drame', 10751: 'Familial', 14: 'Fantastique',
-  36: 'Histoire', 27: 'Horreur', 10402: 'Musique', 9648: 'Mystère',
-  10749: 'Romance', 878: 'Science-Fiction', 10770: 'Téléfilm', 53: 'Thriller',
-  10752: 'Guerre', 37: 'Western', 10759: 'Action & Aventure', 10762: 'Enfants',
-  10763: 'Actualités', 10764: 'Téléréalité', 10765: 'SF & Fantastique',
-  10766: 'Feuilleton', 10767: 'Talk', 10768: 'Guerre & Politique'
+const TMDB_GENRES_EN = {
+  28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime',
+  99: 'Documentary', 18: 'Drama', 10751: 'Family', 14: 'Fantasy',
+  36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery',
+  10749: 'Romance', 878: 'Sci-Fi', 10770: 'TV Movie', 53: 'Thriller',
+  10752: 'War', 37: 'Western', 10759: 'Action & Adventure', 10762: 'Kids',
+  10763: 'News', 10764: 'Reality', 10765: 'Sci-Fi & Fantasy',
+  10766: 'Soap', 10767: 'Talk', 10768: 'War & Politics'
 };
 
 function jsonResponse(data, status = 200, cacheSeconds = 300) {
@@ -278,12 +278,12 @@ async function searchTmdb(type, query, key) {
     return {
       results: [],
       needsKey: 'tmdb',
-      warning: 'Clé API TMDB requise pour la recherche Films / Séries et les plateformes de streaming FR. Ajoute-la dans Cloudflare (TMDB_ACCESS_TOKEN / TMDB_API) ou dans les Réglages.'
+      warning: 'TMDB API key required for Movie/Series search and FR streaming providers. Add it in Cloudflare (TMDB_ACCESS_TOKEN / TMDB_API) or in Settings.'
     };
   }
   const endpoint = type === 'tv' ? '/search/tv' : '/search/movie';
   const data = await tmdbFetch(
-    `${endpoint}?query=${encodeURIComponent(query)}&language=fr-FR&include_adult=false&page=1`,
+    `${endpoint}?query=${encodeURIComponent(query)}&language=en-US&include_adult=false&page=1`,
     key
   );
 
@@ -292,7 +292,7 @@ async function searchTmdb(type, query, key) {
     const title = isTv ? (item.name || item.original_name || '') : (item.title || item.original_title || '');
     const originalTitle = isTv ? (item.original_name || '') : (item.original_title || '');
     const year = parseYear(isTv ? item.first_air_date : item.release_date);
-    const genres = (item.genre_ids || []).map((id) => TMDB_GENRES_FR[id]).filter(Boolean);
+    const genres = (item.genre_ids || []).map((id) => TMDB_GENRES_EN[id]).filter(Boolean);
     const tmdbScore = Number(item.vote_average) > 0 ? round1(item.vote_average) : null;
     const ratings = tmdbScore
       ? buildRatingsSummary([{
@@ -334,7 +334,7 @@ async function fetchTmdbDetails(type, id, imdbIdParam, title, year, tmdbKey, omd
   // Exact lookup by IMDb ID (tt...) when enriching IMDb CSV imports
   if (!resolvedId && imdbIdParam && /^tt\d+$/i.test(imdbIdParam)) {
     const findRes = await tmdbFetch(
-      `/find/${encodeURIComponent(imdbIdParam)}?external_source=imdb_id&language=fr-FR`,
+      `/find/${encodeURIComponent(imdbIdParam)}?external_source=imdb_id&language=en-US`,
       tmdbKey
     ).catch(() => null);
     if (findRes) {
@@ -349,7 +349,7 @@ async function fetchTmdbDetails(type, id, imdbIdParam, title, year, tmdbKey, omd
   if (!resolvedId && title) {
     const searchEndpoint = isTv ? '/search/tv' : '/search/movie';
     const searchRes = await tmdbFetch(
-      `${searchEndpoint}?query=${encodeURIComponent(title)}&language=fr-FR&include_adult=false&page=1`,
+      `${searchEndpoint}?query=${encodeURIComponent(title)}&language=en-US&include_adult=false&page=1`,
       tmdbKey
     );
     const list = searchRes?.results || [];
@@ -359,7 +359,7 @@ async function fetchTmdbDetails(type, id, imdbIdParam, title, year, tmdbKey, omd
   if (!resolvedId) return { details: null };
 
   const endpoint = isTv ? `/tv/${encodeURIComponent(resolvedId)}` : `/movie/${encodeURIComponent(resolvedId)}`;
-  const data = await tmdbFetch(`${endpoint}?language=fr-FR&append_to_response=watch/providers,credits,external_ids`, tmdbKey);
+  const data = await tmdbFetch(`${endpoint}?language=en-US&append_to_response=watch/providers,credits,external_ids`, tmdbKey);
 
   let creator = '';
   if (isTv) {
@@ -379,8 +379,8 @@ async function fetchTmdbDetails(type, id, imdbIdParam, title, year, tmdbKey, omd
     const seasons = Number(data.number_of_seasons) || 0;
     const episodes = Number(data.number_of_episodes) || 0;
     const parts = [];
-    if (seasons) parts.push(`${seasons} saison${seasons > 1 ? 's' : ''}`);
-    if (episodes) parts.push(`${episodes} ép.`);
+    if (seasons) parts.push(`${seasons} season${seasons > 1 ? 's' : ''}`);
+    if (episodes) parts.push(`${episodes} ep.`);
     runtimeInfo = parts.join(' · ');
     if (episodes) progressDefaults = { season: 1, episode: 0, totalEpisodes: episodes };
   } else if (data.runtime) {
@@ -499,7 +499,7 @@ async function searchAnilist(query) {
     const year = item.seasonYear || item.startDate?.year || null;
     const epCount = item.episodes || null;
     const runtimeParts = [];
-    if (epCount) runtimeParts.push(`${epCount} ép.`);
+    if (epCount) runtimeParts.push(`${epCount} ep.`);
     if (item.duration) runtimeParts.push(`${item.duration} min`);
 
     const streamingLinks = (item.externalLinks || [])
@@ -577,7 +577,7 @@ async function fetchAnimeDetails(id, malIdParam, title, year, tmdbKey) {
     if (!tmdbKey || !title) return null;
     try {
       const data = await tmdbFetch(
-        `/search/tv?query=${encodeURIComponent(title)}&language=fr-FR&include_adult=false&page=1`,
+        `/search/tv?query=${encodeURIComponent(title)}&language=en-US&include_adult=false&page=1`,
         tmdbKey
       );
       const candidates = (data.results || []).filter((r) => (r.genre_ids || []).includes(16));
@@ -746,7 +746,7 @@ async function searchOpenLibrary(query) {
 }
 
 async function searchBooks(query) {
-  let results = await searchGoogleBooks(query, 'fr');
+  let results = await searchGoogleBooks(query, 'en');
   if (results.length < 4) {
     const globalRes = await searchGoogleBooks(query, '');
     const seen = new Set(results.map((r) => `${r.title.toLowerCase()}::${r.creator.toLowerCase()}`));
@@ -856,7 +856,7 @@ async function fetchBookDetails(id, title, creator) {
 // ── Games Search & Multi-Source Ratings (RAWG + Steam Reviews + Metacritic) ─
 async function searchSteamGames(query) {
   const data = await fetchJsonWithTimeout(
-    `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(query)}&l=french&cc=FR`,
+    `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(query)}&l=english&cc=FR`,
     { headers: { Accept: 'application/json' } }
   );
   if (!data) return [];
@@ -901,7 +901,7 @@ async function searchGames(query, rawgKey) {
     const steamResults = await searchSteamGames(query);
     return {
       results: steamResults,
-      warning: 'Clé RAWG non configurée : recherche via Steam (catalogue PC). Ajoute une clé gratuite RAWG dans Cloudflare ou les Réglages pour PS5, Switch, Xbox et rétro.'
+      warning: 'RAWG key not configured: using Steam Store (PC catalog). Add a free RAWG API key in Cloudflare or Settings for PS5, Switch, Xbox, and retro games.'
     };
   }
 
@@ -913,7 +913,7 @@ async function searchGames(query, rawgKey) {
     const steamFallback = await searchSteamGames(query);
     return {
       results: steamFallback,
-      warning: 'RAWG indisponible, bascule automatique sur Steam.'
+      warning: 'RAWG unavailable, automatically fell back to Steam.'
     };
   }
 
@@ -978,7 +978,7 @@ async function fetchSteamRatingsAndMeta(steamAppId, title) {
   let appId = steamAppId;
   if (!appId && title) {
     const found = await fetchJsonWithTimeout(
-      `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(title)}&l=french&cc=FR`
+      `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(title)}&l=english&cc=FR`
     );
     const items = found?.items || [];
     const normTitle = title.toLowerCase().trim();
@@ -989,7 +989,7 @@ async function fetchSteamRatingsAndMeta(steamAppId, title) {
 
   const [revRes, detRes] = await Promise.allSettled([
     fetchJsonWithTimeout(`https://store.steampowered.com/appreviews/${encodeURIComponent(appId)}?json=1&language=all&purchase_type=all&num_per_page=0`),
-    fetchJsonWithTimeout(`https://store.steampowered.com/api/appdetails?appids=${encodeURIComponent(appId)}&l=french`)
+    fetchJsonWithTimeout(`https://store.steampowered.com/api/appdetails?appids=${encodeURIComponent(appId)}&l=english`)
   ]);
 
   const sources = [];
@@ -1002,7 +1002,7 @@ async function fetchSteamRatingsAndMeta(steamAppId, title) {
       sources.push({
         source: 'Steam',
         score10: pct / 10,
-        display: `${pct}% positifs`,
+        display: `${pct}% positive`,
         votes: total,
         url: `https://store.steampowered.com/app/${appId}/`
       });
@@ -1175,11 +1175,11 @@ export async function onRequestGet(context) {
       return jsonResponse({ ok: true, ...data }, 200, 180);
     }
 
-    return jsonResponse({ error: 'Type de média non supporté.' }, 400, 0);
+    return jsonResponse({ error: 'Unsupported media type.' }, 400, 0);
   } catch (err) {
     return jsonResponse({
       ok: false,
-      error: err.message || 'Erreur lors de la recherche média.'
+      error: err.message || 'Media search error.'
     }, err.status === 401 ? 401 : 502, 0);
   }
 }

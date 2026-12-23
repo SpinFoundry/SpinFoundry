@@ -119,15 +119,15 @@ async function fetchOwnedGamesViaApi(steamId, steamKey) {
     if (res.status === 401 || res.status === 403) {
       const looksHex32 = /^[a-fA-F0-9]{32}$/.test(steamKey);
       detail = looksHex32
-        ? `Steam API HTTP ${res.status} : clé rejetée par Steam (vérifie qu'elle n'est pas révoquée sur steamcommunity.com/dev/apikey et que « Détails des jeux » est Public).`
-        : `Steam API HTTP ${res.status} : format de STEAM_API_KEY invalide (reçu ${steamKey.length} caractères ; une clé Web API Steam fait exactement 32 caractères hexadécimaux, sans guillemets ni espace).`;
+        ? `Steam API HTTP ${res.status}: key rejected by Steam (check it is active on steamcommunity.com/dev/apikey and "Game details" is Public).`
+        : `Steam API HTTP ${res.status}: invalid STEAM_API_KEY format (received ${steamKey.length} chars; a Steam Web API key must be exactly 32 hex chars, no quotes or spaces).`;
     }
     return { ok: false, games: [], status: res.status, error: detail };
   }
   const data = await res.json();
   const list = data?.response?.games;
   if (!Array.isArray(list)) {
-    return { ok: false, games: [], error: 'Liste de jeux inaccessible (vérifie que "Détails des jeux" est en Public sur Steam).' };
+    return { ok: false, games: [], error: 'Game list inaccessible (ensure "Game details" is set to Public on Steam).' };
   }
   const games = list.map((g) => ({
     appId: String(g.appid),
@@ -217,7 +217,7 @@ async function hydrateWishlistTitles(appIds) {
     const settled = await Promise.allSettled(
       chunk.map(async (appId) => {
         const res = await fetchWithTimeout(
-          `https://store.steampowered.com/api/appdetails?appids=${encodeURIComponent(appId)}&l=french&filters=basic,metacritic,genres,developers,release_date`,
+          `https://store.steampowered.com/api/appdetails?appids=${encodeURIComponent(appId)}&l=english&filters=basic,metacritic,genres,developers,release_date`,
           {},
           5000
         );
@@ -272,7 +272,7 @@ export async function onRequestGet(context) {
   if (parsed.kind === 'invalid') {
     return jsonResponse({
       ok: false,
-      error: 'URL ou identifiant Steam invalide. Exemple : https://steamcommunity.com/id/tonpseudo ou ton SteamID64.'
+      error: 'Invalid Steam profile URL or ID. Example: https://steamcommunity.com/id/yourname or your 17-digit SteamID64.'
     }, 400);
   }
 
@@ -281,7 +281,7 @@ export async function onRequestGet(context) {
     if (!steamId) {
       return jsonResponse({
         ok: false,
-        error: 'Impossible de résoudre ce profil Steam. Vérifie l\'URL (ou indique ton SteamID64 à 17 chiffres).'
+        error: 'Could not resolve this Steam profile. Check the URL or enter your 17-digit SteamID64.'
       }, 404);
     }
 
@@ -299,9 +299,9 @@ export async function onRequestGet(context) {
           const xmlFallback = await fetchOwnedGamesViaXml(steamId);
           if (xmlFallback.ok) {
             ownedGames = xmlFallback.games;
-            warnings.push(`${apiRes.error} (bascule réussie sur le flux XML public)`);
+            warnings.push(`${apiRes.error} (fell back to public XML feed)`);
           } else {
-            warnings.push(apiRes.error || 'Bibliothèque Steam non accessible.');
+            warnings.push(apiRes.error || 'Steam library inaccessible.');
           }
         }
       } else {
@@ -309,7 +309,7 @@ export async function onRequestGet(context) {
         if (xmlRes.ok) {
           ownedGames = xmlRes.games;
         } else {
-          warnings.push('Jeux possédés non accessibles sans clé API Steam (Steam masque souvent le flux XML public). Ajoute une clé gratuite STEAM_API_KEY dans Cloudflare ou les Réglages, et assure-toi que « Détails des jeux » est Public.');
+          warnings.push('Owned games unavailable without a Steam API key. Add a free STEAM_API_KEY in Cloudflare or Settings, and set "Game details" to Public.');
         }
       }
     }
@@ -319,10 +319,10 @@ export async function onRequestGet(context) {
       if (ids.length > 0) {
         wishlistGames = await hydrateWishlistTitles(ids);
         if (ids.length > 60) {
-          warnings.push(`Wishlist limitée aux 60 premiers titres sur ${ids.length} pour éviter un timeout Cloudflare.`);
+          warnings.push(`Wishlist capped at the first 60 of ${ids.length} items to avoid Cloudflare timeout.`);
         }
       } else if (!includeOwned || ownedGames.length === 0) {
-        warnings.push('Wishlist vide ou privée sur ce compte Steam.');
+        warnings.push('Wishlist is empty or private on this Steam account.');
       }
     }
 
@@ -330,7 +330,7 @@ export async function onRequestGet(context) {
       return jsonResponse({
         ok: false,
         steamId,
-        error: warnings[0] || 'Aucun jeu public trouvé sur ce profil Steam.',
+        error: warnings[0] || 'No public games found on this Steam profile.',
         warnings,
         needsKey: !steamKey
       }, 403);
@@ -347,7 +347,7 @@ export async function onRequestGet(context) {
   } catch (err) {
     return jsonResponse({
       ok: false,
-      error: err.message || 'Erreur lors de la communication avec Steam.'
+      error: err.message || 'Error communicating with Steam.'
     }, 502);
   }
 }

@@ -1,14 +1,14 @@
 {
-  "name": "MaMédiathèque — Films, Séries, Anime, Livres & Jeux",
-  "short_name": "Médiathèque",
-  "description": "Suivez tous vos films, séries, anime, livres et jeux vidéo : affiches automatiques, plateformes de streaming FR, notes demi-étoiles, journal et synchro Cloudflare D1.",
+  "name": "MyMediaShelf — Movies, Series, Anime, Books & Games",
+  "short_name": "MediaShelf",
+  "description": "Track movies, TV series, anime, books, and video games: automatic posters, FR streaming availability, half-star ratings, diary, AI recommendations, and Cloudflare D1 sync.",
   "start_url": "/ma-mediatheque/",
   "scope": "/ma-mediatheque/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#14181c",
   "theme_color": "#14181c",
-  "lang": "fr",
+  "lang": "en",
   "icons": [
     {
       "src": "/ma-mediatheque/icon.svg",
