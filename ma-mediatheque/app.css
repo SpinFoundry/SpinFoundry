@@ -1231,6 +1231,7 @@ a.mm-rating-chip:hover {
 }
 
 .mm-modal-header {
+  flex-shrink: 0;
   padding: 0.9rem 1.15rem;
   border-bottom: 1px solid var(--mm-border);
   display: flex;
@@ -1251,9 +1252,27 @@ a.mm-rating-chip:hover {
   padding: 1.15rem;
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
+}
+
+.mm-detail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mm-detail-scroll .mm-modal-body {
+  overflow-y: visible;
+  flex: none;
+}
+
+#detailStatusGroup {
+  flex-wrap: wrap;
 }
 
 .mm-modal-footer {
+  flex-shrink: 0;
   padding: 0.85rem 1.15rem;
   border-top: 1px solid var(--mm-border);
   display: flex;
@@ -1345,7 +1364,9 @@ a.mm-rating-chip:hover {
 /* ── Detail Modal Hero & Sections ─────────────────────────────── */
 .mm-detail-hero {
   position: relative;
+  flex-shrink: 0;
   display: flex;
+  align-items: flex-start;
   gap: 1.1rem;
   padding: 1.15rem;
   border-bottom: 1px solid var(--mm-border);
@@ -1376,6 +1397,7 @@ a.mm-rating-chip:hover {
   border: 1px solid var(--mm-border-strong);
   background: var(--mm-surface);
   flex-shrink: 0;
+  align-self: flex-start;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
 }
 

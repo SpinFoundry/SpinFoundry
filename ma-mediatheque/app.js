@@ -394,8 +394,8 @@
   function formatVotes(n) {
     const num = Number(n);
     if (!Number.isFinite(num) || num <= 0) return '';
-    if (num >= 1000000) return `${(num / 1000000).toFixed(1).replace('.', ',')}M`;
-    if (num >= 1000) return `${(num / 1000).toFixed(1).replace('.', ',')}k`;
+    if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`;
+    if (num >= 1000) return `${(num / 1000).toFixed(1)}k`;
     return String(Math.round(num));
   }
 

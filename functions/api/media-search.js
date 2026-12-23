@@ -398,10 +398,11 @@ async function fetchTmdbDetails(type, id, imdbIdParam, title, year, tmdbKey, omd
   // Gather multi-source ratings in parallel
   const ratingSources = [];
   if (Number(data.vote_average) > 0) {
+    const roundedVote = round1(data.vote_average);
     ratingSources.push({
       source: 'TMDB',
-      score10: Number(data.vote_average),
-      display: `${Number(data.vote_average).toFixed(1)}/10`,
+      score10: roundedVote,
+      display: `${roundedVote.toFixed(1)}/10`,
       votes: Number(data.vote_count) || null,
       url: `https://www.themoviedb.org/${isTv ? 'tv' : 'movie'}/${data.id}`
     });
@@ -614,10 +615,11 @@ async function fetchAnimeDetails(id, malIdParam, title, year, tmdbKey) {
     watchProviders = providers;
     frSynopsis = match.overview || '';
     if (Number(match.vote_average) > 0) {
+      const roundedVote = round1(match.vote_average);
       ratingSources.push({
         source: 'TMDB',
-        score10: Number(match.vote_average),
-        display: `${Number(match.vote_average).toFixed(1)}/10`,
+        score10: roundedVote,
+        display: `${roundedVote.toFixed(1)}/10`,
         votes: Number(match.vote_count) || null,
         url: `https://www.themoviedb.org/tv/${match.id}`
       });
