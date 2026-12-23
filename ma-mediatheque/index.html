@@ -707,7 +707,7 @@
         </div>
 
         <!-- 6. Backup Export / Import CSV (Goodreads & IMDb) / JSON -->
-        <div class="mm-panel">
+        <div class="mm-panel mm-section">
           <div class="mm-panel-title"><span>💾 Imports CSV (Goodreads / IMDb) &amp; Sauvegarde</span></div>
           <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
             <label class="mm-btn mm-btn-sm mm-btn-primary" style="cursor:pointer;">
@@ -729,6 +729,22 @@
             <strong>Goodreads :</strong> export CSV (livres, notes, reviews, dates, tags).
             <strong>IMDb :</strong> export CSV de <em>Your Ratings</em>, <em>Watchlist</em> ou toute liste (films/séries, note /10 convertie en /5, note IMDb publique &amp; ID <code>tt…</code> pour enrichissement TMDB exact).
           </p>
+        </div>
+
+        <!-- 7. Export "list only" (categorie, titre, auteur, note, review) -->
+        <div class="mm-panel">
+          <div class="mm-panel-title"><span>📋 Export « list only »</span></div>
+          <p style="margin:0 0 0.55rem;font-size:0.75rem;color:var(--mm-muted);">
+            Exporte uniquement les 5 champs : <code>categorie</code>, <code>titre</code>, <code>auteur</code>, <code>note</code>, <code>review</code>.
+          </p>
+          <label style="display:inline-flex;align-items:center;gap:0.4rem;font-size:0.76rem;color:var(--mm-ink-2);cursor:pointer;margin-bottom:0.65rem;">
+            <input type="checkbox" id="chkListOnlyFiltered"> Uniquement les médias filtrés actuellement dans la bibliothèque
+          </label>
+          <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+            <button type="button" id="btnExportListOnlyCsv" class="mm-btn mm-btn-sm mm-btn-primary">Télécharger (.csv)</button>
+            <button type="button" id="btnExportListOnlyJson" class="mm-btn mm-btn-sm">Télécharger (.json)</button>
+            <button type="button" id="btnCopyListOnlyText" class="mm-btn mm-btn-sm">Copier en texte</button>
+          </div>
         </div>
       </div>
 

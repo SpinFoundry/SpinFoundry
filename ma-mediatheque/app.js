@@ -2323,6 +2323,77 @@
     showToast('Sauvegarde JSON téléchargée !');
   }
 
+  // ── List-Only Export (categorie, titre, auteur, note, review) ─
+  function buildListOnlyRows() {
+    const useFiltered = Boolean($('chkListOnlyFiltered')?.checked);
+    const source = useFiltered ? getFilteredItems() : state.items;
+    return source.map((it) => ({
+      categorie: MEDIA_TYPES[it.mediaType]?.label || it.mediaType || '',
+      titre: String(it.title || '').trim(),
+      auteur: String(it.creator || '').trim(),
+      note: it.rating !== null && it.rating !== undefined && Number(it.rating) > 0 ? Number(it.rating) : '',
+      review: String(it.review || '').trim()
+    }));
+  }
+
+  function escapeCsvCell(val) {
+    const s = String(val ?? '');
+    if (/[",\r\n]/.test(s)) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  }
+
+  function downloadFile(content, filename, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportListOnlyCsv() {
+    const rows = buildListOnlyRows();
+    if (!rows.length) {
+      showToast('Aucun média à exporter.');
+      return;
+    }
+    const headers = ['categorie', 'titre', 'auteur', 'note', 'review'];
+    const lines = [headers.join(',')];
+    for (const r of rows) {
+      lines.push(headers.map((h) => escapeCsvCell(r[h])).join(','));
+    }
+    // Prepend UTF-8 BOM for proper accent handling in Excel / Sheets
+    downloadFile('\uFEFF' + lines.join('\r\n'), `ma-mediatheque-list-only-${todayYmd()}.csv`, 'text/csv;charset=utf-8');
+    showToast(`Export CSV « list only » téléchargé (${rows.length} médias) !`);
+  }
+
+  function exportListOnlyJson() {
+    const rows = buildListOnlyRows();
+    if (!rows.length) {
+      showToast('Aucun média à exporter.');
+      return;
+    }
+    downloadFile(JSON.stringify(rows, null, 2), `ma-mediatheque-list-only-${todayYmd()}.json`, 'application/json');
+    showToast(`Export JSON « list only » téléchargé (${rows.length} médias) !`);
+  }
+
+  function copyListOnlyText() {
+    const rows = buildListOnlyRows();
+    if (!rows.length) {
+      showToast('Aucun média à copier.');
+      return;
+    }
+    const lines = ['categorie | titre | auteur | note | review'];
+    for (const r of rows) {
+      const cleanRev = r.review.replace(/\r?\n+/g, ' ');
+      lines.push(`${r.categorie} | ${r.titre} | ${r.auteur} | ${r.note} | ${cleanRev}`);
+    }
+    copyToClipboard(lines.join('\n'), `Liste seule copiée (${rows.length} médias) !`);
+  }
+
   async function importLibraryJson(file) {
     if (!file) return;
     try {
@@ -4175,6 +4246,9 @@
     $('btnCopyLibraryMd')?.addEventListener('click', () => {
       copyToClipboard(buildMarkdownLibrary(), 'Médiathèque copiée en Markdown !');
     });
+    $('btnExportListOnlyCsv')?.addEventListener('click', exportListOnlyCsv);
+    $('btnExportListOnlyJson')?.addEventListener('click', exportListOnlyJson);
+    $('btnCopyListOnlyText')?.addEventListener('click', copyListOnlyText);
 
     // PWA Install Prompt
     window.addEventListener('beforeinstallprompt', (e) => {
