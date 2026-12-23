@@ -274,15 +274,21 @@
       <div id="aiResultsContainer"></div>
     </section>
 
-    <!-- ═══ VIEW 6: NOTER (TIRAGE ALÉATOIRE DES MÉDIAS TERMINÉS NON NOTÉS) ═══ -->
+    <!-- ═══ VIEW 6: NOTER (TIRAGE ALÉATOIRE DES MÉDIAS NON NOTÉS) ═══ -->
     <section id="viewRate" class="hidden">
       <div class="mm-toolbar">
         <div class="mm-toolbar-row">
           <div>
-            <h1 style="margin:0;font-size:1.15rem;font-weight:800;">★ Noter mes médias terminés</h1>
-            <p style="margin:0.2rem 0 0;font-size:0.78rem;color:var(--mm-muted);">Tirage aléatoire parmi tes médias marqués « Terminé » sans note. Attribue une note rapide ou passe au suivant.</p>
+            <h1 style="margin:0;font-size:1.15rem;font-weight:800;">★ Noter mes médias</h1>
+            <p style="margin:0.2rem 0 0;font-size:0.78rem;color:var(--mm-muted);">Tirage aléatoire parmi tes médias « Terminé » et « En cours » (jeux lancés inclus) sans note. Note-les et mets à jour leur statut en 1 clic.</p>
           </div>
           <div class="mm-controls-right">
+            <select id="rateScopeSelect" class="mm-select" aria-label="Périmètre à noter">
+              <option value="active_and_done">Terminés + En cours</option>
+              <option value="completed">Terminés uniquement</option>
+              <option value="in_progress">En cours uniquement</option>
+              <option value="all">Tout non noté</option>
+            </select>
             <span id="rateRemainingBadge" class="mm-pill" style="cursor:default;">0 à noter</span>
             <span id="rateSessionBadge" class="mm-pill active-green hidden" style="cursor:default;">0 notés</span>
           </div>

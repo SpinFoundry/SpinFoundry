@@ -2099,3 +2099,20 @@ a.mm-rating-chip:hover {
   color: var(--mm-ink-2);
 }
 
+/* Inline Quick-Rate Bar inside AI Recommendation Cards */
+.mm-ai-quick-rate {
+  margin-top: 0.45rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 9px;
+  background: var(--mm-bg);
+  border: 1px solid var(--mm-border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.mm-ai-quick-rate .mm-star-slot {
+  width: 28px;
+  height: 28px;
+}
+

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ma-mediatheque-v6';
+const CACHE_NAME = 'ma-mediatheque-v7';
 const SHELL_ASSETS = [
   '/ma-mediatheque/',
   '/ma-mediatheque/index.html',

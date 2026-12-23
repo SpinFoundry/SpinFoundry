@@ -87,11 +87,16 @@
       loading: false,
       summary: '',
       recommendations: [],
-      error: ''
+      error: '',
+      ratingIdx: null,
+      draftRating: null,
+      draftFav: false
     },
     rate: {
+      scope: 'active_and_done', // active_and_done | completed | in_progress | all
       type: 'all',
       currentId: null,
+      draftStatus: 'completed',
       draftRating: null,
       draftFavorite: false,
       draftReview: '',
@@ -3060,6 +3065,40 @@
       const creator = matchedItem?.creator || rec.creator || '';
       const similar = Array.isArray(rec.similarTo) ? rec.similarTo.filter(Boolean) : [];
       const alreadyOwned = matchedItem || findExistingItem({ mediaType: mType, title: rec.title, releaseYear: year });
+      const isQuickRatingOpen = state.ai.ratingIdx === idx;
+      const doneVerb = mType === 'book' ? 'Déjà lu' : mType === 'game' ? 'Déjà joué' : 'Déjà vu';
+
+      let quickRateHtml = '';
+      if (isQuickRatingOpen) {
+        const val = Number(state.ai.draftRating) || 0;
+        let starsHtml = '';
+        for (let i = 1; i <= 5; i++) {
+          const fillState = val >= i ? 'full' : val >= i - 0.5 ? 'half' : 'empty';
+          starsHtml += `
+            <span class="mm-star-slot">
+              ${renderHalfStarSvg(fillState, `ai_${idx}_${i}_${val}`)}
+              <button type="button" class="mm-star-half-btn mm-star-half-left" data-ai-star-idx="${idx}" data-ai-star-val="${i - 0.5}" title="${i - 0.5} / 5"></button>
+              <button type="button" class="mm-star-half-btn mm-star-half-right" data-ai-star-idx="${idx}" data-ai-star-val="${i}" title="${i} / 5"></button>
+            </span>
+          `;
+        }
+        quickRateHtml = `
+          <div class="mm-ai-quick-rate">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;">
+              <span style="font-size:0.72rem;font-weight:700;color:var(--mm-muted);">${doneVerb} — Note rapide</span>
+              <span style="font-size:0.78rem;font-weight:800;color:var(--mm-accent);">${val > 0 ? val + ' / 5' : 'Choisis une note'}</span>
+            </div>
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:0.6rem;">
+              <div class="mm-stars-picker">${starsHtml}</div>
+              <button type="button" class="mm-heart-btn ${state.ai.draftFav ? 'active' : ''}" data-ai-fav-toggle="${idx}" style="padding:0.28rem 0.62rem;font-size:0.73rem;">♥</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:0.4rem;justify-content:flex-end;">
+              <button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-ai-rate-cancel="${idx}">Annuler</button>
+              <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-rate-save="${idx}">${val > 0 ? `Valider ${val}/5` : `Marquer ${doneVerb}`}</button>
+            </div>
+          </div>
+        `;
+      }
 
       return `
         <article class="mm-ai-card">
@@ -3082,12 +3121,20 @@
           </div>
           ${rec.reason ? `<div class="mm-ai-reason"><strong>Pourquoi pour toi :</strong> ${escapeHtml(rec.reason)}</div>` : ''}
           ${similar.length ? `<div class="mm-ai-similar"><span>Proche de :</span>${similar.map((s) => `<span class="mm-genre-chip">${escapeHtml(s)}</span>`).join('')}</div>` : ''}
+          ${quickRateHtml}
           <div class="mm-ai-card-actions">
             ${alreadyOwned
-              ? `<button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-open="${escapeHtml(alreadyOwned.id)}">Ouvrir la fiche</button>`
+              ? `
+                <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-open="${escapeHtml(alreadyOwned.id)}">Ouvrir la fiche</button>
+                ${alreadyOwned.rating
+                  ? `<span class="mm-stars-inline" style="font-size:0.8rem;">${renderStarsText(alreadyOwned.rating)} ${alreadyOwned.rating}/5${alreadyOwned.isFavorite ? ' <span class="mm-heart-mini">♥</span>' : ''}</span>`
+                  : `<button type="button" class="mm-btn mm-btn-sm" data-ai-rate-open="${idx}">✓ ${doneVerb} / Noter</button>`
+                }
+              `
               : `
-                <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-add="${idx}">+ Ajouter à découvrir (affiche auto)</button>
-                <button type="button" class="mm-btn mm-btn-sm" data-ai-search="${idx}">Prévisualiser</button>
+                <button type="button" class="mm-btn mm-btn-sm mm-btn-primary" data-ai-add="${idx}">+ À découvrir</button>
+                <button type="button" class="mm-btn mm-btn-sm" data-ai-rate-open="${idx}">✓ ${doneVerb} / Noter</button>
+                <button type="button" class="mm-btn mm-btn-sm mm-btn-ghost" data-ai-search="${idx}">Prévisualiser</button>
               `
             }
           </div>
@@ -3118,12 +3165,101 @@
         if (!rec) return;
         btn.disabled = true;
         btn.textContent = 'Recherche affiche…';
-        await quickAddAiRecommendation(rec, btn);
+        await quickAddAiRecommendation(rec, btn, { status: 'wishlist' });
+      });
+    });
+
+    container.querySelectorAll('[data-ai-rate-open]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.aiRateOpen);
+        state.ai.ratingIdx = state.ai.ratingIdx === idx ? null : idx;
+        state.ai.draftRating = null;
+        state.ai.draftFav = false;
+        renderAiView();
+      });
+    });
+
+    container.querySelectorAll('[data-ai-rate-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.ai.ratingIdx = null;
+        state.ai.draftRating = null;
+        state.ai.draftFav = false;
+        renderAiView();
+      });
+    });
+
+    container.querySelectorAll('[data-ai-star-val]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const picked = parseFloat(btn.dataset.aiStarVal);
+        state.ai.draftRating = state.ai.draftRating === picked ? null : picked;
+        renderAiView();
+      });
+    });
+
+    container.querySelectorAll('[data-ai-fav-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.ai.draftFav = !state.ai.draftFav;
+        renderAiView();
+      });
+    });
+
+    container.querySelectorAll('[data-ai-rate-save]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.dataset.aiRateSave);
+        const rec = state.ai.recommendations[idx];
+        if (!rec) return;
+        const rating = Number(state.ai.draftRating) || null;
+        const isFavorite = Boolean(state.ai.draftFav);
+        btn.disabled = true;
+        btn.textContent = 'Enregistrement…';
+        await quickSaveAiAsCompleted(rec, rating, isFavorite, btn);
       });
     });
   }
 
-  async function quickAddAiRecommendation(rec, btn) {
+  async function quickSaveAiAsCompleted(rec, rating, isFavorite, btn) {
+    const itemsById = new Map(state.items.map((it) => [it.id, it]));
+    const mType = MEDIA_TYPES[rec.mediaType] ? rec.mediaType : 'movie';
+    const existing = (rec.id && itemsById.get(rec.id)) || findExistingItem({ mediaType: mType, title: rec.title, releaseYear: rec.year });
+    const now = new Date().toISOString();
+
+    if (existing) {
+      existing.status = 'completed';
+      if (rating) existing.rating = rating;
+      existing.isFavorite = existing.isFavorite || isFavorite;
+      if (!existing.finishedAt) existing.finishedAt = todayYmd();
+      existing.updatedAt = now;
+      const newLog = {
+        id: generateId('log'),
+        mediaId: existing.id,
+        loggedDate: existing.finishedAt,
+        action: 'completed',
+        rating: existing.rating,
+        note: '',
+        createdAt: now
+      };
+      state.logs.unshift(newLog);
+      state.ai.ratingIdx = null;
+      saveLocalState();
+      renderAll();
+      await syncPostAction({ action: 'upsert_item', item: existing, log: newLog });
+      showToast(`« ${existing.title} » marqué terminé${rating ? ` (${rating}/5)` : ''} !`);
+      return;
+    }
+
+    await quickAddAiRecommendation(rec, btn, {
+      status: 'completed',
+      rating,
+      isFavorite
+    });
+    state.ai.ratingIdx = null;
+    renderAiView();
+  }
+
+  async function quickAddAiRecommendation(rec, btn, opts = {}) {
+    const targetStatus = opts.status || 'wishlist';
+    const targetRating = opts.rating ?? null;
+    const targetFav = Boolean(opts.isFavorite);
     const type = MEDIA_TYPES[rec.mediaType] ? rec.mediaType : 'movie';
     const title = String(rec.title || '').trim();
     if (!title) return;
@@ -3142,9 +3278,59 @@
             (!targetYear || !r.releaseYear || Math.abs(r.releaseYear - targetYear) <= 1)
           ) || (targetYear ? results.find((r) => r.releaseYear && Math.abs(r.releaseYear - targetYear) <= 1) : null) || results[0];
 
-          await addItemFromSearchResult(exact, 'wishlist');
-          btn.textContent = '✓ Ajouté !';
-          renderAiView();
+          const now = new Date().toISOString();
+          let newItem = {
+            id: generateId('med'),
+            mediaType: exact.mediaType,
+            title: exact.title,
+            originalTitle: exact.originalTitle || '',
+            creator: exact.creator || '',
+            releaseYear: exact.releaseYear || null,
+            coverUrl: exact.coverUrl || exact.fallbackCoverUrl || '',
+            backdropUrl: exact.backdropUrl || exact.fallbackCoverUrl || '',
+            synopsis: exact.synopsis || '',
+            genres: exact.genres || [],
+            runtimeInfo: exact.runtimeInfo || '',
+            externalSource: exact.externalSource || '',
+            externalId: exact.externalId || '',
+            status: targetStatus,
+            rating: targetRating,
+            isFavorite: targetFav,
+            review: '',
+            tags: targetStatus === 'completed' ? [] : ['reco-ia'],
+            progress: exact.progressDefaults ? { ...exact.progressDefaults } : {},
+            watchProviders: exact.watchProviders || {},
+            ratings: exact.ratings || { sources: [], globalAverage10: null },
+            rewatchCount: 0,
+            finishedAt: targetStatus === 'completed' ? todayYmd() : null,
+            createdAt: now,
+            updatedAt: now
+          };
+          if (exact.needsDetails) {
+            newItem = await enrichItemDetails(newItem, { malId: exact.malId || '' });
+          }
+          let createdLog = null;
+          if (targetStatus === 'completed') {
+            createdLog = {
+              id: generateId('log'),
+              mediaId: newItem.id,
+              loggedDate: newItem.finishedAt,
+              action: 'completed',
+              rating: targetRating,
+              note: '',
+              createdAt: now
+            };
+            state.logs.unshift(createdLog);
+          }
+          state.items.unshift(newItem);
+          state.ai.ratingIdx = null;
+          saveLocalState();
+          renderAll();
+          await syncPostAction({ action: 'upsert_item', item: newItem, log: createdLog });
+          showToast(targetStatus === 'completed'
+            ? `« ${newItem.title} » ajouté en Terminé${targetRating ? ` (${targetRating}/5)` : ''} !`
+            : `« ${newItem.title} » ajouté à découvrir !`);
+          if (btn) btn.textContent = '✓ Ajouté !';
           return;
         }
       }
@@ -3166,25 +3352,38 @@
       runtimeInfo: '',
       externalSource: 'deepseek_reco',
       externalId: '',
-      status: 'wishlist',
-      rating: null,
-      isFavorite: false,
+      status: targetStatus,
+      rating: targetRating,
+      isFavorite: targetFav,
       review: '',
       tags: ['reco-ia'],
       progress: {},
       watchProviders: {},
       ratings: { sources: [], globalAverage10: null },
       rewatchCount: 0,
-      finishedAt: null,
+      finishedAt: targetStatus === 'completed' ? todayYmd() : null,
       createdAt: now,
       updatedAt: now
     };
+    let createdLog = null;
+    if (targetStatus === 'completed') {
+      createdLog = {
+        id: generateId('log'),
+        mediaId: fallbackItem.id,
+        loggedDate: fallbackItem.finishedAt,
+        action: 'completed',
+        rating: targetRating,
+        note: '',
+        createdAt: now
+      };
+      state.logs.unshift(createdLog);
+    }
     state.items.unshift(fallbackItem);
+    state.ai.ratingIdx = null;
     saveLocalState();
     renderAll();
-    await syncPostAction({ action: 'upsert_item', item: fallbackItem });
-    showToast(`"${title}" ajouté à ta liste !`);
-    renderAiView();
+    await syncPostAction({ action: 'upsert_item', item: fallbackItem, log: createdLog });
+    showToast(`"${title}" ajouté${targetRating ? ` (${targetRating}/5)` : ''} !`);
   }
 
   async function runAiRecommendations() {
@@ -3232,19 +3431,22 @@
     }
   }
 
-  // ── Rate Tab (Random Unrated Completed Media) ────────────────
-  function getUnratedCompletedPool(typeFilter = null) {
+  // ── Rate Tab (Random Unrated Media — Completed + In Progress) ─
+  function getUnratedCompletedPool(typeFilter = null, scopeFilter = null) {
     const t = typeFilter === null ? state.rate.type : typeFilter;
+    const scope = scopeFilter === null ? state.rate.scope : scopeFilter;
     return state.items.filter((it) => {
-      if (it.status !== 'completed') return false;
       if (Number(it.rating) > 0) return false;
+      if (scope === 'completed' && it.status !== 'completed') return false;
+      if (scope === 'in_progress' && it.status !== 'in_progress') return false;
+      if (scope === 'active_and_done' && it.status !== 'completed' && it.status !== 'in_progress') return false;
       if (t !== 'all' && it.mediaType !== t) return false;
       return true;
     });
   }
 
   function updateRateNavBadge() {
-    const totalUnrated = getUnratedCompletedPool('all').length;
+    const totalUnrated = getUnratedCompletedPool('all', state.rate.scope).length;
     const badge = $('navRateCount');
     if (badge) {
       badge.textContent = String(totalUnrated);
@@ -3271,6 +3473,7 @@
 
     const chosen = candidates[Math.floor(Math.random() * candidates.length)];
     state.rate.currentId = chosen.id;
+    state.rate.draftStatus = chosen.status === 'in_progress' ? 'completed' : chosen.status;
     state.rate.draftRating = null;
     state.rate.draftFavorite = Boolean(chosen.isFavorite);
     state.rate.draftReview = chosen.review || '';
@@ -3307,12 +3510,17 @@
 
     const saveBtn = $('btnRateSaveNext');
     if (saveBtn) {
-      saveBtn.textContent = val > 0 ? `Valider ${val}/5 & suivant →` : 'Valider & suivant →';
+      const targetLbl = state.rate.draftStatus === 'completed' ? 'Terminé' : (STATUS_META[state.rate.draftStatus]?.short || '');
+      saveBtn.textContent = val > 0
+        ? `Valider ${val}/5 (${targetLbl}) →`
+        : 'Enregistrer & suivant →';
     }
   }
 
   function renderRateView() {
     updateRateNavBadge();
+
+    if ($('rateScopeSelect')) $('rateScopeSelect').value = state.rate.scope;
 
     document.querySelectorAll('#rateTypePills [data-rate-type]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.rateType === state.rate.type);
@@ -3333,15 +3541,11 @@
     if (!stage) return;
 
     if (!pool.length) {
-      const hasAnyCompleted = state.items.some((it) => it.status === 'completed' && (state.rate.type === 'all' || it.mediaType === state.rate.type));
       stage.innerHTML = `
         <div class="mm-empty">
-          <div class="mm-empty-icon">${hasAnyCompleted ? '🎉' : '★'}</div>
-          <h3>${hasAnyCompleted ? 'Tout est noté dans cette catégorie !' : 'Aucun média terminé à noter'}</h3>
-          <p>${hasAnyCompleted
-            ? 'Bravo, tu n\'as plus aucun média consommé sans note ici. Change de filtre ou reviens après ta prochaine découverte.'
-            : 'Passe un film, une série, un anime, un livre ou un jeu en « Terminé » sans note pour le retrouver ici.'
-          }</p>
+          <div class="mm-empty-icon">🎉</div>
+          <h3>Tout est noté dans ce filtre !</h3>
+          <p>Aucun média sans note pour ce périmètre et cette catégorie. Tu peux élargir le filtre en haut (ex. « Tout non noté ») ou changer de type.</p>
           ${state.rate.type !== 'all' ? '<button type="button" class="mm-btn mm-btn-primary" id="btnRateResetType">Voir tous les types</button>' : ''}
         </div>
       `;
@@ -3360,6 +3564,8 @@
     if (!current) return;
 
     const meta = MEDIA_TYPES[current.mediaType] || MEDIA_TYPES.movie;
+    const curStatusMeta = STATUS_META[current.status] || STATUS_META.wishlist;
+    const prog = getProgressSummary(current);
     const gInfo = getGlobalRatingInfo(current);
     const hasPrev = state.rate.historyIds.length > 0;
 
@@ -3370,17 +3576,28 @@
           <div>
             <h2 class="mm-rate-title">${escapeHtml(current.title)}</h2>
             <div class="mm-rate-meta">
+              <span class="mm-status-chip ${curStatusMeta.cls}">Actuel : ${curStatusMeta.short}</span>
               <span>${meta.icon} ${meta.label}</span>
               ${current.releaseYear ? `<span>· ${current.releaseYear}</span>` : ''}
               ${current.creator ? `<span>· ${escapeHtml(current.creator)}</span>` : ''}
-              ${current.runtimeInfo ? `<span>· ${escapeHtml(current.runtimeInfo)}</span>` : ''}
-              ${current.finishedAt ? `<span>· Terminé le ${escapeHtml(current.finishedAt)}</span>` : ''}
+              ${prog ? `<span style="color:var(--mm-amber);font-weight:700;">· ${escapeHtml(prog.text)}</span>` : (current.runtimeInfo ? `<span>· ${escapeHtml(current.runtimeInfo)}</span>` : '')}
+              ${current.finishedAt ? `<span>· Fini le ${escapeHtml(current.finishedAt)}</span>` : ''}
               ${gInfo ? `<span class="mm-global-inline ${gInfo.tier}" title="Moyenne globale (${gInfo.count} sources)">Public ${gInfo.avg.toFixed(1)}/10</span>` : ''}
             </div>
           </div>
 
           ${current.genres?.length ? `<div style="display:flex;flex-wrap:wrap;gap:0.3rem;">${current.genres.slice(0, 5).map((g) => `<span class="mm-genre-chip">${escapeHtml(g)}</span>`).join('')}</div>` : ''}
           ${current.synopsis ? `<p class="mm-rate-synopsis">${escapeHtml(current.synopsis)}</p>` : ''}
+
+          <div>
+            <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--mm-muted);margin-bottom:0.4rem;">Statut à enregistrer</div>
+            <div class="mm-pills-scroll" id="rateStatusGroup">
+              <button type="button" class="mm-pill ${state.rate.draftStatus === 'completed' ? 'active-green' : ''}" data-rate-status="completed">✓ Terminé</button>
+              <button type="button" class="mm-pill ${state.rate.draftStatus === 'in_progress' ? 'active' : ''}" data-rate-status="in_progress">▶ En cours</button>
+              <button type="button" class="mm-pill ${state.rate.draftStatus === 'dropped' ? 'active' : ''}" data-rate-status="dropped">⏸ Pause / Abandonné</button>
+              <button type="button" class="mm-pill ${state.rate.draftStatus === 'wishlist' ? 'active' : ''}" data-rate-status="wishlist">🔖 Non joué / À découvrir</button>
+            </div>
+          </div>
 
           <div class="mm-rate-stars-wrap">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;">
@@ -3414,6 +3631,19 @@
     `;
 
     renderRateStarsOnly();
+
+    stage.querySelectorAll('[data-rate-status]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.rate.draftStatus = btn.dataset.rateStatus;
+        stage.querySelectorAll('[data-rate-status]').forEach((b) => {
+          b.classList.remove('active', 'active-green');
+          if (b.dataset.rateStatus === state.rate.draftStatus) {
+            b.classList.add(b.dataset.rateStatus === 'completed' ? 'active-green' : 'active');
+          }
+        });
+        renderRateStarsOnly();
+      });
+    });
 
     $('btnRateFavorite')?.addEventListener('click', () => {
       state.rate.draftFavorite = !state.rate.draftFavorite;
@@ -3453,6 +3683,7 @@
     }
     state.rate.skippedIds = state.rate.skippedIds.filter((id) => id !== prevId);
     state.rate.currentId = prevId;
+    state.rate.draftStatus = item.status === 'in_progress' ? 'completed' : item.status;
     state.rate.draftRating = null;
     state.rate.draftFavorite = Boolean(item.isFavorite);
     state.rate.draftReview = item.review || '';
@@ -3464,27 +3695,52 @@
     if (!item) return;
 
     const ratingVal = Number(state.rate.draftRating) || 0;
-    if (ratingVal <= 0) {
-      showToast('Choisis une note entre 0,5 et 5 étoiles avant de valider.');
+    const nextStatus = state.rate.draftStatus || item.status;
+    const statusChanged = nextStatus !== item.status;
+
+    if (ratingVal <= 0 && !statusChanged) {
+      showToast('Choisis une note entre 0,5 et 5 étoiles (ou change le statut) avant de valider.');
       return;
     }
 
-    item.rating = ratingVal;
+    const prevStatus = item.status;
+    item.status = nextStatus;
+    if (ratingVal > 0) item.rating = ratingVal;
     item.isFavorite = Boolean(state.rate.draftFavorite);
     item.review = ($('rateReviewInput')?.value ?? state.rate.draftReview ?? '').trim();
+    if (nextStatus === 'completed' && !item.finishedAt) {
+      item.finishedAt = todayYmd();
+    }
     item.updatedAt = new Date().toISOString();
 
-    state.rate.sessionRatedCount++;
+    let createdLog = null;
+    if (nextStatus === 'completed' && prevStatus !== 'completed') {
+      createdLog = {
+        id: generateId('log'),
+        mediaId: item.id,
+        loggedDate: item.finishedAt || todayYmd(),
+        action: 'completed',
+        rating: item.rating,
+        note: item.review.slice(0, 400),
+        createdAt: item.updatedAt
+      };
+      state.logs.unshift(createdLog);
+    }
+
+    if (ratingVal > 0) state.rate.sessionRatedCount++;
     state.rate.skippedIds = state.rate.skippedIds.filter((id) => id !== item.id);
     const prevTitle = item.title;
+    const prevMsg = ratingVal > 0
+      ? `« ${prevTitle} » noté ${ratingVal}/5 (${STATUS_META[nextStatus]?.short || nextStatus}) !`
+      : `« ${prevTitle} » déplacé vers « ${STATUS_META[nextStatus]?.short || nextStatus} ».`;
 
     saveLocalState();
     pickNextUnratedItem(item.id);
     renderLibrary();
     renderRateView();
 
-    showToast(`« ${prevTitle} » noté ${ratingVal}/5 !`);
-    await syncPostAction({ action: 'upsert_item', item });
+    showToast(prevMsg);
+    await syncPostAction({ action: 'upsert_item', item, log: createdLog });
   }
 
   // ── Tab Switching ────────────────────────────────────────────
@@ -3683,6 +3939,12 @@
     });
 
     // Rate Tab controls
+    $('rateScopeSelect')?.addEventListener('change', (e) => {
+      state.rate.scope = e.target.value;
+      state.rate.currentId = null;
+      state.rate.skippedIds = [];
+      renderRateView();
+    });
     document.querySelectorAll('#rateTypePills [data-rate-type]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.rate.type = btn.dataset.rateType;
