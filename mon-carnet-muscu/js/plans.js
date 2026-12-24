@@ -107,7 +107,24 @@ export const DEFAULT_PLANS = {
         sets: 3, repMin: 10, repMax: 12, restSec: 90,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'L5-S1 : pieds hauts sur le plateau ; stopper avant que le sacrum ne décolle du dossier.',
-        note: 'Dossier : '
+        note: 'Dossier : ',
+        variants: [
+          {
+            id: 'a_leg_press',
+            label: 'Standard (2 jambes)',
+            name: 'Presse à cuisses (Leg press)',
+            note: 'Dossier : ',
+            perSide: false
+          },
+          {
+            id: 'a_leg_press_single',
+            label: 'Single leg',
+            name: 'Presse à cuisses unilatérale (Single leg)',
+            note: 'Dossier : ',
+            perSide: true,
+            cue: '1 jambe à la fois (gauche puis droite = 1 série). Commence par la jambe la plus faible, bassin parfaitement plaqué au siège sans bascule ni vrille lombaire (L5-S1), ~40–55 % de la charge bilatérale.'
+          }
+        ]
       },
       {
         id: 'a_leg_curl_opt',
@@ -764,6 +781,14 @@ export function hydratePlanDefaults(plans) {
     if (target.name) target.variants[0].name = target.name;
   }
 
+  const defLegPress = DEFAULT_PLANS.A.exercises.find((e) => e.id === 'a_leg_press');
+  const legPress = (plans.A?.exercises || []).find((e) => e.id === 'a_leg_press');
+  if (legPress && defLegPress && (!Array.isArray(legPress.variants) || legPress.variants.length < 2)) {
+    legPress.variants = JSON.parse(JSON.stringify(defLegPress.variants));
+    if (legPress.note) legPress.variants[0].note = legPress.note;
+    if (legPress.name) legPress.variants[0].name = legPress.name;
+  }
+
   const listB = plans.B?.exercises;
   if (Array.isArray(listB)) {
     const lungeIdx = listB.findIndex((e) => e.id === 'b_rev_lunge_opt');
@@ -1082,7 +1107,16 @@ export function findPlanExercise(plans, exerciseId) {
       if (ex.id === exerciseId) return ex;
       if (Array.isArray(ex.variants)) {
         const v = ex.variants.find((item) => item.id === exerciseId);
-        if (v) return { ...ex, id: v.id, name: v.name, note: v.note ?? ex.note };
+        if (v) {
+          return {
+            ...ex,
+            id: v.id,
+            name: v.name,
+            note: v.note ?? ex.note,
+            perSide: v.perSide !== undefined ? Boolean(v.perSide) : ex.perSide,
+            cue: v.cue ?? ex.cue
+          };
+        }
       }
     }
   }
@@ -1110,7 +1144,15 @@ export function getAllConfiguredExercises(plans, allSets, options = {}) {
     (plans?.[pKey]?.exercises || []).forEach((ex) => {
       if (Array.isArray(ex.variants) && ex.variants.length > 0) {
         ex.variants.forEach((v) => {
-          addEntry({ ...ex, id: v.id, name: v.name, note: v.note ?? ex.note, plan: pKey });
+          addEntry({
+            ...ex,
+            id: v.id,
+            name: v.name,
+            note: v.note ?? ex.note,
+            perSide: v.perSide !== undefined ? Boolean(v.perSide) : ex.perSide,
+            cue: v.cue ?? ex.cue,
+            plan: pKey
+          });
         });
       } else {
         addEntry({ ...ex, plan: pKey });
@@ -1163,7 +1205,15 @@ export function getLibraryCatalog(plans) {
       if (Array.isArray(ex.variants) && ex.variants.length > 0) {
         ex.variants.forEach((v) => {
           if (!map.has(v.id)) {
-            map.set(v.id, { ...ex, id: v.id, name: v.name, note: v.note ?? ex.note, source: srcLabel });
+            map.set(v.id, {
+              ...ex,
+              id: v.id,
+              name: v.name,
+              note: v.note ?? ex.note,
+              perSide: v.perSide !== undefined ? Boolean(v.perSide) : ex.perSide,
+              cue: v.cue ?? ex.cue,
+              source: srcLabel
+            });
           }
         });
       } else if (!map.has(ex.id)) {

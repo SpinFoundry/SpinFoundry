@@ -516,10 +516,10 @@ import {
         isBand: Boolean(ex.isBand),
         isBodyweight: Boolean(ex.isBodyweight),
         hasWeight: Boolean(ex.hasWeight),
-        perSide: Boolean(ex.perSide),
+        perSide: Boolean(activeVar?.perSide !== undefined ? activeVar.perSide : ex.perSide),
         phases: Array.isArray(ex.phases) ? JSON.parse(JSON.stringify(ex.phases)) : null,
         altPair: ex.altPair ? JSON.parse(JSON.stringify(ex.altPair)) : null,
-        cue: ex.cue || '',
+        cue: activeVar?.cue ?? ex.cue ?? '',
         note: activeNote,
         variants: hasVariants ? JSON.parse(JSON.stringify(ex.variants)) : null,
         advice: prev.advice,
@@ -2669,9 +2669,18 @@ import {
         const nextVar = ex.variants.find((v) => v.id === targetVarId);
         if (!nextVar) return;
 
+        const basePlanExo = (plans[activeWorkout.planKey]?.exercises || []).find(
+          (item) => item.id === (ex.planExerciseId || ex.exerciseId)
+        );
         ex.exerciseId = nextVar.id;
         ex.name = nextVar.name;
         ex.note = nextVar.note ?? '';
+        ex.perSide = nextVar.perSide !== undefined
+          ? Boolean(nextVar.perSide)
+          : Boolean(basePlanExo?.perSide);
+        ex.cue = nextVar.cue !== undefined
+          ? nextVar.cue
+          : (basePlanExo?.cue || ex.cue || '');
         const prevData = getPreviousExerciseData(sessions, allSets, plans, nextVar.id);
         ex.advice = prevData.advice;
         ex.progressionApplied = false;
@@ -3225,12 +3234,17 @@ import {
       }
 
       const cleanedVariants = editingVariants
-        .map((v) => ({
-          id: v.id || generateUid(id + '_v'),
-          label: (v.label || '').trim() || 'Variante',
-          name: (v.name || '').trim() || $('editExoName').value.trim(),
-          note: (v.note || '').trim()
-        }))
+        .map((v) => {
+          const item = {
+            id: v.id || generateUid(id + '_v'),
+            label: (v.label || '').trim() || 'Variante',
+            name: (v.name || '').trim() || $('editExoName').value.trim(),
+            note: (v.note || '').trim()
+          };
+          if (v.perSide !== undefined) item.perSide = Boolean(v.perSide);
+          if (v.cue !== undefined) item.cue = v.cue;
+          return item;
+        })
         .filter((v) => v.name);
 
       const obj = {
