@@ -966,3 +966,237 @@ export function computeCardioStatus(sessions, allSets, plans, nowMs = Date.now()
     doneThisWeek
   };
 }
+
+function matchesStatsScope(planKey, scope) {
+  if (scope === 'gym') return planKey === 'A' || planKey === 'B';
+  if (scope === 'M') return planKey === 'M';
+  return true;
+}
+
+function getMondayStart(dateObj) {
+  const d = new Date(dateObj);
+  const day = d.getDay();
+  const diffToMon = day === 0 ? 6 : day - 1;
+  d.setDate(d.getDate() - diffToMon);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/**
+ * Computes current week's motivational ring goals (Salle A/B, Maison, Cardio Z2)
+ * plus lifetime cumulative milestones and weekly streak.
+ */
+export function computeWeeklyGoals(sessions, allSets, plans, nowMs = Date.now()) {
+  const nowDate = new Date(nowMs);
+  const mondayStart = getMondayStart(nowDate);
+  const mondayMs = mondayStart.getTime();
+  const nextMondayMs = mondayMs + 7 * 86400000;
+
+  let gymCount = 0;
+  let maisonCount = 0;
+  let totalTonnageKg = 0;
+  let totalDurationSec = 0;
+  const weekSessionIds = new Set();
+  const weekSet = new Set();
+
+  (sessions || []).forEach((s) => {
+    const ts = new Date(s.started_at).getTime();
+    if (Number.isNaN(ts)) return;
+    totalDurationSec += Number(s.duration_seconds) || 0;
+    const d = new Date(ts);
+    weekSet.add(getIsoWeekKey(d));
+    if (ts >= mondayMs && ts < nextMondayMs) {
+      weekSessionIds.add(s.id);
+      const p = parseSessionMeta(s).plan;
+      if (p === 'A' || p === 'B') gymCount++;
+      else if (p === 'M') maisonCount++;
+    }
+  });
+
+  let cardioMinutes = 0;
+  (allSets || []).forEach((st) => {
+    if (st.is_warmup) return;
+    const ex = findPlanExercise(plans, st.exercise_id);
+    totalTonnageKg += getSetTonnage(st, ex);
+    if (weekSessionIds.has(st.session_id)) {
+      const canon = getCanonicalExerciseKey(st.exercise_id);
+      const isCardio = canon === 'cardio_z2_shared'
+        || canon === 'cardio_stairs_shared'
+        || ex?.isCardio
+        || ex?.chain === 'cardio';
+      if (isCardio) {
+        const mins = ex?.isMinutes ? (Number(st.reps) || 0) : Math.round((Number(st.reps) || 0) / 60);
+        if (mins > 0) cardioMinutes += mins;
+      }
+    }
+  });
+
+  let streakWeeks = 0;
+  const probe = new Date(nowMs);
+  if (!weekSet.has(getIsoWeekKey(probe))) {
+    probe.setDate(probe.getDate() - 7);
+  }
+  while (weekSet.has(getIsoWeekKey(probe))) {
+    streakWeeks++;
+    probe.setDate(probe.getDate() - 7);
+  }
+
+  return {
+    gymCount,
+    gymTarget: 2,
+    maisonCount,
+    maisonTarget: 2,
+    cardioMinutes,
+    cardioTarget: 15,
+    cardioQualified: cardioMinutes >= 10,
+    streakWeeks,
+    totalSessions: (sessions || []).length,
+    totalTonnageKg: Math.round(totalTonnageKg),
+    totalDurationSec
+  };
+}
+
+/**
+ * Aggregates workout frequency, tonnage, duration, and sets by week (12w),
+ * month (12m), or year (3+ years) for the general stats bar charts.
+ */
+export function computeTimeSeriesBuckets(sessions, allSets, plans, options = {}) {
+  const { granularity = 'week', scope = 'all', nowMs = Date.now() } = options;
+  const now = new Date(nowMs);
+  const MONTH_SHORT = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
+
+  const buckets = [];
+  const bucketMap = new Map();
+
+  const makeBucket = (key, label, detailLabel) => ({
+    key,
+    label,
+    detailLabel,
+    sessions: 0,
+    countA: 0,
+    countB: 0,
+    countM: 0,
+    countOther: 0,
+    tonnage: 0,
+    durationMin: 0,
+    sets: 0,
+    cardioMin: 0
+  });
+
+  const scopedSessions = (sessions || []).filter((s) => matchesStatsScope(parseSessionMeta(s).plan, scope));
+
+  if (granularity === 'week') {
+    const curMon = getMondayStart(now);
+    for (let i = 11; i >= 0; i--) {
+      const startD = new Date(curMon);
+      startD.setDate(curMon.getDate() - i * 7);
+      const endD = new Date(startD);
+      endD.setDate(startD.getDate() + 6);
+      const key = getIsoWeekKey(startD);
+      const weekNum = key.split('-W')[1] || '';
+      const label = `S${weekNum}`;
+      const fmtDay = (d) => `${d.getDate()} ${MONTH_SHORT[d.getMonth()].toLowerCase()}.`;
+      const detailLabel = `Sem. ${weekNum} (${fmtDay(startD)} – ${fmtDay(endD)})`;
+      const b = makeBucket(key, label, detailLabel);
+      buckets.push(b);
+      bucketMap.set(key, b);
+    }
+  } else if (granularity === 'month') {
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const y = d.getFullYear();
+      const m = d.getMonth();
+      const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+      const label = MONTH_SHORT[m];
+      const detailLabel = `${MONTH_SHORT[m]} ${y}`;
+      const b = makeBucket(key, label, detailLabel);
+      buckets.push(b);
+      bucketMap.set(key, b);
+    }
+  } else {
+    const nowYear = now.getFullYear();
+    let minYear = nowYear - 2;
+    scopedSessions.forEach((s) => {
+      const y = new Date(s.started_at).getFullYear();
+      if (!Number.isNaN(y) && y < minYear) minYear = y;
+    });
+    for (let y = minYear; y <= nowYear; y++) {
+      const key = String(y);
+      const b = makeBucket(key, key, `Année ${y}`);
+      buckets.push(b);
+      bucketMap.set(key, b);
+    }
+  }
+
+  const sessToBucket = new Map();
+  scopedSessions.forEach((s) => {
+    const d = new Date(s.started_at);
+    if (Number.isNaN(d.getTime())) return;
+    let key = '';
+    if (granularity === 'week') key = getIsoWeekKey(d);
+    else if (granularity === 'month') key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    else key = String(d.getFullYear());
+
+    const b = bucketMap.get(key);
+    if (!b) return;
+    sessToBucket.set(s.id, b);
+    b.sessions++;
+    b.durationMin += Math.round((Number(s.duration_seconds) || 0) / 60);
+    const p = parseSessionMeta(s).plan;
+    if (p === 'A') b.countA++;
+    else if (p === 'B') b.countB++;
+    else if (p === 'M') b.countM++;
+    else b.countOther++;
+  });
+
+  (allSets || []).forEach((st) => {
+    if (st.is_warmup) return;
+    const b = sessToBucket.get(st.session_id);
+    if (!b) return;
+    const ex = findPlanExercise(plans, st.exercise_id);
+    b.sets++;
+    b.tonnage += getSetTonnage(st, ex);
+    const canon = getCanonicalExerciseKey(st.exercise_id);
+    const isCardio = canon === 'cardio_z2_shared'
+      || canon === 'cardio_stairs_shared'
+      || ex?.isCardio
+      || ex?.chain === 'cardio';
+    if (isCardio) {
+      const mins = ex?.isMinutes ? (Number(st.reps) || 0) : Math.round((Number(st.reps) || 0) / 60);
+      if (mins > 0) b.cardioMin += mins;
+    }
+  });
+
+  buckets.forEach((b) => { b.tonnage = Math.round(b.tonnage); });
+  return buckets;
+}
+
+/**
+ * Distribution of sessions across weekdays (Monday=0 .. Sunday=6).
+ */
+export function computeWeekdayDistribution(sessions, scope = 'all') {
+  const DAYS = [
+    { dayIdx: 0, label: 'Lun', short: 'L' },
+    { dayIdx: 1, label: 'Mar', short: 'M' },
+    { dayIdx: 2, label: 'Mer', short: 'M' },
+    { dayIdx: 3, label: 'Jeu', short: 'J' },
+    { dayIdx: 4, label: 'Ven', short: 'V' },
+    { dayIdx: 5, label: 'Sam', short: 'S' },
+    { dayIdx: 6, label: 'Dim', short: 'D' }
+  ].map((d) => ({ ...d, count: 0, countA: 0, countB: 0, countM: 0 }));
+
+  (sessions || []).forEach((s) => {
+    const p = parseSessionMeta(s).plan;
+    if (!matchesStatsScope(p, scope)) return;
+    const d = new Date(s.started_at);
+    if (Number.isNaN(d.getTime())) return;
+    const idx = (d.getDay() + 6) % 7;
+    const slot = DAYS[idx];
+    slot.count++;
+    if (p === 'A') slot.countA++;
+    else if (p === 'B') slot.countB++;
+    else if (p === 'M') slot.countM++;
+  });
+
+  return DAYS;
+}

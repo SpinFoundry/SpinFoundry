@@ -1395,3 +1395,207 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 .edit-sess-set-row.cardio-edit {
   grid-template-columns: 28px 1fr 1fr 1fr 30px;
 }
+
+/* ═══════════════════════════════════════════════
+   General Stats Visualizations (Rings, Bars, Donut, Radar, Heatmap)
+   ═══════════════════════════════════════════════ */
+.ring-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 6px 9px;
+}
+.ring-svg-wrap {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ring-svg-wrap svg {
+  width: 66px;
+  height: 66px;
+  transform: rotate(-90deg);
+}
+.ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+}
+.ring-val {
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ring-label {
+  font-size: 11px;
+  font-weight: 700;
+  margin-top: 6px;
+  color: var(--text);
+}
+.ring-sub {
+  font-size: 10px;
+  color: var(--label);
+  margin-top: 1px;
+}
+
+.lifetime-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.lifetime-strip strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.bar-hit-col {
+  cursor: pointer;
+}
+
+.stats-duo-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+@media (min-width: 540px) {
+  .stats-duo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.donut-layout {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.donut-svg-wrap {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  flex-shrink: 0;
+}
+.donut-svg-wrap svg {
+  width: 112px;
+  height: 112px;
+  transform: rotate(-90deg);
+}
+.donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.donut-total {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.donut-legend {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.donut-leg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.radar-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 8px;
+}
+.radar-wrap svg {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  display: block;
+}
+
+/* Enhanced 16-week Heatmap with Month & Weekday Axes */
+.heatmap-outer {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 5px;
+  align-items: start;
+}
+.heatmap-days-axis {
+  display: grid;
+  grid-template-rows: 14px repeat(7, 1fr);
+  gap: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--label);
+  text-align: center;
+  align-items: center;
+}
+.heatmap-months-row {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  gap: 4px;
+  height: 14px;
+  margin-bottom: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--label);
+}
+.heatmap-cell {
+  cursor: pointer;
+  transition: transform 0.08s ease;
+}
+.heatmap-cell.selected {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+  transform: scale(1.12);
+}

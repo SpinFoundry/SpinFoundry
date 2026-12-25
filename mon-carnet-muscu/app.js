@@ -38,7 +38,10 @@ import {
   getPreviousExerciseData,
   computeChronologicalSessionInsights,
   computeHistoryPulse,
-  computeCardioStatus
+  computeCardioStatus,
+  computeWeeklyGoals,
+  computeTimeSeriesBuckets,
+  computeWeekdayDistribution
 } from './js/engine.js';
 
 import {
@@ -81,6 +84,10 @@ import {
   let statsPeriod = 'month';
   let statsMetric = 'weight'; // 'weight' | '1rm' | 'volume'
   let statsCardioMetric = 'minutes'; // 'minutes' | 'watts' | 'bpm'
+  let statsOverviewGran = 'week'; // 'week' | 'month' | 'year'
+  let statsOverviewMetric = 'frequency'; // 'frequency' | 'tonnage' | 'duration' | 'sets'
+  let selectedOverviewIdx = null;
+  let selectedHeatmapDate = null;
   let selectedChartPointIdx = null;
   let historyFilter = 'all';
   let selectedStatsExoId = 'a_incline_press';
@@ -1890,6 +1897,7 @@ import {
     }
 
     const maxChain = Math.max(1, ...Object.values(chainSets));
+    renderMuscleRadar(chainSets);
     $('statsChainBars').innerHTML = Object.keys(CHAIN_LABELS).map((c) => {
       const val = chainSets[c] || 0;
       const pct = Math.round((val / maxChain) * 100);
@@ -1901,6 +1909,10 @@ import {
         </div>
       `;
     }).join('');
+
+    renderWeeklyGoalsCard();
+    renderOverviewTimeSeries();
+    renderDistributionAndWeekdays(countA, countB, countM);
 
     const allExos = getAllConfiguredExercises(plans, allSets, { deduplicateAliases: true, scope: statsScope });
     const select = $('statsExoSelect');
@@ -1914,6 +1926,432 @@ import {
     renderExerciseProgression(selectedStatsExoId);
     renderPrSummaryTable(allExos);
     renderHeatmap();
+  }
+
+  function formatCompactTonnage(kg) {
+    const val = Math.round(Number(kg) || 0);
+    if (val >= 1000) return (val / 1000).toFixed(1).replace('.', ',') + ' t';
+    return val.toLocaleString('fr-FR') + ' kg';
+  }
+
+  function renderWeeklyGoalsCard() {
+    const ringsEl = $('statsWeeklyRings');
+    const lifeEl = $('statsLifetimeBar');
+    const streakBadge = $('statsStreakBadge');
+    if (!ringsEl || !lifeEl) return;
+
+    const g = computeWeeklyGoals(sessions, allSets, plans);
+    if (streakBadge) {
+      streakBadge.textContent = g.streakWeeks > 0 ? `🔥 ${g.streakWeeks} sem. de suite` : 'Nouvelle semaine';
+      streakBadge.className = 'og-badge ' + (g.streakWeeks > 0 ? 'og-badge-ok' : 'og-badge-accent');
+    }
+
+    const r = 26;
+    const circ = 2 * Math.PI * r;
+    const makeRing = (label, sub, valText, ratio, strokeColor, doneFlag) => {
+      const clamped = Math.max(0, Math.min(1, ratio));
+      const offset = (circ * (1 - clamped)).toFixed(1);
+      return `
+        <div class="ring-tile">
+          <div class="ring-svg-wrap">
+            <svg viewBox="0 0 66 66">
+              <circle cx="33" cy="33" r="${r}" fill="none" stroke="var(--border-strong)" stroke-width="6" />
+              <circle cx="33" cy="33" r="${r}" fill="none" stroke="${strokeColor}" stroke-width="6"
+                stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset}" />
+            </svg>
+            <div class="ring-center">
+              <span class="ring-val" style="color:${doneFlag ? 'var(--ok)' : 'var(--text)'};">${escapeHtml(valText)}</span>
+            </div>
+          </div>
+          <div class="ring-label">${escapeHtml(label)}</div>
+          <div class="ring-sub">${doneFlag ? '✓ Objectif atteint' : escapeHtml(sub)}</div>
+        </div>
+      `;
+    };
+
+    const gymDone = g.gymCount >= g.gymTarget;
+    const maisonDone = g.maisonCount >= g.maisonTarget;
+    const cardioDone = g.cardioQualified;
+
+    ringsEl.innerHTML = [
+      makeRing('🏋️ Salle A/B', `cible ${g.gymTarget} / sem.`, `${g.gymCount}/${g.gymTarget}`, g.gymCount / g.gymTarget, gymDone ? 'var(--ok)' : 'var(--accent)', gymDone),
+      makeRing('🏠 Maison', `cible ${g.maisonTarget} / sem.`, `${g.maisonCount}/${g.maisonTarget}`, g.maisonCount / g.maisonTarget, maisonDone ? 'var(--ok)' : '#a855f7', maisonDone),
+      makeRing('❤️ Cardio Z2', 'cible 10–15 min', `${g.cardioMinutes}m`, g.cardioMinutes / g.cardioTarget, cardioDone ? 'var(--ok)' : '#f97316', cardioDone)
+    ].join('');
+
+    const totalH = (g.totalDurationSec / 3600).toFixed(1).replace('.', ',');
+    lifeEl.innerHTML = `
+      <span>🏆 Total : <strong>${g.totalSessions}</strong> séance${g.totalSessions > 1 ? 's' : ''}</span>
+      <span>🏋️ <strong>${escapeHtml(formatCompactTonnage(g.totalTonnageKg))}</strong></span>
+      <span>⏱️ <strong>${totalH} h</strong></span>
+    `;
+  }
+
+  function renderOverviewTimeSeries() {
+    const chartEl = $('statsOverviewChart');
+    const infoEl = $('statsOverviewPointInfo');
+    const badgeEl = $('statsOverviewBadge');
+    const legendEl = $('statsOverviewLegend');
+    if (!chartEl) return;
+
+    document.querySelectorAll('#statsOverviewGranBar .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.gran === statsOverviewGran);
+    });
+    document.querySelectorAll('#statsOverviewMetricBar .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.ometric === statsOverviewMetric);
+    });
+
+    const buckets = computeTimeSeriesBuckets(sessions, allSets, plans, {
+      granularity: statsOverviewGran,
+      scope: statsScope
+    });
+
+    const getMetricVal = (b) => {
+      if (statsOverviewMetric === 'tonnage') return b.tonnage;
+      if (statsOverviewMetric === 'duration') return b.durationMin;
+      if (statsOverviewMetric === 'sets') return b.sets;
+      return b.sessions;
+    };
+
+    const formatMetricVal = (v) => {
+      if (statsOverviewMetric === 'tonnage') return formatCompactTonnage(v);
+      if (statsOverviewMetric === 'duration') {
+        if (v >= 120) return `${(v / 60).toFixed(1).replace('.', ',')} h`;
+        return `${Math.round(v)} min`;
+      }
+      if (statsOverviewMetric === 'sets') return `${Math.round(v)} sér.`;
+      return `${Math.round(v)} séa.`;
+    };
+
+    const formatAxisVal = (v) => {
+      if (statsOverviewMetric === 'tonnage') {
+        if (v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1).replace('.', ',')}t`;
+        return `${Math.round(v)}`;
+      }
+      if (statsOverviewMetric === 'duration' && v >= 120) {
+        return `${(v / 60).toFixed(0)}h`;
+      }
+      return String(Math.round(v));
+    };
+
+    const values = buckets.map(getMetricVal);
+    const maxVal = Math.max(0, ...values);
+    const activeVals = values.filter((v) => v > 0);
+    const avgVal = activeVals.length ? activeVals.reduce((a, b) => a + b, 0) / activeVals.length : 0;
+    const peakIdx = maxVal > 0 ? values.lastIndexOf(maxVal) : -1;
+
+    if (badgeEl) {
+      const unitPeriod = statsOverviewGran === 'week' ? '/sem.' : (statsOverviewGran === 'month' ? '/mois' : '/an');
+      if (!activeVals.length) {
+        badgeEl.textContent = 'Aucune donnée';
+      } else if (statsOverviewMetric === 'frequency') {
+        badgeEl.textContent = `Moy. ${avgVal.toFixed(1).replace('.', ',')} ${unitPeriod}`;
+      } else {
+        badgeEl.textContent = `Moy. ${formatMetricVal(avgVal)}`;
+      }
+    }
+
+    if (selectedOverviewIdx === null || selectedOverviewIdx >= buckets.length) {
+      let lastNonZero = -1;
+      for (let i = buckets.length - 1; i >= 0; i--) {
+        if (values[i] > 0) { lastNonZero = i; break; }
+      }
+      selectedOverviewIdx = lastNonZero !== -1 ? lastNonZero : buckets.length - 1;
+    }
+
+    if (maxVal === 0) {
+      if (infoEl) infoEl.classList.add('hidden');
+      const hint = statsScope === 'M' && statsOverviewMetric === 'tonnage'
+        ? 'Pas de tonnage en Maison — essayez Fréquence, Durée ou Séries.'
+        : 'Aucune séance enregistrée sur cette vue pour le moment.';
+      chartEl.innerHTML = `<div class="og-muted" style="text-align:center;padding:22px 8px;">${hint}</div>`;
+      if (legendEl) legendEl.innerHTML = '';
+      return;
+    }
+
+    const selB = buckets[selectedOverviewIdx];
+    const selVal = values[selectedOverviewIdx];
+    if (infoEl && selB) {
+      const isPeak = selectedOverviewIdx === peakIdx && maxVal > 0;
+      const breakdownParts = [];
+      if (selB.countA) breakdownParts.push(`${selB.countA} A`);
+      if (selB.countB) breakdownParts.push(`${selB.countB} B`);
+      if (selB.countM) breakdownParts.push(`${selB.countM} Maison`);
+      if (selB.tonnage > 0) breakdownParts.push(formatCompactTonnage(selB.tonnage));
+      if (selB.durationMin > 0) breakdownParts.push(`${selB.durationMin} min`);
+      if (selB.sets > 0) breakdownParts.push(`${selB.sets} sér.`);
+      if (selB.cardioMin > 0) breakdownParts.push(`${selB.cardioMin}m cardio`);
+      infoEl.classList.remove('hidden');
+      infoEl.innerHTML = `
+        <div>
+          <strong>${escapeHtml(selB.detailLabel)}</strong>
+          <span style="color:var(--accent);font-weight:800;margin-left:6px;" class="tabular">${escapeHtml(formatMetricVal(selVal))}</span>
+          ${isPeak ? '<span class="og-badge og-badge-ok" style="margin-left:6px;font-size:10px;padding:1px 6px;">🏆 Pic</span>' : ''}
+        </div>
+        <div class="og-label-sm tabular">${escapeHtml(breakdownParts.join(' · ') || 'Repos')}</div>
+      `;
+    }
+
+    const W = 560, H = 190, padL = 42, padR = 14, padT = 18, padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const yMax = statsOverviewMetric === 'frequency'
+      ? Math.max(2, Math.ceil(maxVal * 1.15))
+      : maxVal * 1.15;
+    const yOf = (v) => padT + plotH - (v / yMax) * plotH;
+
+    const gridTicks = [0, 0.5, 1];
+    const gridSvg = gridTicks.map((t) => {
+      const val = yMax * t;
+      const y = yOf(val);
+      return `
+        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" />
+        <text x="${padL - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--label)">${escapeHtml(formatAxisVal(val))}</text>
+      `;
+    }).join('');
+
+    const avgLineSvg = activeVals.length >= 2 && avgVal > 0
+      ? (() => {
+          const ay = yOf(avgVal);
+          return `
+            <line x1="${padL}" y1="${ay.toFixed(1)}" x2="${W - padR}" y2="${ay.toFixed(1)}" stroke="var(--warn)" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.85" />
+            <text x="${W - padR}" y="${(ay - 4).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="700" fill="var(--warn)">moy.</text>
+          `;
+        })()
+      : '';
+
+    const colW = plotW / buckets.length;
+    const barW = Math.min(44, Math.max(12, colW * 0.62));
+
+    const barsSvg = buckets.map((b, idx) => {
+      const cx = padL + idx * colW + colW / 2;
+      const bx = cx - barW / 2;
+      const val = values[idx];
+      const isSel = idx === selectedOverviewIdx;
+      const isPeak = idx === peakIdx;
+
+      let barContent = '';
+      if (val > 0) {
+        if (statsOverviewMetric === 'frequency') {
+          const segments = [
+            { count: b.countA, color: 'var(--accent)' },
+            { count: b.countB, color: 'var(--ok)' },
+            { count: b.countM, color: '#a855f7' },
+            { count: b.countOther, color: 'var(--warn)' }
+          ].filter((s) => s.count > 0);
+          let acc = 0;
+          segments.forEach((seg, sIdx) => {
+            const yBot = yOf(acc);
+            const yTop = yOf(acc + seg.count);
+            const segH = Math.max(2, yBot - yTop);
+            const rx = sIdx === segments.length - 1 ? 4 : 1;
+            barContent += `<rect x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${segH.toFixed(1)}" rx="${rx}" fill="${seg.color}" opacity="${isSel ? '1' : '0.84'}" />`;
+            acc += seg.count;
+          });
+        } else {
+          const yTop = yOf(val);
+          const barH = Math.max(3, padT + plotH - yTop);
+          const fill = isPeak ? 'var(--ok)' : 'var(--accent)';
+          barContent = `<rect x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="4" fill="${fill}" opacity="${isSel ? '1' : '0.82'}" />`;
+        }
+      } else {
+        barContent = `<rect x="${bx.toFixed(1)}" y="${(padT + plotH - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="var(--border-strong)" />`;
+      }
+
+      const selHighlight = isSel
+        ? `<rect x="${(bx - 3).toFixed(1)}" y="${padT}" width="${(barW + 6).toFixed(1)}" height="${plotH}" rx="6" fill="var(--press-fill)" stroke="var(--border-strong)" stroke-width="1" />`
+        : '';
+
+      const topValLabel = (isSel || isPeak || buckets.length <= 5) && val > 0
+        ? `<text x="${cx.toFixed(1)}" y="${Math.max(11, yOf(val) - 5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${isSel ? 'var(--text)' : 'var(--text-muted)'}">${escapeHtml(formatAxisVal(val))}</text>`
+        : '';
+
+      const showXLabel = buckets.length <= 12;
+      const xLabel = showXLabel
+        ? `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" font-weight="${isSel ? '800' : '600'}" fill="${isSel ? 'var(--text)' : 'var(--label)'}">${escapeHtml(b.label)}</text>`
+        : '';
+
+      return `
+        <g class="bar-hit-col" data-overview-bar="${idx}">
+          ${selHighlight}
+          ${barContent}
+          ${topValLabel}
+          ${xLabel}
+          <rect x="${(padL + idx * colW).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH + padB}" fill="transparent" />
+        </g>
+      `;
+    }).join('');
+
+    chartEl.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">
+        ${gridSvg}
+        ${barsSvg}
+        ${avgLineSvg}
+      </svg>
+    `;
+
+    if (legendEl) {
+      if (statsOverviewMetric === 'frequency') {
+        legendEl.innerHTML = `
+          <span class="legend-item"><span class="legend-dot" style="background:var(--accent);"></span>Séance A</span>
+          <span class="legend-item"><span class="legend-dot" style="background:var(--ok);"></span>Séance B</span>
+          <span class="legend-item"><span class="legend-dot" style="background:#a855f7;"></span>Maison</span>
+          ${activeVals.length >= 2 ? '<span class="legend-item"><span class="legend-dot" style="background:var(--warn);"></span>Moyenne</span>' : ''}
+        `;
+      } else {
+        legendEl.innerHTML = `
+          <span class="legend-item"><span class="legend-dot" style="background:var(--accent);"></span>Période</span>
+          <span class="legend-item"><span class="legend-dot" style="background:var(--ok);"></span>Meilleure période</span>
+          ${activeVals.length >= 2 ? '<span class="legend-item"><span class="legend-dot" style="background:var(--warn);"></span>Moyenne</span>' : ''}
+        `;
+      }
+    }
+  }
+
+  function renderDistributionAndWeekdays(countA, countB, countM) {
+    const donutWrap = $('statsDonutWrap');
+    const weekdayWrap = $('statsWeekdayWrap');
+
+    if (donutWrap) {
+      const total = countA + countB + countM;
+      if (total === 0) {
+        donutWrap.innerHTML = `<div class="og-muted" style="text-align:center;padding:18px 0;font-size:12px;">Aucune séance sur cette période.</div>`;
+      } else {
+        const items = [
+          { label: 'Séance A', count: countA, color: 'var(--accent)' },
+          { label: 'Séance B', count: countB, color: 'var(--ok)' },
+          { label: 'Maison', count: countM, color: '#a855f7' }
+        ].filter((it) => it.count > 0);
+        const r = 40;
+        const circ = 2 * Math.PI * r;
+        let offsetAcc = 0;
+        const arcs = items.map((it) => {
+          const frac = it.count / total;
+          const len = frac * circ;
+          const seg = `<circle cx="56" cy="56" r="${r}" fill="none" stroke="${it.color}" stroke-width="14"
+            stroke-dasharray="${len.toFixed(1)} ${(circ - len).toFixed(1)}"
+            stroke-dashoffset="${(-offsetAcc).toFixed(1)}" />`;
+          offsetAcc += len;
+          return seg;
+        }).join('');
+
+        donutWrap.innerHTML = `
+          <div class="donut-layout">
+            <div class="donut-svg-wrap">
+              <svg viewBox="0 0 112 112">
+                <circle cx="56" cy="56" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="14" />
+                ${arcs}
+              </svg>
+              <div class="donut-center">
+                <div class="donut-total">${total}</div>
+                <div class="og-label-sm" style="font-size:10px;">séance${total > 1 ? 's' : ''}</div>
+              </div>
+            </div>
+            <div class="donut-legend">
+              ${items.map((it) => {
+                const pct = Math.round((it.count / total) * 100);
+                return `
+                  <div class="donut-leg-row">
+                    <span class="legend-item"><span class="legend-dot" style="background:${it.color};"></span>${escapeHtml(it.label)}</span>
+                    <span class="tabular" style="font-weight:700;">${it.count} <span class="og-label-sm">(${pct}%)</span></span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    if (weekdayWrap) {
+      const days = computeWeekdayDistribution(sessions, statsScope);
+      const maxD = Math.max(0, ...days.map((d) => d.count));
+      if (maxD === 0) {
+        weekdayWrap.innerHTML = `<div class="og-muted" style="text-align:center;padding:18px 0;font-size:12px;">Enregistrez des séances pour voir vos jours favoris.</div>`;
+      } else {
+        const W = 250, H = 112, padL = 8, padR = 8, padT = 18, padB = 22;
+        const plotH = H - padT - padB;
+        const colW = (W - padL - padR) / 7;
+        const barW = Math.min(22, colW * 0.62);
+        const bars = days.map((d, i) => {
+          const cx = padL + i * colW + colW / 2;
+          const bx = cx - barW / 2;
+          const isTop = d.count === maxD && d.count > 0;
+          const bh = d.count > 0 ? Math.max(4, (d.count / maxD) * plotH) : 2;
+          const by = padT + plotH - bh;
+          const fill = d.count === 0 ? 'var(--border-strong)' : (isTop ? 'var(--ok)' : 'var(--accent)');
+          return `
+            <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${fill}" opacity="${isTop ? '1' : '0.82'}" />
+            ${d.count > 0 ? `<text x="${cx.toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="${isTop ? 'var(--ok)' : 'var(--text-muted)'}">${d.count}</text>` : ''}
+            <text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" font-weight="${isTop ? '800' : '600'}" fill="${isTop ? 'var(--text)' : 'var(--label)'}">${d.label}</text>
+          `;
+        }).join('');
+        weekdayWrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">${bars}</svg>`;
+      }
+    }
+  }
+
+  function renderMuscleRadar(chainSets) {
+    const wrap = $('statsChainRadar');
+    if (!wrap) return;
+    const keys = ['poussee', 'tirage', 'jambes', 'bras', 'epaules', 'gainage'];
+    if ((chainSets.cardio || 0) > 0) keys.push('cardio');
+    const shortLabels = {
+      poussee: 'Poussée',
+      tirage: 'Tirage',
+      jambes: 'Jambes',
+      bras: 'Bras',
+      epaules: 'Épaules',
+      gainage: 'Gainage',
+      cardio: 'Cardio'
+    };
+    const vals = keys.map((k) => chainSets[k] || 0);
+    const maxV = Math.max(0, ...vals);
+    if (maxV === 0) {
+      wrap.innerHTML = '';
+      return;
+    }
+
+    const cx = 130, cy = 108, R = 70;
+    const n = keys.length;
+    const angleOf = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / n;
+    const pt = (i, frac) => ({
+      x: cx + Math.cos(angleOf(i)) * R * frac,
+      y: cy + Math.sin(angleOf(i)) * R * frac
+    });
+
+    const ringsSvg = [0.33, 0.66, 1].map((f) => {
+      const pts = keys.map((_, i) => {
+        const p = pt(i, f);
+        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+      }).join(' ');
+      return `<polygon points="${pts}" fill="none" stroke="var(--border)" stroke-width="1" />`;
+    }).join('');
+
+    const spokesSvg = keys.map((k, i) => {
+      const pOuter = pt(i, 1);
+      const pLbl = pt(i, 1.24);
+      const anchor = Math.abs(pLbl.x - cx) < 8 ? 'middle' : (pLbl.x > cx ? 'start' : 'end');
+      return `
+        <line x1="${cx}" y1="${cy}" x2="${pOuter.x.toFixed(1)}" y2="${pOuter.y.toFixed(1)}" stroke="var(--border)" stroke-width="1" />
+        <text x="${pLbl.x.toFixed(1)}" y="${(pLbl.y + 3).toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="700" fill="var(--text-muted)">${shortLabels[k]}</text>
+      `;
+    }).join('');
+
+    const dataPts = keys.map((_, i) => pt(i, Math.max(0.08, vals[i] / maxV)));
+    const polyPts = dataPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const dotsSvg = dataPts.map((p, i) =>
+      `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${vals[i] > 0 ? 3.5 : 2}" fill="${vals[i] > 0 ? 'var(--accent)' : 'var(--border-strong)'}" stroke="var(--surface)" stroke-width="1.5" />`
+    ).join('');
+
+    wrap.innerHTML = `
+      <svg viewBox="0 0 260 216">
+        ${ringsSvg}
+        ${spokesSvg}
+        <polygon points="${polyPts}" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" />
+        ${dotsSvg}
+      </svg>
+    `;
   }
 
   function renderSelectedChartPointInfo(ex, points) {
@@ -2249,12 +2687,12 @@ import {
   }
 
   function renderHeatmap() {
-    const dayTypeMap = new Map();
+    const daySessionsMap = new Map();
     sessions.forEach((s) => {
       const key = getLocalDateKey(s.started_at);
       if (!key) return;
-      const meta = parseSessionMeta(s);
-      dayTypeMap.set(key, meta.plan || 'other');
+      if (!daySessionsMap.has(key)) daySessionsMap.set(key, []);
+      daySessionsMap.get(key).push(s);
     });
 
     const today = new Date();
@@ -2263,21 +2701,70 @@ import {
     const start = new Date(today);
     start.setDate(today.getDate() - dayOfWeek - 15 * 7);
 
+    const MONTHS = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
+    let monthsHtml = '';
     let colsHtml = '';
+    let lastMonth = -1;
+    let totalInWindow = 0;
+
     for (let w = 0; w < 16; w++) {
+      const weekFirst = new Date(start);
+      weekFirst.setDate(start.getDate() + w * 7);
+      const m = weekFirst.getMonth();
+      monthsHtml += `<div>${m !== lastMonth ? MONTHS[m] : ''}</div>`;
+      lastMonth = m;
+
       let cellsHtml = '';
       for (let d = 0; d < 7; d++) {
         const cur = new Date(start);
         cur.setDate(start.getDate() + w * 7 + d);
         const key = getLocalDateKey(cur);
-        const type = dayTypeMap.get(key);
+        const daySess = daySessionsMap.get(key) || [];
+        totalInWindow += daySess.length;
+        const primary = daySess.find((s) => {
+          const p = parseSessionMeta(s).plan;
+          return p === 'A' || p === 'B';
+        }) || daySess[0] || null;
+        const type = primary ? (parseSessionMeta(primary).plan || 'other') : '';
         const cls = type ? `type-${type}` : '';
-        const typeLabel = type === 'M' ? 'Séance Maison' : (type ? `Séance ${type}` : '');
-        cellsHtml += `<div class="heatmap-cell ${cls}" title="${key}${typeLabel ? ' • ' + typeLabel : ''}"></div>`;
+        const isSel = selectedHeatmapDate === key;
+        const typeLabel = daySess.map((s) => s.name).join(' + ');
+        cellsHtml += `<div class="heatmap-cell ${cls} ${isSel ? 'selected' : ''}" data-hmap-date="${key}" title="${key}${typeLabel ? ' • ' + escapeHtml(typeLabel) : ''}"></div>`;
       }
       colsHtml += `<div class="heatmap-col">${cellsHtml}</div>`;
     }
-    $('statsHeatmap').innerHTML = `<div class="heatmap-grid">${colsHtml}</div>`;
+
+    const badge = $('statsHeatmapBadge');
+    if (badge) {
+      badge.textContent = `${totalInWindow} séance${totalInWindow > 1 ? 's' : ''} / 16 sem.`;
+    }
+
+    const infoEl = $('statsHeatmapInfo');
+    if (infoEl) {
+      if (selectedHeatmapDate) {
+        const daySess = daySessionsMap.get(selectedHeatmapDate) || [];
+        const dateLabel = formatDateFr(selectedHeatmapDate + 'T12:00:00');
+        const detail = daySess.length
+          ? daySess.map((s) => `${s.name} (${formatMinutes(s.duration_seconds)})`).join(' • ')
+          : 'Jour de repos';
+        infoEl.classList.remove('hidden');
+        infoEl.innerHTML = `<strong>${escapeHtml(dateLabel)}</strong><span class="og-label-sm">${escapeHtml(detail)}</span>`;
+      } else {
+        infoEl.classList.add('hidden');
+      }
+    }
+
+    $('statsHeatmap').innerHTML = `
+      <div class="heatmap-outer">
+        <div class="heatmap-days-axis">
+          <div></div><div>L</div><div>M</div><div>M</div><div>J</div><div>V</div><div>S</div><div>D</div>
+        </div>
+        <div>
+          <div class="heatmap-months-row">${monthsHtml}</div>
+          <div class="heatmap-grid">${colsHtml}</div>
+        </div>
+      </div>
+    `;
   }
 
   /* ═══════════════════════════════════════════════
@@ -3409,6 +3896,7 @@ import {
       btn.addEventListener('click', () => {
         statsScope = btn.dataset.scope;
         selectedChartPointIdx = null;
+        selectedOverviewIdx = null;
         renderStatsView();
       });
     });
@@ -3417,6 +3905,33 @@ import {
         statsPeriod = btn.dataset.period;
         renderStatsView();
       });
+    });
+    document.querySelectorAll('#statsOverviewGranBar .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        statsOverviewGran = btn.dataset.gran;
+        selectedOverviewIdx = null;
+        renderOverviewTimeSeries();
+      });
+    });
+    document.querySelectorAll('#statsOverviewMetricBar .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        statsOverviewMetric = btn.dataset.ometric;
+        selectedOverviewIdx = null;
+        renderOverviewTimeSeries();
+      });
+    });
+    $('statsOverviewChart')?.addEventListener('click', (e) => {
+      const bar = e.target.closest('[data-overview-bar]');
+      if (!bar) return;
+      selectedOverviewIdx = Number(bar.dataset.overviewBar);
+      renderOverviewTimeSeries();
+    });
+    $('statsHeatmap')?.addEventListener('click', (e) => {
+      const cell = e.target.closest('[data-hmap-date]');
+      if (!cell) return;
+      const d = cell.dataset.hmapDate;
+      selectedHeatmapDate = selectedHeatmapDate === d ? null : d;
+      renderHeatmap();
     });
     document.querySelectorAll('#statsMetricBar .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {

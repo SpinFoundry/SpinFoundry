@@ -253,6 +253,66 @@
       <!-- KPI Grid -->
       <div class="grid-2" id="statsKpiGrid" style="margin-bottom:12px;"></div>
 
+      <!-- Weekly Goal Rings & Lifetime Milestones -->
+      <div class="og-card" id="statsGoalsCard">
+        <div class="og-card-header" style="margin-bottom:8px;">
+          <div>
+            <h2 class="og-h2">Objectifs de la semaine</h2>
+            <div class="og-label-sm">Cible : 2× Salle • 2× Maison • 10–15 min Cardio</div>
+          </div>
+          <span class="og-badge og-badge-ok" id="statsStreakBadge">🔥 0 sem.</span>
+        </div>
+        <div class="grid-3" id="statsWeeklyRings"></div>
+        <div class="lifetime-strip" id="statsLifetimeBar"></div>
+      </div>
+
+      <!-- General Time-Series Visuals (Frequency, Tonnage, Duration, Sets by Week / Month / Year) -->
+      <div class="og-card" id="statsOverviewCard">
+        <div class="og-card-header" style="margin-bottom:8px;">
+          <div>
+            <h2 class="og-h2">Évolution générale</h2>
+            <div class="og-label-sm">Fréquence, tonnage, durée &amp; séries (touchez une barre)</div>
+          </div>
+          <span class="og-badge og-badge-accent tabular" id="statsOverviewBadge">—</span>
+        </div>
+        <div class="seg-bar cols-3" id="statsOverviewGranBar" style="margin-bottom:8px;">
+          <button type="button" class="seg-btn active" data-gran="week">Par semaine</button>
+          <button type="button" class="seg-btn" data-gran="month">Par mois</button>
+          <button type="button" class="seg-btn" data-gran="year">Par année</button>
+        </div>
+        <div class="seg-bar" id="statsOverviewMetricBar" style="margin-bottom:10px;">
+          <button type="button" class="seg-btn active" data-ometric="frequency">Fréquence</button>
+          <button type="button" class="seg-btn" data-ometric="tonnage">Tonnage</button>
+          <button type="button" class="seg-btn" data-ometric="duration">Durée</button>
+          <button type="button" class="seg-btn" data-ometric="sets">Séries</button>
+        </div>
+        <div id="statsOverviewPointInfo" class="chart-point-info hidden"></div>
+        <div id="statsOverviewChart" style="width:100%;overflow:hidden;"></div>
+        <div id="statsOverviewLegend" class="chart-legend-row"></div>
+      </div>
+
+      <!-- Distribution Donut & Favorite Weekdays -->
+      <div class="stats-duo-grid">
+        <div class="og-card" style="margin-bottom:0;">
+          <div class="og-card-header" style="margin-bottom:8px;">
+            <div>
+              <h2 class="og-h2">Répartition</h2>
+              <div class="og-label-sm">Sur la période sélectionnée</div>
+            </div>
+          </div>
+          <div id="statsDonutWrap"></div>
+        </div>
+        <div class="og-card" style="margin-bottom:0;">
+          <div class="og-card-header" style="margin-bottom:8px;">
+            <div>
+              <h2 class="og-h2">Jours favoris</h2>
+              <div class="og-label-sm">Habitude hebdomadaire (historique)</div>
+            </div>
+          </div>
+          <div id="statsWeekdayWrap"></div>
+        </div>
+      </div>
+
       <!-- Exercise Progression Chart -->
       <div class="og-card">
         <div class="og-card-header">
@@ -291,26 +351,29 @@
         <div id="statsPrTableWrap" class="pr-table-wrap"></div>
       </div>
 
-      <!-- Volume by Chain + Pull/Push Ratio -->
+      <!-- Volume by Chain + Pull/Push Ratio + Muscle Radar -->
       <div class="og-card" id="statsChainCard">
         <div class="og-card-header">
           <div>
-            <h2 class="og-h2">Volume par chaîne musculaire</h2>
+            <h2 class="og-h2">Équilibre musculaire</h2>
             <div class="og-label-sm">Séries validées sur la période</div>
           </div>
           <span class="og-badge" id="pullPushBadge">Ratio Tirage/Poussée : —</span>
         </div>
+        <div id="statsChainRadar" class="radar-wrap"></div>
         <div id="statsChainBars"></div>
       </div>
 
       <!-- Activity Heatmap -->
       <div class="og-card">
-        <div class="og-card-header">
+        <div class="og-card-header" style="margin-bottom:8px;">
           <div>
             <h2 class="og-h2">Régularité (16 semaines)</h2>
-            <div class="og-label-sm">Bleu = Séance A • Vert = Séance B • Violet = Maison</div>
+            <div class="og-label-sm">Bleu = A • Vert = B • Violet = Maison (touchez un jour)</div>
           </div>
+          <span class="og-badge tabular" id="statsHeatmapBadge">—</span>
         </div>
+        <div id="statsHeatmapInfo" class="chart-point-info hidden"></div>
         <div id="statsHeatmap"></div>
       </div>
     </section>
