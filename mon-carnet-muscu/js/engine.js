@@ -5,6 +5,8 @@ import {
   getCanonicalExerciseKey,
   findPlanExercise,
   formatBandLabel,
+  formatCardioSummary,
+  getCardioSetBpm,
   parseSessionMeta
 } from './plans.js';
 
@@ -248,15 +250,19 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repMin = ex.repMin || 10;
     const repMax = ex.repMax || 15;
     const totalLastMin = lastSets.reduce((acc, s) => acc + (Number(s.reps) || 0), 0);
+    const lastMeta = parseSessionMeta(latest.session);
+    const maxWatts = Math.max(0, ...lastSets.map((s) => Math.round(Number(s.weight_kg) || 0)));
+    const maxBpm = Math.max(0, ...lastSets.map((s) => getCardioSetBpm(lastMeta, s)));
+    const summaryStr = formatCardioSummary(totalLastMin, maxWatts, maxBpm);
     const hitGoal = totalLastMin >= repMin;
     return {
       status: hitGoal ? 'Objectif atteint' : 'À allonger',
       badgeType: hitGoal ? 'ok' : 'accent',
       showBanner: false,
       title: '',
-      reason: `Dernier cardio : ${totalLastMin} min (cible ${repMin}–${repMax} min • ≥ 1×/semaine).`,
+      reason: `Dernier cardio : ${summaryStr} (cible ${repMin}–${repMax} min • ≥ 1×/semaine).`,
       actionLabel: '',
-      suggestedWeight: 0,
+      suggestedWeight: maxWatts > 0 ? maxWatts : 0,
       suggestedReps: Math.max(repMin, Math.min(repMax, totalLastMin || repMin)),
       stepKg: 0,
       trendPerMonth,
@@ -557,12 +563,15 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
 export function getPreviousExerciseData(sessions, allSets, plans, exerciseId) {
   const hist = getExerciseSessionHistory(sessions, allSets, exerciseId);
   if (hist.length === 0) {
-    return { lastSets: [], advice: analyzeExerciseProgression(sessions, allSets, plans, exerciseId) };
+    return { lastSets: [], lastBpms: [], advice: analyzeExerciseProgression(sessions, allSets, plans, exerciseId) };
   }
   const latest = hist[hist.length - 1];
   const sortedSets = [...latest.sets].sort((a, b) => a.set_number - b.set_number);
+  const lastMeta = parseSessionMeta(latest.session);
+  const lastBpms = sortedSets.map((s) => getCardioSetBpm(lastMeta, s));
   return {
     lastSets: sortedSets,
+    lastBpms,
     advice: analyzeExerciseProgression(sessions, allSets, plans, exerciseId),
     lastDate: latest.session.started_at
   };
@@ -897,6 +906,8 @@ export function computeCardioStatus(sessions, allSets, plans, nowMs = Date.now()
     const ex = findPlanExercise(plans, st.exercise_id);
     const canon = getCanonicalExerciseKey(st.exercise_id);
     const isCardio = canon === 'cardio_z2_shared'
+      || canon === 'cardio_stairs_shared'
+      || ex?.isCardio
       || ex?.chain === 'cardio'
       || (ex?.isMinutes && /cardio/i.test(ex?.name || ''));
     if (!isCardio) return;

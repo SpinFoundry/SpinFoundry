@@ -58,7 +58,16 @@ export const BODYWEIGHT_EXERCISE_IDS = new Set([
 
 export const MINUTES_EXERCISE_IDS = new Set([
   'a_cardio_z2_opt',
-  'b_cardio_z2_opt'
+  'b_cardio_z2_opt',
+  'a_cardio_stairs_opt',
+  'b_cardio_stairs_opt'
+]);
+
+export const CARDIO_EXERCISE_IDS = new Set([
+  'a_cardio_z2_opt',
+  'b_cardio_z2_opt',
+  'a_cardio_stairs_opt',
+  'b_cardio_stairs_opt'
 ]);
 
 export const DEFAULT_PLANS = {
@@ -230,9 +239,24 @@ export const DEFAULT_PLANS = {
         priority: 'Option',
         chain: 'cardio',
         sets: 1, repMin: 10, repMax: 15, defaultReps: 12, restSec: 0,
-        isAssisted: false, isTimed: true, isMinutes: true, perSide: false, isBand: false, isBodyweight: false,
-        cue: 'Allure conversationnelle (Zone 2 : respiration nasale ou phrases courtes possibles, ~65–75 % FC max). Idéal en fin de séance avant le sauna : marche inclinée, vélo ou rameur souple. Objectif : ≥ 1×/semaine.',
-        note: 'Tapis incliné / Vélo · 10–15 min'
+        isAssisted: false, isTimed: true, isMinutes: true, isCardio: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Allure conversationnelle (Zone 2 : respiration nasale ou phrases courtes possibles, ~65–75 % FC max). En fin de session, note : temps (min), énergie (W) et BPM moyen. Objectif : ≥ 1×/semaine.',
+        note: 'Tapis incliné / Vélo · 10–15 min',
+        variants: [
+          {
+            id: 'a_cardio_z2_opt',
+            label: 'Tapis / Vélo / Rameur',
+            name: 'Cardio Zone 2 (tapis incliné, vélo, rameur)',
+            note: 'Tapis incliné / Vélo · 10–15 min'
+          },
+          {
+            id: 'a_cardio_stairs_opt',
+            label: 'Escalier',
+            name: 'Cardio — Machine escalier',
+            note: 'Machine escalier · 10–15 min',
+            cue: 'Rythme régulier, buste droit sans s’écraser sur les rampes (protège L5-S1 et épaules). En fin de session, note : temps (min), énergie (W) et BPM moyen.'
+          }
+        ]
       }
     ]
   },
@@ -383,9 +407,24 @@ export const DEFAULT_PLANS = {
         priority: 'Option',
         chain: 'cardio',
         sets: 1, repMin: 10, repMax: 15, defaultReps: 12, restSec: 0,
-        isAssisted: false, isTimed: true, isMinutes: true, perSide: false, isBand: false, isBodyweight: false,
-        cue: 'Allure conversationnelle (Zone 2 : respiration nasale ou phrases courtes possibles, ~65–75 % FC max). Idéal en fin de séance avant le sauna : marche inclinée, vélo ou rameur souple. Objectif : ≥ 1×/semaine.',
-        note: 'Tapis incliné / Vélo · 10–15 min'
+        isAssisted: false, isTimed: true, isMinutes: true, isCardio: true, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Allure conversationnelle (Zone 2 : respiration nasale ou phrases courtes possibles, ~65–75 % FC max). En fin de session, note : temps (min), énergie (W) et BPM moyen. Objectif : ≥ 1×/semaine.',
+        note: 'Tapis incliné / Vélo · 10–15 min',
+        variants: [
+          {
+            id: 'b_cardio_z2_opt',
+            label: 'Tapis / Vélo / Rameur',
+            name: 'Cardio Zone 2 (tapis incliné, vélo, rameur)',
+            note: 'Tapis incliné / Vélo · 10–15 min'
+          },
+          {
+            id: 'b_cardio_stairs_opt',
+            label: 'Escalier',
+            name: 'Cardio — Machine escalier',
+            note: 'Machine escalier · 10–15 min',
+            cue: 'Rythme régulier, buste droit sans s’écraser sur les rampes (protège L5-S1 et épaules). En fin de session, note : temps (min), énergie (W) et BPM moyen.'
+          }
+        ]
       }
     ]
   },
@@ -703,7 +742,9 @@ export const EXERCISE_ALIASES = {
   a_dead_hang: 'dead_hang_shared',
   b_dead_hang: 'dead_hang_shared',
   a_cardio_z2_opt: 'cardio_z2_shared',
-  b_cardio_z2_opt: 'cardio_z2_shared'
+  b_cardio_z2_opt: 'cardio_z2_shared',
+  a_cardio_stairs_opt: 'cardio_stairs_shared',
+  b_cardio_stairs_opt: 'cardio_stairs_shared'
 };
 
 export const PRESET_EXERCISE_LIBRARY = [
@@ -822,9 +863,14 @@ export function hydratePlanDefaults(plans) {
         ex.block = legacyBlockMapB[ex.id];
       }
     });
-    if (!listB.some((e) => e.id === 'b_cardio_z2_opt')) {
-      const defCardioB = DEFAULT_PLANS.B.exercises.find((e) => e.id === 'b_cardio_z2_opt');
+    const defCardioB = DEFAULT_PLANS.B.exercises.find((e) => e.id === 'b_cardio_z2_opt');
+    const curCardioB = listB.find((e) => e.id === 'b_cardio_z2_opt');
+    if (!curCardioB) {
       if (defCardioB) listB.push(JSON.parse(JSON.stringify(defCardioB)));
+    } else if (defCardioB && (!Array.isArray(curCardioB.variants) || curCardioB.variants.length < 2)) {
+      curCardioB.variants = JSON.parse(JSON.stringify(defCardioB.variants));
+      if (curCardioB.note) curCardioB.variants[0].note = curCardioB.note;
+      if (curCardioB.name) curCardioB.variants[0].name = curCardioB.name;
     }
   }
 
@@ -865,9 +911,14 @@ export function hydratePlanDefaults(plans) {
     } else if (existingSuitcase.hasWeight === undefined) {
       existingSuitcase.hasWeight = true;
     }
-    if (!listA.some((e) => e.id === 'a_cardio_z2_opt')) {
-      const defCardioA = DEFAULT_PLANS.A.exercises.find((e) => e.id === 'a_cardio_z2_opt');
+    const defCardioA = DEFAULT_PLANS.A.exercises.find((e) => e.id === 'a_cardio_z2_opt');
+    const curCardioA = listA.find((e) => e.id === 'a_cardio_z2_opt');
+    if (!curCardioA) {
       if (defCardioA) listA.push(JSON.parse(JSON.stringify(defCardioA)));
+    } else if (defCardioA && (!Array.isArray(curCardioA.variants) || curCardioA.variants.length < 2)) {
+      curCardioA.variants = JSON.parse(JSON.stringify(defCardioA.variants));
+      if (curCardioA.note) curCardioA.variants[0].note = curCardioA.note;
+      if (curCardioA.name) curCardioA.variants[0].name = curCardioA.name;
     }
   }
 
@@ -940,6 +991,9 @@ export function hydratePlanDefaults(plans) {
       if (MINUTES_EXERCISE_IDS.has(ex.id) && ex.isMinutes === undefined) {
         ex.isMinutes = true;
       }
+      if ((CARDIO_EXERCISE_IDS.has(ex.id) || ex.chain === 'cardio') && ex.isCardio === undefined) {
+        ex.isCardio = true;
+      }
     });
   });
 }
@@ -990,16 +1044,20 @@ export function inferPlanFromName(name) {
 }
 
 export function parseSessionMeta(session) {
-  if (!session) return { plan: null, sauna: false, options: false, text: '' };
+  if (!session) return { plan: null, sauna: false, options: false, text: '', cardioBpm: {} };
   const raw = session.notes || '';
   if (raw.startsWith('{')) {
     try {
       const parsed = JSON.parse(raw);
+      const cardioBpm = (parsed.cardioBpm && typeof parsed.cardioBpm === 'object' && !Array.isArray(parsed.cardioBpm))
+        ? parsed.cardioBpm
+        : {};
       return {
         plan: parsed.plan || inferPlanFromName(session.name),
         sauna: Boolean(parsed.sauna),
         options: Boolean(parsed.options),
-        text: parsed.text || ''
+        text: parsed.text || '',
+        cardioBpm
       };
     } catch (_) { /* fallback below */ }
   }
@@ -1007,8 +1065,27 @@ export function parseSessionMeta(session) {
     plan: inferPlanFromName(session.name),
     sauna: false,
     options: false,
-    text: raw
+    text: raw,
+    cardioBpm: {}
   };
+}
+
+export function getCardioSetBpm(sessionMeta, set) {
+  if (!sessionMeta?.cardioBpm || !set) return 0;
+  const key = `${set.exercise_id}:${set.set_number || 1}`;
+  const val = Number(sessionMeta.cardioBpm[key]);
+  return Number.isFinite(val) && val > 0 ? Math.round(val) : 0;
+}
+
+export function formatCardioSummary(minutes, watts, bpm) {
+  const parts = [];
+  const m = Math.round(Number(minutes) || 0);
+  const w = Math.round(Number(watts) || 0);
+  const b = Math.round(Number(bpm) || 0);
+  if (m > 0) parts.push(`${m} min`);
+  if (w > 0) parts.push(`${w} W`);
+  if (b > 0) parts.push(`${b} bpm`);
+  return parts.length ? parts.join(' · ') : '—';
 }
 
 export function generateUid(prefix) {
@@ -1071,10 +1148,16 @@ export function formatBandLabel(val, withDot = false) {
   return withDot ? `${info.dot} ${info.label}` : info.label;
 }
 
-export function formatPrevSetText(ex, prevSet) {
+export function formatPrevSetText(ex, prevSet, prevBpm = 0) {
   if (!prevSet) return '—';
   if (ex?.isMinutes) {
-    return `${prevSet.reps} min`;
+    const m = Math.round(Number(prevSet.reps) || 0);
+    const w = Math.round(Number(prevSet.weight_kg) || 0);
+    const b = Math.round(Number(prevBpm) || 0);
+    if (w > 0 && b > 0) return `${m}m·${w}W·${b}`;
+    if (w > 0) return `${m}m·${w}W`;
+    if (b > 0) return `${m}m·${b}bpm`;
+    return `${m} min`;
   }
   if (ex?.isTimed) {
     const w = Number(prevSet.weight_kg) || 0;

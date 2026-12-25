@@ -20,6 +20,8 @@ import {
   formatTargetRange,
   getBandInfo,
   formatBandLabel,
+  getCardioSetBpm,
+  formatCardioSummary,
   formatPrevSetText,
   formatRest,
   findPlanExercise,
@@ -78,6 +80,7 @@ import {
   let statsScope = 'gym'; // 'gym' | 'M' | 'all'
   let statsPeriod = 'month';
   let statsMetric = 'weight'; // 'weight' | '1rm' | 'volume'
+  let statsCardioMetric = 'minutes'; // 'minutes' | 'watts' | 'bpm'
   let selectedChartPointIdx = null;
   let historyFilter = 'all';
   let selectedStatsExoId = 'a_incline_press';
@@ -195,6 +198,7 @@ import {
       if (wEx.hasWeight === undefined && pEx?.hasWeight) wEx.hasWeight = true;
       if (wEx.isBodyweight === undefined && pEx?.isBodyweight) wEx.isBodyweight = true;
       if (wEx.isMinutes === undefined && pEx?.isMinutes) wEx.isMinutes = true;
+      if (wEx.isCardio === undefined && (pEx?.isCardio || pEx?.chain === 'cardio')) wEx.isCardio = true;
       if (wEx.altPair === undefined && pEx?.altPair) {
         wEx.altPair = JSON.parse(JSON.stringify(pEx.altPair));
       }
@@ -482,17 +486,22 @@ import {
       const prev = getPreviousExerciseData(sessions, allSets, plans, activeId);
       const sets = [];
       const fallbackWeight = (ex.isBodyweight || (ex.isTimed && !ex.hasWeight))
-        ? '0'
+        ? (ex.isCardio ? '' : '0')
         : (ex.isBand
             ? String(ex.defaultWeight || 1)
             : (ex.defaultWeight !== undefined && ex.defaultWeight !== null ? String(ex.defaultWeight) : ''));
       const fallbackReps = String(ex.defaultReps || ex.repMin || 10);
       for (let i = 0; i < (ex.sets || 3); i++) {
         const prevSet = prev.lastSets[i] || prev.lastSets[prev.lastSets.length - 1] || null;
+        const prevBpm = prev.lastBpms?.[i] || prev.lastBpms?.[prev.lastBpms.length - 1] || 0;
+        const initWeight = prevSet
+          ? ((ex.isCardio && !(Number(prevSet.weight_kg) > 0)) ? '' : String(prevSet.weight_kg))
+          : fallbackWeight;
         sets.push({
-          weight_kg: prevSet ? String(prevSet.weight_kg) : fallbackWeight,
+          weight_kg: initWeight,
           reps: prevSet ? String(prevSet.reps) : fallbackReps,
-          prevText: formatPrevSetText(ex, prevSet),
+          bpm: prevBpm > 0 ? String(prevBpm) : '',
+          prevText: formatPrevSetText(ex, prevSet, prevBpm),
           done: false,
           warmup: false,
           completed_at: null,
@@ -513,6 +522,7 @@ import {
         isAssisted: Boolean(ex.isAssisted),
         isTimed: Boolean(ex.isTimed),
         isMinutes: Boolean(ex.isMinutes),
+        isCardio: Boolean(ex.isCardio || ex.chain === 'cardio'),
         isBand: Boolean(ex.isBand),
         isBodyweight: Boolean(ex.isBodyweight),
         hasWeight: Boolean(ex.hasWeight),
@@ -609,7 +619,10 @@ import {
   function isCardioExercise(ex) {
     if (!ex) return false;
     const canon = getCanonicalExerciseKey(ex.planExerciseId || ex.exerciseId || ex.id);
-    return canon === 'cardio_z2_shared' || ex.chain === 'cardio';
+    return canon === 'cardio_z2_shared'
+      || canon === 'cardio_stairs_shared'
+      || Boolean(ex.isCardio)
+      || ex.chain === 'cardio';
   }
 
   function isCardioCompletedInActiveWorkout() {
@@ -628,7 +641,10 @@ import {
     if (!doneSets.length) return 'Échauffement validé';
     if (ex.isMinutes) {
       const totalM = doneSets.reduce((acc, s) => acc + (parseInt(s.reps, 10) || 0), 0);
-      return doneSets.length > 1 ? `${doneSets.length} blocs · ${totalM} min` : `${totalM} min`;
+      const maxW = Math.max(0, ...doneSets.map((s) => Math.round(parseFloat(s.weight_kg) || 0)));
+      const maxB = Math.max(0, ...doneSets.map((s) => Math.round(parseInt(s.bpm, 10) || 0)));
+      const summary = formatCardioSummary(totalM, maxW, maxB);
+      return doneSets.length > 1 ? `${doneSets.length} blocs · ${summary}` : summary;
     }
     if (ex.isTimed) {
       const maxS = Math.max(...doneSets.map((s) => parseInt(s.reps, 10) || 0));
@@ -819,7 +835,34 @@ import {
         }
       }
 
-      return `
+      const cardioMetricsHtml = (isCardioExercise(ex) && ex.isMinutes)
+        ? `<div class="cardio-metrics-row" aria-label="Bilan fin de session cardio">
+            <label class="cardio-metric-field">
+              <span class="cardio-metric-label">⚡ Énergie / Puissance</span>
+              <div class="cardio-metric-input-wrap">
+                <input type="number" step="1" min="0" inputmode="numeric"
+                  class="og-input og-input-num"
+                  placeholder="ex: 145"
+                  value="${escapeHtml(s.weight_kg && Number(s.weight_kg) > 0 ? s.weight_kg : '')}"
+                  data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">
+                <span class="cardio-metric-unit">W</span>
+              </div>
+            </label>
+            <label class="cardio-metric-field">
+              <span class="cardio-metric-label">❤️ BPM moyen</span>
+              <div class="cardio-metric-input-wrap">
+                <input type="number" step="1" min="0" max="240" inputmode="numeric"
+                  class="og-input og-input-num"
+                  placeholder="ex: 138"
+                  value="${escapeHtml(s.bpm && Number(s.bpm) > 0 ? s.bpm : '')}"
+                  data-ex="${exIdx}" data-set="${sIdx}" data-field="bpm">
+                <span class="cardio-metric-unit">bpm</span>
+              </div>
+            </label>
+          </div>`
+        : '';
+
+      const rowHtml = `
         <div class="set-grid-row ${gridModeClass} ${s.warmup ? 'warmup' : ''} ${s.done ? 'done' : ''}">
           <button type="button" class="set-num-btn ${s.warmup ? 'is-warmup' : ''}" data-toggle-warmup="${exIdx}:${sIdx}" title="Basculer série d’échauffement (W)">${badgeLabel}</button>
           <div class="set-prev">${s.warmup ? 'Échauf.' : escapeHtml(s.prevText)}</div>
@@ -837,6 +880,9 @@ import {
           </button>
         </div>
       `;
+      return cardioMetricsHtml
+        ? `<div class="cardio-set-wrap">${rowHtml}${cardioMetricsHtml}</div>`
+        : rowHtml;
     }).join('');
 
     const canSkip = ex.priority === 'Option' || Boolean(ex.altPair);
@@ -1501,15 +1547,21 @@ import {
     const durationSeconds = Math.max(60, Math.floor((Date.now() - new Date(activeWorkout.started_at).getTime()) / 1000));
 
     const setsToSave = [];
+    const cardioBpmMap = {};
     activeWorkout.exercises.forEach((ex) => {
       let num = 1;
       ex.sets.forEach((s) => {
         if (!s.done) return;
+        const setNum = num++;
+        const bpmVal = parseInt(s.bpm, 10) || 0;
+        if (isCardioExercise(ex) && bpmVal > 0) {
+          cardioBpmMap[`${ex.exerciseId}:${setNum}`] = bpmVal;
+        }
         setsToSave.push({
           id: generateUid('set'),
           session_id: activeWorkout.id,
           exercise_id: ex.exerciseId,
-          set_number: num++,
+          set_number: setNum,
           weight_kg: parseFloat(s.weight_kg) || 0,
           reps: parseInt(s.reps, 10) || 0,
           is_failure: 0,
@@ -1533,6 +1585,9 @@ import {
       options: didAnyOption,
       text: $('finishNotesInput').value.trim()
     };
+    if (Object.keys(cardioBpmMap).length > 0) {
+      metaPayload.cardioBpm = cardioBpmMap;
+    }
 
     const newSession = {
       id: activeWorkout.id,
@@ -1870,7 +1925,9 @@ import {
     }
     const p = points[selectedChartPointIdx];
     const setsDetail = p.rawSets.map((s) => {
-      if (ex.isMinutes) return `${s.reps} min`;
+      if (ex.isMinutes) {
+        return formatCardioSummary(s.reps, s.weight_kg, s._bpm || 0);
+      }
       if (ex.isTimed) {
         const w = Number(s.weight_kg) || 0;
         return ex.hasWeight && w > 0 ? `${w}kg×${s.reps}s` : `${s.reps}s`;
@@ -1883,7 +1940,7 @@ import {
     const metricDisplay = ex.isBand ? formatBandLabel(p.metric, true) : `${p.metric} ${p.unit}`;
     let extraInfo = '';
     if (ex.isMinutes) {
-      extraInfo = `Durée : ${p.maxReps} min`;
+      extraInfo = formatCardioSummary(p.maxReps, p.bestWeight, p.maxBpm);
     } else if (ex.isTimed) {
       extraInfo = `Max : ${p.maxReps}s${ex.hasWeight && p.bestWeight > 0 ? ` • Charge max : ${p.bestWeight} kg` : ''}`;
     } else if (ex.isBand) {
@@ -1911,12 +1968,20 @@ import {
     const hist = getExerciseSessionHistory(sessions, allSets, exerciseId);
     const advice = analyzeExerciseProgression(sessions, allSets, plans, exerciseId, ex);
 
+    const isCardioStats = Boolean(ex.isMinutes && isCardioExercise(ex));
     const metricBar = $('statsMetricBar');
     if (metricBar) {
       const showMetricSwitch = !ex.isTimed && !ex.isAssisted && !ex.isBand && !ex.isBodyweight;
       metricBar.classList.toggle('hidden', !showMetricSwitch);
       metricBar.querySelectorAll('.seg-btn').forEach((b) => {
         b.classList.toggle('active', b.dataset.metric === statsMetric);
+      });
+    }
+    const cardioMetricBar = $('statsCardioMetricBar');
+    if (cardioMetricBar) {
+      cardioMetricBar.classList.toggle('hidden', !isCardioStats);
+      cardioMetricBar.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.cmetric === statsCardioMetric);
       });
     }
 
@@ -1956,16 +2021,28 @@ import {
       return;
     }
 
-    const activeMetric = (ex.isTimed || ex.isAssisted || ex.isBand || ex.isBodyweight) ? 'weight' : statsMetric;
-    const unit = ex.isMinutes ? 'min' : (ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg')));
+    const activeMetric = isCardioStats
+      ? statsCardioMetric
+      : ((ex.isTimed || ex.isAssisted || ex.isBand || ex.isBodyweight) ? 'weight' : statsMetric);
+    const unit = isCardioStats
+      ? (activeMetric === 'watts' ? 'W' : (activeMetric === 'bpm' ? 'bpm' : 'min'))
+      : (ex.isMinutes ? 'min' : (ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg'))));
 
     const points = hist.map((entry) => {
       let bestWeight = 0;
       let minWeight = Infinity;
       let best1RM = 0;
       let maxReps = 0;
+      let maxBpm = 0;
       let volume = 0;
-      const sortedRaw = [...entry.sets].sort((a, b) => a.set_number - b.set_number);
+      const entryMeta = parseSessionMeta(entry.session);
+      const sortedRaw = [...entry.sets]
+        .sort((a, b) => a.set_number - b.set_number)
+        .map((s) => {
+          const bpm = getCardioSetBpm(entryMeta, s);
+          if (bpm > maxBpm) maxBpm = bpm;
+          return isCardioStats ? { ...s, _bpm: bpm } : s;
+        });
       sortedRaw.forEach((s) => {
         const w = Number(s.weight_kg) || 0;
         const r = Number(s.reps) || 0;
@@ -1977,7 +2054,11 @@ import {
         volume += getSetTonnage(s, ex);
       });
       let metric = bestWeight;
-      if (ex.isTimed || ex.isBodyweight) metric = maxReps;
+      if (isCardioStats) {
+        if (activeMetric === 'watts') metric = Math.round(bestWeight);
+        else if (activeMetric === 'bpm') metric = maxBpm;
+        else metric = maxReps;
+      } else if (ex.isTimed || ex.isBodyweight) metric = maxReps;
       else if (ex.isAssisted) metric = minWeight === Infinity ? 0 : minWeight;
       else if (activeMetric === '1rm') metric = best1RM;
       else if (activeMetric === 'volume') metric = Math.round(volume);
@@ -1991,6 +2072,7 @@ import {
         minWeight: minWeight === Infinity ? 0 : minWeight,
         best1RM,
         maxReps,
+        maxBpm,
         volume,
         rawSets: sortedRaw
       };
@@ -2115,8 +2197,8 @@ import {
       const start = vals[0];
       const record = ex.isAssisted ? Math.min(...vals) : Math.max(...vals);
       const delta = Math.round((ex.isAssisted ? (start - record) : (record - start)) * 10) / 10;
-      const recordCarryW = ex.isTimed && ex.hasWeight
-        ? Math.max(...hist.flatMap((e) => e.sets.map((s) => Number(s.weight_kg) || 0)))
+      const recordCarryW = (ex.isTimed && ex.hasWeight) || (ex.isMinutes && isCardioExercise(ex))
+        ? Math.max(0, ...hist.flatMap((e) => e.sets.map((s) => Number(s.weight_kg) || 0)))
         : 0;
       return { ex, start, record, recordCarryW, delta, unit, advice };
     });
@@ -2142,9 +2224,11 @@ import {
               ? '—'
               : (r.ex.isBand
                   ? formatBandLabel(r.record, true)
-                  : (r.ex.isTimed && r.ex.hasWeight && r.recordCarryW > 0
-                      ? `${r.recordCarryW}kg·${r.record}s`
-                      : `${r.record} ${r.unit}`));
+                  : (r.ex.isMinutes && r.recordCarryW > 0
+                      ? `${r.record}m·${Math.round(r.recordCarryW)}W`
+                      : (r.ex.isTimed && r.ex.hasWeight && r.recordCarryW > 0
+                          ? `${r.recordCarryW}kg·${r.record}s`
+                          : `${r.record} ${r.unit}`)));
             const deltaStr = r.delta === null ? '—' : (r.ex.isBand ? (r.delta === 0 ? '0' : `${r.delta > 0 ? '+' : ''}${r.delta}`) : `${r.delta >= 0 ? '+' : ''}${r.delta}`);
             return `
               <tr class="pr-row ${isSel ? 'selected' : ''}" data-select-pr-exo="${escapeHtml(r.ex.id)}">
@@ -2310,7 +2394,7 @@ import {
         const summary = sets.map((s) => {
           let val = `${s.weight_kg}×${s.reps}`;
           if (ex?.isMinutes) {
-            val = `${s.reps} min`;
+            val = formatCardioSummary(s.reps, s.weight_kg, getCardioSetBpm(meta, s));
           } else if (ex?.isTimed) {
             const w = Number(s.weight_kg) || 0;
             val = ex?.hasWeight && w > 0 ? `${w}kg×${s.reps}s` : `${s.reps}s`;
@@ -2384,10 +2468,22 @@ import {
       const exName = ex ? ex.name : exId;
       const isBw = Boolean(ex?.isBodyweight);
       const isBand = Boolean(ex?.isBand);
-      const isTimedNoW = Boolean(ex?.isTimed && !ex?.hasWeight);
+      const isCardioEdit = Boolean(ex?.isMinutes && isCardioExercise(ex));
+      const isTimedNoW = Boolean(ex?.isTimed && !ex?.hasWeight && !isCardioEdit);
       const hideWeight = isBw || isTimedNoW;
 
       const rowsHtml = items.map(({ st, idx }) => {
+        if (isCardioEdit) {
+          return `
+            <div class="edit-sess-set-row cardio-edit">
+              <button type="button" class="set-num-btn ${st.is_warmup ? 'is-warmup' : ''}" data-es-warmup="${idx}" title="Basculer échauffement (W)">${st.is_warmup ? 'W' : st.set_number}</button>
+              <input type="number" step="1" min="0" inputmode="numeric" class="og-input tabular" value="${escapeHtml(st.reps)}" data-es-idx="${idx}" data-es-field="reps" placeholder="min" title="Temps (min)">
+              <input type="number" step="1" min="0" inputmode="numeric" class="og-input tabular" value="${escapeHtml(Number(st.weight_kg) > 0 ? st.weight_kg : '')}" data-es-idx="${idx}" data-es-field="weight_kg" placeholder="W" title="Énergie / Watts">
+              <input type="number" step="1" min="0" max="240" inputmode="numeric" class="og-input tabular" value="${escapeHtml(Number(st.bpm) > 0 ? st.bpm : '')}" data-es-idx="${idx}" data-es-field="bpm" placeholder="bpm" title="BPM moyen">
+              <button type="button" class="og-btn og-btn-xs og-btn-danger" data-es-del="${idx}" title="Supprimer cette série" style="padding:4px 6px;">×</button>
+            </div>
+          `;
+        }
         let weightControl = '';
         if (!hideWeight) {
           if (isBand) {
@@ -2423,7 +2519,7 @@ import {
     const meta = parseSessionMeta(sess);
     const sessSets = allSets
       .filter((st) => st.session_id === sessionId)
-      .map((st) => ({ ...st }))
+      .map((st) => ({ ...st, bpm: getCardioSetBpm(meta, st) || '' }))
       .sort((a, b) => a.exercise_id.localeCompare(b.exercise_id) || a.set_number - b.set_number);
 
     editSessionState = {
@@ -2457,9 +2553,15 @@ import {
 
     // Renumber sets per exercise while preserving real created_at timestamps
     const counters = new Map();
+    const cardioBpmMap = {};
     const updatedSets = editSessionState.sets.map((st) => {
       const nextNum = (counters.get(st.exercise_id) || 0) + 1;
       counters.set(st.exercise_id, nextNum);
+      const exObj = findPlanExercise(plans, st.exercise_id);
+      const bpmVal = parseInt(st.bpm, 10) || 0;
+      if (isCardioExercise(exObj) && bpmVal > 0) {
+        cardioBpmMap[`${st.exercise_id}:${nextNum}`] = bpmVal;
+      }
       return normalizeSetRecord({
         ...st,
         session_id: sessionId,
@@ -2478,6 +2580,9 @@ import {
       options: Boolean(editSessionState.options),
       text: $('editSessNotes').value.trim()
     };
+    if (Object.keys(cardioBpmMap).length > 0) {
+      metaPayload.cardioBpm = cardioBpmMap;
+    }
 
     const updatedSess = normalizeSessionRecord({
       ...orig,
@@ -2689,11 +2794,15 @@ import {
         ex.sets.forEach((s) => {
           if (s.warmup) return;
           const prevSet = prevData.lastSets[workIdx] || prevData.lastSets[prevData.lastSets.length - 1] || null;
+          const prevBpm = prevData.lastBpms?.[workIdx] || prevData.lastBpms?.[prevData.lastBpms.length - 1] || 0;
           workIdx++;
-          s.prevText = formatPrevSetText(ex, prevSet);
+          s.prevText = formatPrevSetText(ex, prevSet, prevBpm);
           if (!s.done) {
-            s.weight_kg = prevSet ? String(prevSet.weight_kg) : ((ex.isBodyweight || (ex.isTimed && !ex.hasWeight)) ? '0' : (ex.isBand ? '1' : ''));
+            s.weight_kg = prevSet
+              ? ((ex.isCardio && !(Number(prevSet.weight_kg) > 0)) ? '' : String(prevSet.weight_kg))
+              : ((ex.isBodyweight || (ex.isTimed && !ex.hasWeight)) ? (ex.isCardio ? '' : '0') : (ex.isBand ? '1' : ''));
             s.reps = prevSet ? String(prevSet.reps) : String(ex.repMin || 10);
+            s.bpm = prevBpm > 0 ? String(prevBpm) : '';
             s.customWeight = false;
           }
         });
@@ -3312,6 +3421,13 @@ import {
     document.querySelectorAll('#statsMetricBar .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         statsMetric = btn.dataset.metric;
+        selectedChartPointIdx = null;
+        renderExerciseProgression(selectedStatsExoId);
+      });
+    });
+    document.querySelectorAll('#statsCardioMetricBar .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        statsCardioMetric = btn.dataset.cmetric;
         selectedChartPointIdx = null;
         renderExerciseProgression(selectedStatsExoId);
       });

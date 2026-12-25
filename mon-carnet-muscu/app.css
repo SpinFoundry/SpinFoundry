@@ -1345,3 +1345,53 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   color: var(--text-muted);
   margin-top: 2px;
 }
+
+/* Cardio Session-End Metrics (Watts + Avg BPM) */
+.cardio-set-wrap {
+  margin-bottom: 6px;
+}
+.cardio-set-wrap .set-grid-row {
+  margin-bottom: 0;
+}
+.cardio-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.cardio-metric-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.cardio-metric-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+.cardio-metric-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cardio-metric-input-wrap .og-input-num {
+  height: 32px;
+  padding: 4px 6px;
+  font-size: 13px;
+  background: var(--surface);
+}
+.cardio-metric-unit {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--label);
+  flex-shrink: 0;
+}
+.edit-sess-set-row.cardio-edit {
+  grid-template-columns: 28px 1fr 1fr 1fr 30px;
+}
