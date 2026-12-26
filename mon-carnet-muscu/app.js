@@ -2807,10 +2807,10 @@ import {
           : `<span style="color:${cardioPulse.status === 'ok' ? 'var(--ok)' : 'var(--text-muted)'};font-weight:600;">${cardioPulse.daysSinceCardio === 0 ? 'Fait aujourd’hui' : `Il y a ${cardioPulse.daysSinceCardio} j`} (${cardioPulse.lastCardioMin} min)</span>`);
 
     const fmtTrend = (val) => {
-      if (val === null) return '<span style="color:var(--label);">—</span>';
-      if (val >= 2) return `<span style="color:var(--ok);">↗ +${val} %</span>`;
-      if (val <= -2) return `<span style="color:var(--warn);">↘ ${val} %</span>`;
-      return `<span style="color:var(--text-muted);">→ Stable</span>`;
+      if (val === null) return '<span style="color:var(--label);white-space:nowrap;">—</span>';
+      if (val >= 2) return `<span style="color:var(--ok);white-space:nowrap;">↗ +${val} %</span>`;
+      if (val <= -2) return `<span style="color:var(--warn);white-space:nowrap;">↘ ${val} %</span>`;
+      return `<span style="color:var(--text-muted);white-space:nowrap;">→ Stable</span>`;
     };
 
     pulseCard.innerHTML = `

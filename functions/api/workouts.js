@@ -121,33 +121,73 @@ export async function onRequestPost(context) {
       const startedIso = toIsoUtc(s.started_at);
       const endedIso = toIsoUtc(s.ended_at, startedIso);
       const sessionCreatedIso = toIsoUtc(s.created_at, endedIso);
-      statements.push(
-        db.prepare(`
-          INSERT INTO workout_sessions (id, user_id, name, started_at, ended_at, duration_seconds, notes, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET
-            name = excluded.name,
-            started_at = excluded.started_at,
-            ended_at = excluded.ended_at,
-            duration_seconds = excluded.duration_seconds,
-            notes = excluded.notes
-        `).bind(
-          s.id,
-          userId,
-          s.name || 'Séance de Musculation',
-          startedIso,
-          endedIso,
-          s.duration_seconds || 0,
-          s.notes || '',
-          sessionCreatedIso
-        )
+
+      // Check existing ownership so transferring anonymous_default -> named account succeeds atomically
+      const existingSess = await db
+        .prepare("SELECT user_id FROM workout_sessions WHERE id = ?")
+        .bind(s.id)
+        .first();
+
+      if (existingSess && existingSess.user_id !== userId && existingSess.user_id !== 'anonymous_default') {
+        return jsonResponse({ error: 'Session ID already belongs to another account' }, 409);
+      }
+
+      const claimingFromAnon = Boolean(
+        existingSess && existingSess.user_id === 'anonymous_default' && userId !== 'anonymous_default'
       );
 
-      // If sets are provided, delete previous sets for this session (for idempotency) and insert new ones
-      if (Array.isArray(body.sets) && body.sets.length > 0) {
+      if (claimingFromAnon) {
         statements.push(
-          db.prepare("DELETE FROM workout_sets WHERE session_id = ? AND user_id = ?").bind(s.id, userId)
+          db.prepare(`
+            UPDATE workout_sessions
+            SET user_id = ?, name = ?, started_at = ?, ended_at = ?, duration_seconds = ?, notes = ?
+            WHERE id = ? AND user_id = 'anonymous_default'
+          `).bind(
+            userId,
+            s.name || 'Séance de Musculation',
+            startedIso,
+            endedIso,
+            s.duration_seconds || 0,
+            s.notes || '',
+            s.id
+          )
         );
+      } else {
+        statements.push(
+          db.prepare(`
+            INSERT INTO workout_sessions (id, user_id, name, started_at, ended_at, duration_seconds, notes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              name = excluded.name,
+              started_at = excluded.started_at,
+              ended_at = excluded.ended_at,
+              duration_seconds = excluded.duration_seconds,
+              notes = excluded.notes
+          `).bind(
+            s.id,
+            userId,
+            s.name || 'Séance de Musculation',
+            startedIso,
+            endedIso,
+            s.duration_seconds || 0,
+            s.notes || '',
+            sessionCreatedIso
+          )
+        );
+      }
+
+      // If sets are provided, delete previous sets for this session (including anonymous_default when claiming) and insert new ones
+      if (Array.isArray(body.sets) && body.sets.length > 0) {
+        if (claimingFromAnon) {
+          statements.push(
+            db.prepare("DELETE FROM workout_sets WHERE session_id = ? AND user_id IN (?, 'anonymous_default')")
+              .bind(s.id, userId)
+          );
+        } else {
+          statements.push(
+            db.prepare("DELETE FROM workout_sets WHERE session_id = ? AND user_id = ?").bind(s.id, userId)
+          );
+        }
 
         for (const set of body.sets) {
           statements.push(

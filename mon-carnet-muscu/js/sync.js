@@ -121,7 +121,11 @@ export async function postSessionPayload(uid, session, sets) {
     headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
     body: JSON.stringify({ session, sets })
   });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
+  if (!res.ok) {
+    let detail = '';
+    try { detail = await res.text(); } catch (_) {}
+    throw new Error(`HTTP ${res.status}${detail ? ': ' + detail : ''}`);
+  }
 }
 
 export async function postPlanConfigPayload(uid, config) {
