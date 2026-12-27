@@ -361,7 +361,22 @@ export const DEFAULT_PLANS = {
         sets: 3, repMin: 10, repMax: 12, restSec: 45,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Montée supination, rotation en haut, descente pronation lente (~3 s). Pieds décalés.',
-        note: '~15-20% < marteau'
+        note: '~15-20% < marteau',
+        variants: [
+          {
+            id: 'b_zottman_curl',
+            label: 'Zottman (haltères)',
+            name: 'Curl Zottman (haltères)',
+            note: '~15-20% < marteau'
+          },
+          {
+            id: 'b_cable_biceps_curl',
+            label: 'Biceps poulie',
+            name: 'Biceps poulie basse',
+            note: 'Poulie basse · barre/corde',
+            cue: 'Poulie basse (barre EZ/droite ou corde), coudes fixes le long des côtes, buste gainé sans élan lombaire (L5-S1), contrôle sur la descente.'
+          }
+        ]
       },
       {
         id: 'b_plank_pull',
@@ -863,6 +878,14 @@ export function hydratePlanDefaults(plans) {
         ex.block = legacyBlockMapB[ex.id];
       }
     });
+    const defZottman = DEFAULT_PLANS.B.exercises.find((e) => e.id === 'b_zottman_curl');
+    const curZottman = listB.find((e) => e.id === 'b_zottman_curl');
+    if (curZottman && defZottman && (!Array.isArray(curZottman.variants) || curZottman.variants.length < 2)) {
+      curZottman.variants = JSON.parse(JSON.stringify(defZottman.variants));
+      if (curZottman.note) curZottman.variants[0].note = curZottman.note;
+      if (curZottman.name) curZottman.variants[0].name = curZottman.name;
+    }
+
     const defCardioB = DEFAULT_PLANS.B.exercises.find((e) => e.id === 'b_cardio_z2_opt');
     const curCardioB = listB.find((e) => e.id === 'b_cardio_z2_opt');
     if (!curCardioB) {
