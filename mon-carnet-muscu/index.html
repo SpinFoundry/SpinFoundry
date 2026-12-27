@@ -65,7 +65,7 @@
     </div>
   </header>
 
-  <div id="toast" class="og-toast hidden"></div>
+  <div id="toast" class="og-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- Main Views -->
   <main class="og-main">
@@ -112,7 +112,6 @@
               </p>
             </div>
           </div>
-          <div id="cardioReminderBox" class="hidden" style="margin: 10px 0 10px;"></div>
 
           <div class="grid-2" style="margin-top:10px;">
             <button type="button" class="og-btn og-btn-maison" id="btnStartM" style="padding:11px;">
@@ -145,6 +144,9 @@
             </div>
             <div class="cue-box" style="margin:0;">
               <strong>Sécurité L5-S1 :</strong> évitez de charger dans la 1re heure après le réveil. Pliez les genoux dos plat pour saisir/poser les haltères. Gêne mécanique tolérable ≤ 3/10 sans aggravation ; toute irradiation jambe/fesse impose un avis médical.
+            </div>
+            <div class="cue-box" style="margin:0;">
+              <strong>Sécurité Épaule droite :</strong> travaillez dans le plan scapulaire (~30° en avant), privilégiez les prises neutres et évitez l'extension arrière forcée sous charge. Si les Dips tiraillent, basculez en 1 tap sur la variante <em>Convergente neutre</em> ; stop immédiat sur pincement antérieur.
             </div>
             <div class="cue-box" style="margin:0;">
               <strong>Sauna :</strong> uniquement APRÈS la séance (15–20 min à 80–90 °C) + réhydratation immédiate (eau + sodium).
@@ -329,10 +331,11 @@
           <button type="button" class="seg-btn" data-metric="1rm">1RM estimé</button>
           <button type="button" class="seg-btn" data-metric="volume">Volume</button>
         </div>
-        <div class="seg-bar cols-3 hidden" id="statsCardioMetricBar" style="margin-bottom:10px;">
-          <button type="button" class="seg-btn active" data-cmetric="minutes">Temps (min)</button>
-          <button type="button" class="seg-btn" data-cmetric="watts">Énergie (W)</button>
-          <button type="button" class="seg-btn" data-cmetric="bpm">BPM moy.</button>
+        <div class="seg-bar hidden" id="statsCardioMetricBar" style="margin-bottom:10px;">
+          <button type="button" class="seg-btn active" data-cmetric="minutes">Temps</button>
+          <button type="button" class="seg-btn" data-cmetric="watts">Watts</button>
+          <button type="button" class="seg-btn" data-cmetric="bpm">BPM</button>
+          <button type="button" class="seg-btn" data-cmetric="efficiency">W/BPM</button>
         </div>
         <div id="statsExoAdvice" style="margin-bottom:10px;"></div>
         <div class="grid-3" id="statsExoKpis" style="margin-bottom:10px;"></div>
@@ -382,11 +385,12 @@
          VIEW 4 : HISTORIQUE & RÉGLAGES
          ═══════════════════════════════════════════════ -->
     <section id="view-history" class="hidden">
-      <div class="flex-between" style="margin-bottom:12px;">
+        <div class="flex-between" style="margin-bottom:12px;">
         <div>
           <h1 class="og-h1">Historique &amp; Réglages</h1>
           <p class="og-muted" style="margin:2px 0 0;">Journal des séances, thème openGym et sauvegarde.</p>
         </div>
+        <button type="button" class="og-btn og-btn-sm" id="btnJumpSettings" style="flex-shrink:0;">⚙️ Réglages</button>
       </div>
 
       <!-- Training Pulse Heuristic Card -->
@@ -404,7 +408,7 @@
       </div>
       <div id="historyList"></div>
 
-      <div class="og-section-label" style="margin-top:20px;">Préférences &amp; Sauvegarde</div>
+      <div class="og-section-label" id="historySettingsAnchor" style="margin-top:20px;">Préférences &amp; Sauvegarde</div>
       <!-- Appearance -->
       <div class="og-card">
         <div class="og-card-header">
@@ -476,8 +480,8 @@
   </nav>
 
   <!-- Timed Exercise Live Countdown Banner (Auto-chain + Audio + TTS) -->
-  <div class="timed-banner hidden" id="timedBanner">
-    <div class="flex-between" style="align-items:flex-start;gap:10px;">
+  <div class="timed-banner hidden" id="timedBanner" role="region" aria-label="Minuteur exercice">
+    <div class="flex-between" style="align-items:center;gap:10px;">
       <div style="min-width:0;flex:1;">
         <div class="flex-row flex-wrap" style="gap:6px;">
           <span class="og-badge og-badge-accent" id="timedPhaseBadge">PRÊT</span>
@@ -486,17 +490,15 @@
         <div class="og-label-sm" id="timedSubLabel" style="margin-top:3px;line-height:1.35;">Mise en place...</div>
         <div class="og-label-sm hidden" id="timedNextLabel" style="margin-top:3px;color:var(--accent);font-weight:700;"></div>
       </div>
-      <div class="flex-row" style="gap:8px;flex-shrink:0;">
-        <div class="timed-clock-big" id="timedClockDisplay">03</div>
-        <div class="timed-actions-col">
-          <button type="button" class="og-btn og-btn-xs" id="btnTimedPause">⏸ Pause</button>
-          <button type="button" class="og-btn og-btn-xs og-btn-primary" id="btnTimedSkipPhase">Suivant ⏭</button>
-          <button type="button" class="og-btn og-btn-xs og-btn-danger" id="btnTimedStop">Stop</button>
-        </div>
-      </div>
+      <div class="timed-clock-big" id="timedClockDisplay" style="flex-shrink:0;">03</div>
     </div>
     <div class="progress-track" style="margin-top:8px;">
       <div class="progress-fill" id="timedProgressFill" style="width:0%;"></div>
+    </div>
+    <div class="timed-actions-row">
+      <button type="button" class="og-btn og-btn-sm og-btn-danger" id="btnTimedStop">Stop</button>
+      <button type="button" class="og-btn og-btn-sm" id="btnTimedPause">⏸ Pause</button>
+      <button type="button" class="og-btn og-btn-sm og-btn-primary" id="btnTimedSkipPhase">Suivant ⏭</button>
     </div>
   </div>
 
@@ -518,7 +520,7 @@
   <!-- ═══════════════════════════════════════════════
        MODAL : TERMINER LA SÉANCE
        ═══════════════════════════════════════════════ -->
-  <div class="og-modal-backdrop hidden" id="modalFinish">
+  <div class="og-modal-backdrop hidden" id="modalFinish" role="dialog" aria-modal="true" aria-label="Bilan de la séance">
     <div class="og-modal">
       <div class="flex-between" style="margin-bottom:12px;">
         <h2 class="og-h2">Bilan de la séance</h2>
@@ -532,7 +534,7 @@
           <div style="font-size:13px;font-weight:700;">Sauna après séance</div>
           <div class="og-label-sm">15–20 min à 80–90 °C + eau &amp; sodium</div>
         </div>
-        <div class="og-switch" id="switchFinishSauna"></div>
+        <div class="og-switch" id="switchFinishSauna" role="switch" aria-checked="false" tabindex="0"></div>
       </label>
 
       <div class="field-group">
@@ -550,7 +552,7 @@
   <!-- ═══════════════════════════════════════════════
        MODAL : AJOUTER / MODIFIER UN EXERCICE DU PLAN
        ═══════════════════════════════════════════════ -->
-  <div class="og-modal-backdrop hidden" id="modalEditExo">
+  <div class="og-modal-backdrop hidden" id="modalEditExo" role="dialog" aria-modal="true" aria-label="Modifier l'exercice">
     <div class="og-modal">
       <div class="flex-between" style="margin-bottom:12px;">
         <h2 class="og-h2" id="modalEditExoTitle">Modifier l'exercice</h2>
@@ -678,7 +680,7 @@
   <!-- ═══════════════════════════════════════════════
        MODAL : AJOUTER UN EXERCICE PONCTUEL (SÉANCE EN COURS)
        ═══════════════════════════════════════════════ -->
-  <div class="og-modal-backdrop hidden" id="modalAddAdHoc">
+  <div class="og-modal-backdrop hidden" id="modalAddAdHoc" role="dialog" aria-modal="true" aria-label="Exercice ponctuel">
     <div class="og-modal">
       <div class="flex-between" style="margin-bottom:12px;">
         <h2 class="og-h2">Exercice ponctuel</h2>
@@ -739,7 +741,7 @@
   <!-- ═══════════════════════════════════════════════
        MODAL : MODIFIER UNE SÉANCE PASSÉE (HISTORIQUE)
        ═══════════════════════════════════════════════ -->
-  <div class="og-modal-backdrop hidden" id="modalEditSession">
+  <div class="og-modal-backdrop hidden" id="modalEditSession" role="dialog" aria-modal="true" aria-label="Modifier la séance">
     <div class="og-modal">
       <div class="flex-between" style="margin-bottom:12px;">
         <h2 class="og-h2">Modifier la séance</h2>
@@ -763,7 +765,7 @@
           <div style="font-size:13px;font-weight:700;">Sauna après séance</div>
           <div class="og-label-sm">Inclus dans les stats salle</div>
         </div>
-        <div class="og-switch" id="switchEditSessSauna"></div>
+        <div class="og-switch" id="switchEditSessSauna" role="switch" aria-checked="false" tabindex="0"></div>
       </label>
 
       <div class="field-group">
@@ -786,7 +788,7 @@
   <!-- ═══════════════════════════════════════════════
        MODAL : COMPTE UTILISATEUR CLOUDFLARE D1
        ═══════════════════════════════════════════════ -->
-  <div class="og-modal-backdrop hidden" id="modalAccount">
+  <div class="og-modal-backdrop hidden" id="modalAccount" role="dialog" aria-modal="true" aria-label="Synchronisation Cloudflare D1">
     <div class="og-modal">
       <div class="flex-between" style="margin-bottom:10px;">
         <h2 class="og-h2">Synchronisation Cloudflare D1</h2>
@@ -798,6 +800,7 @@
       <div class="field-group">
         <label class="field-label" for="inputUsername">Identifiant (pseudo)</label>
         <input type="text" id="inputUsername" class="og-input" placeholder="ex: florian (vide = anonyme)">
+        <div class="og-label-sm mono" id="accountIdPreview" style="margin-top:4px;"></div>
       </div>
       <div id="accountTransferWrap" class="hidden" style="margin-bottom:10px;padding:8px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;">
         <label class="flex-row" style="font-size:12px;cursor:pointer;">

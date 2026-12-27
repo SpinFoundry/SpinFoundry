@@ -45,6 +45,7 @@ import {
 } from './js/engine.js';
 
 import {
+  setAudioMuted,
   playShortCueBeep,
   playCountdownTick,
   playExerciseCompleteChime,
@@ -72,6 +73,13 @@ import {
   syncCloudState
 } from './js/sync.js';
 
+import {
+  buildRingTileHtml,
+  buildDonutHtml,
+  buildWeekdaysSvgHtml,
+  buildMuscleRadarSvg
+} from './js/charts.js';
+
 (() => {
   'use strict';
 
@@ -90,6 +98,8 @@ import {
   let selectedHeatmapDate = null;
   let selectedChartPointIdx = null;
   let historyFilter = 'all';
+  let historyVisibleLimit = 12;
+  const expandedHistoryIds = new Set();
   let selectedStatsExoId = 'a_incline_press';
   let editingVariants = [];
   let editSessionState = null;
@@ -97,12 +107,17 @@ import {
   let currentUsername = localStorage.getItem(KEYS.ACTIVE_USER) || '';
   let theme = localStorage.getItem(KEYS.THEME) || 'dark';
   let accent = localStorage.getItem(KEYS.ACCENT) || '#3b82f6';
-  let ttsEnabled = localStorage.getItem(KEYS.TTS) !== 'false';
+  let audioMode = localStorage.getItem('spinfoundry_mcm_audio_mode')
+    || (localStorage.getItem(KEYS.TTS) === 'false' ? 'beeps' : 'full'); // 'full' | 'beeps' | 'vibrate'
+  let ttsEnabled = audioMode === 'full';
+  setAudioMuted(audioMode === 'vibrate');
 
   let plans = cloneDefaultPlans();
   let sessions = [];
   let allSets = [];
   let pendingDeletes = [];
+  let pendingUpserts = [];
+  let deletedTombstones = [];
   let planUpdatedAt = 0;
   let planDirty = false;
   let isSyncing = false;
@@ -170,6 +185,8 @@ import {
       sessions,
       allSets,
       pendingDeletes,
+      pendingUpserts,
+      deletedTombstones,
       planUpdatedAt,
       planDirty,
       theme,
@@ -218,17 +235,19 @@ import {
     sessions = loaded.sessions;
     allSets = loaded.allSets;
     pendingDeletes = loaded.pendingDeletes;
+    pendingUpserts = loaded.pendingUpserts || [];
+    deletedTombstones = loaded.deletedTombstones || [];
     planUpdatedAt = loaded.planUpdatedAt;
     planDirty = loaded.planDirty;
     theme = loaded.theme;
     accent = loaded.accent;
 
-    activeWorkout = loadActiveWorkoutStorage();
+    activeWorkout = loadActiveWorkoutStorage(username);
     hydrateActiveWorkoutFlags(activeWorkout);
   }
 
   function saveActiveWorkout() {
-    saveActiveWorkoutStorage(activeWorkout);
+    saveActiveWorkoutStorage(activeWorkout, currentUsername);
   }
 
   function setSyncStatus(state, labelText) {
@@ -240,16 +259,22 @@ import {
   function updateTtsToggleButton() {
     const btn = $('btnTtsToggle');
     if (!btn) return;
-    const supported = 'speechSynthesis' in window;
-    btn.classList.toggle('hidden', !supported);
-    btn.classList.toggle('og-btn-primary', ttsEnabled);
-    btn.textContent = ttsEnabled ? '🔊 Voix ON' : '🔇 Voix OFF';
+    btn.classList.remove('hidden');
+    btn.classList.toggle('og-btn-primary', audioMode === 'full');
+    if (audioMode === 'full') btn.textContent = '🔊 Voix';
+    else if (audioMode === 'beeps') btn.textContent = '🔔 Bips';
+    else btn.textContent = '📳 Vibreur';
   }
 
   async function requestWakeLock() {
     const btn = $('btnWakeLock');
-    if (!wakeLockWanted || !activeWorkout || !('wakeLock' in navigator)) {
-      if (btn) btn.classList.remove('og-btn-primary');
+    const supported = 'wakeLock' in navigator;
+    if (btn) btn.classList.toggle('hidden', !supported);
+    if (!wakeLockWanted || !activeWorkout || !supported) {
+      if (btn) {
+        btn.classList.remove('og-btn-primary');
+        btn.textContent = '☀️ Écran';
+      }
       return;
     }
     try {
@@ -263,13 +288,16 @@ import {
       }
       wakeLockSentinel.addEventListener('release', () => {
         wakeLockSentinel = null;
-        if (btn && !wakeLockWanted) {
+        if (btn) {
           btn.classList.remove('og-btn-primary');
           btn.textContent = '☀️ Écran';
         }
       });
     } catch (_) {
-      if (btn) btn.classList.remove('og-btn-primary');
+      if (btn) {
+        btn.classList.remove('og-btn-primary');
+        btn.textContent = '☀️ Écran';
+      }
     }
   }
 
@@ -301,6 +329,8 @@ import {
         sessions,
         allSets,
         pendingDeletes,
+        pendingUpserts,
+        deletedTombstones,
         theme,
         accent,
         planUpdatedAt,
@@ -311,6 +341,8 @@ import {
       sessions = merged.sessions;
       allSets = merged.allSets;
       pendingDeletes = merged.pendingDeletes;
+      pendingUpserts = merged.pendingUpserts || [];
+      deletedTombstones = merged.deletedTombstones || [];
       theme = merged.theme;
       accent = merged.accent;
       planUpdatedAt = merged.planUpdatedAt;
@@ -345,7 +377,7 @@ import {
     const uid = getEffectiveUserId(currentUsername);
     setSyncStatus('syncing', 'Envoi...');
     try {
-      await postPlanConfigPayload(uid, { plans, theme, accent, planUpdatedAt });
+      await postPlanConfigPayload(uid, { plans, theme, accent, deletedTombstones, planUpdatedAt });
       planDirty = false;
       saveLocalCache();
       setSyncStatus('online', currentUsername ? currentUsername : 'D1 OK');
@@ -526,7 +558,7 @@ import {
         repMin: ex.repMin,
         repMax: ex.repMax,
         restSec: ex.restSec,
-        isAssisted: Boolean(ex.isAssisted),
+        isAssisted: Boolean(activeVar?.isAssisted !== undefined ? activeVar.isAssisted : ex.isAssisted),
         isTimed: Boolean(ex.isTimed),
         isMinutes: Boolean(ex.isMinutes),
         isCardio: Boolean(ex.isCardio || ex.chain === 'cardio'),
@@ -540,6 +572,7 @@ import {
         note: activeNote,
         variants: hasVariants ? JSON.parse(JSON.stringify(ex.variants)) : null,
         advice: prev.advice,
+        feel: 'clean',
         progressionApplied: false,
         cueOpen: false,
         skipped: rushMode && ex.priority === 'Option',
@@ -797,12 +830,11 @@ import {
       quickWeightHtml = `
         <div class="quick-weight-bar" aria-label="Ajustement rapide de la charge">
           <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-5">-5</button>
-          <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-2">-2</button>
+          <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-2.5">-2,5</button>
           <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-1">-1</button>
           <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:1">+1</button>
-          <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:2">+2</button>
+          <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:2.5">+2,5</button>
           <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:5">+5</button>
-          <button type="button" class="qw-btn pos" data-quick-weight="${exIdx}:10">+10</button>
         </div>
       `;
     }
@@ -927,6 +959,11 @@ import {
         </div>`
       : '';
 
+    const showFeelPill = activeWorkout?.planKey !== 'M' && !ex.isMinutes && !ex.noProgress;
+    const curFeel = ex.feel || 'clean';
+    const feelLabel = curFeel === 'pain' ? '⚠️ Gêne' : (curFeel === 'hard' ? '⚡ Limite' : '✓ Propre');
+    const feelCls = curFeel === 'pain' ? 'feel-pain' : (curFeel === 'hard' ? 'feel-hard' : '');
+
     const innerHtml = `
       <div class="og-card-header" style="margin-bottom:6px;">
         <div style="min-width:0;">
@@ -962,11 +999,12 @@ import {
       </div>
       <div>${setsHtml}</div>
 
-      <div class="flex-between" style="margin-top:6px;">
-        <div class="flex-row" style="gap:4px;">
+      <div class="flex-between flex-wrap" style="margin-top:6px;gap:6px;">
+        <div class="flex-row flex-wrap" style="gap:4px;">
           ${!ex.isTimed && !ex.isBand && !isBw ? `<button type="button" class="og-btn og-btn-xs" data-add-warmup="${exIdx}" title="Ajouter une série d’échauffement ~50 %">+ Échauff.</button>` : ''}
           <button type="button" class="og-btn og-btn-xs" data-add-set="${exIdx}">+ Série</button>
           <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-del-set="${exIdx}">- Série</button>
+          ${showFeelPill ? `<button type="button" class="feel-pill-btn ${feelCls}" data-cycle-feel="${exIdx}" title="Ressenti articulaire / effort (gèle la hausse si Limite ou Gêne)">${feelLabel}</button>` : ''}
         </div>
         ${hasRest ? `<button type="button" class="og-btn og-btn-xs" data-start-rest="${ex.restSec}">Chrono ${escapeHtml(restStr)}</button>` : ''}
       </div>
@@ -1177,7 +1215,7 @@ import {
       }
       renderRestTimer();
       playTimerDoneFeedback();
-      speakText('Repos terminé !', ttsEnabled);
+      speakText('Repos terminé !', ttsEnabled, 850);
       showToast('Repos terminé ! Série suivante.');
     } else if (remaining !== restSecondsLeft) {
       restSecondsLeft = remaining;
@@ -1328,6 +1366,7 @@ import {
 
     const banner = $('timedBanner');
     banner.classList.remove('hidden', 'is-paused');
+    document.body.classList.add('has-timed-banner');
     const pauseBtn = $('btnTimedPause');
     if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
 
@@ -1371,10 +1410,16 @@ import {
     const { exIdx, sIdx } = activeTimedSet;
     const ex = activeWorkout?.exercises[exIdx];
     const s = ex?.sets[sIdx];
+    const needsCardioMetrics = Boolean(
+      ex && s && isCardioExercise(ex) && ex.isMinutes
+      && !(Number(s.weight_kg) > 0 && Number(s.bpm) > 0)
+    );
     if (s) {
       s.done = true;
       s.completed_at = new Date().toISOString();
-      if (isExerciseCompleted(ex)) ex.forceExpanded = false;
+      if (isExerciseCompleted(ex)) {
+        ex.forceExpanded = needsCardioMetrics;
+      }
       saveActiveWorkout();
     }
 
@@ -1394,18 +1439,26 @@ import {
     renderActiveWorkout();
     playExerciseCompleteChime();
 
+    if (needsCardioMetrics) {
+      speakText('Cardio terminé ! Notez vos watts et votre fréquence cardiaque.', ttsEnabled, 850);
+      showToast('Cardio terminé — notez vos Watts et BPM !');
+      const curCard = document.querySelector(`[data-exo-idx="${exIdx}"]`);
+      if (curCard) curCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
     if (next.type === 'next-manual-exo' && next.ex) {
       const nextSpoken = cleanSpeechName(next.ex.name);
-      speakText(`Terminé ! Prochain exercice : ${nextSpoken}.`, ttsEnabled);
+      speakText(`Terminé ! Prochain exercice : ${nextSpoken}.`, ttsEnabled, 850);
       showToast(`✓ ${ex?.name || 'Terminé'} • Suite → ${next.ex.name}`);
       handlePostSetChecked(exIdx, sIdx);
       const nextCard = document.querySelector(`[data-exo-idx="${next.exIdx}"]`);
       if (nextCard) nextCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else if (next.type === 'workout-done') {
-      speakText('Séance terminée, bravo !', ttsEnabled);
+      speakText('Séance terminée, bravo !', ttsEnabled, 850);
       showToast('Séance terminée ! Touchez Terminer pour enregistrer.');
     } else {
-      speakText('Terminé !', ttsEnabled);
+      speakText('Terminé !', ttsEnabled, 850);
       handlePostSetChecked(exIdx, sIdx);
     }
   }
@@ -1505,6 +1558,7 @@ import {
       banner.classList.add('hidden');
       banner.classList.remove('is-transition', 'is-paused');
     }
+    document.body.classList.remove('has-timed-banner');
     if (cancelSpeechFlag) cancelSpeech();
     document.querySelectorAll('.og-card.timed-running').forEach((el) => el.classList.remove('timed-running'));
   }
@@ -1555,10 +1609,13 @@ import {
 
     const setsToSave = [];
     const cardioBpmMap = {};
+    const exoFeelMap = {};
     activeWorkout.exercises.forEach((ex) => {
       let num = 1;
+      let anyDone = false;
       ex.sets.forEach((s) => {
         if (!s.done) return;
+        anyDone = true;
         const setNum = num++;
         const bpmVal = parseInt(s.bpm, 10) || 0;
         if (isCardioExercise(ex) && bpmVal > 0) {
@@ -1576,6 +1633,9 @@ import {
           created_at: toIsoUtc(s.completed_at, endedAt)
         });
       });
+      if (anyDone && ex.feel && ex.feel !== 'clean') {
+        exoFeelMap[ex.exerciseId] = ex.feel;
+      }
     });
 
     if (setsToSave.length === 0) {
@@ -1590,10 +1650,14 @@ import {
       plan: activeWorkout.planKey,
       sauna: activeWorkout.planKey === 'M' ? false : finishModalState.sauna,
       options: didAnyOption,
-      text: $('finishNotesInput').value.trim()
+      text: $('finishNotesInput').value.trim(),
+      updatedAt: Date.now()
     };
     if (Object.keys(cardioBpmMap).length > 0) {
       metaPayload.cardioBpm = cardioBpmMap;
+    }
+    if (Object.keys(exoFeelMap).length > 0) {
+      metaPayload.exoFeel = exoFeelMap;
     }
 
     const newSession = {
@@ -1628,6 +1692,7 @@ import {
     const finishedPlan = activeWorkout.planKey;
     sessions.unshift(newSession);
     allSets.push(...setsToSave);
+    if (!pendingUpserts.includes(newSession.id)) pendingUpserts.push(newSession.id);
     activeWorkout = null;
     saveActiveWorkout();
     clearInterval(workoutClockInterval);
@@ -1641,6 +1706,10 @@ import {
     switchTab('stats');
 
     const ok = await pushSessionToCloud(newSession, setsToSave);
+    if (ok) {
+      pendingUpserts = pendingUpserts.filter((id) => id !== newSession.id);
+      saveLocalCache();
+    }
     if (planChanged) await pushPlanConfigToCloud();
     showToast(ok ? 'Séance enregistrée et synchronisée D1' : 'Séance enregistrée localement');
   }
@@ -1844,11 +1913,15 @@ import {
       totalDuration += Number(s.duration_seconds) || 0;
     });
 
+    let posteriorPullSets = 0;
     filteredSets.forEach((st) => {
       const ex = findPlanExercise(plans, st.exercise_id);
       totalVolume += getSetTonnage(st, ex);
       const c = ex?.chain || 'poussee';
       if (chainSets[c] !== undefined) chainSets[c]++;
+      if (c === 'tirage' || st.exercise_id === 'a_face_pull' || st.exercise_id === 'b_reverse_pec') {
+        posteriorPullSets++;
+      }
     });
 
     const avgMin = filteredSessions.length ? Math.round(totalDuration / filteredSessions.length / 60) : 0;
@@ -1884,7 +1957,7 @@ import {
       </div>
     `;
 
-    const pull = chainSets.tirage;
+    const pull = posteriorPullSets;
     const push = chainSets.poussee;
     const ratioBadge = $('pullPushBadge');
     if (statsScope === 'M') {
@@ -1892,7 +1965,7 @@ import {
     } else {
       ratioBadge.classList.remove('hidden');
       const ratio = push > 0 ? (pull / push).toFixed(2).replace('.', ',') : (pull > 0 ? '∞' : '—');
-      ratioBadge.textContent = `Ratio Tirage/Poussée : ${ratio}`;
+      ratioBadge.textContent = `Ratio Post./Poussée : ${ratio}`;
       ratioBadge.className = 'og-badge ' + (push > 0 && pull / push >= 1.2 ? 'og-badge-ok' : 'og-badge-warn');
     }
 
@@ -1946,37 +2019,37 @@ import {
       streakBadge.className = 'og-badge ' + (g.streakWeeks > 0 ? 'og-badge-ok' : 'og-badge-accent');
     }
 
-    const r = 26;
-    const circ = 2 * Math.PI * r;
-    const makeRing = (label, sub, valText, ratio, strokeColor, doneFlag) => {
-      const clamped = Math.max(0, Math.min(1, ratio));
-      const offset = (circ * (1 - clamped)).toFixed(1);
-      return `
-        <div class="ring-tile">
-          <div class="ring-svg-wrap">
-            <svg viewBox="0 0 66 66">
-              <circle cx="33" cy="33" r="${r}" fill="none" stroke="var(--border-strong)" stroke-width="6" />
-              <circle cx="33" cy="33" r="${r}" fill="none" stroke="${strokeColor}" stroke-width="6"
-                stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset}" />
-            </svg>
-            <div class="ring-center">
-              <span class="ring-val" style="color:${doneFlag ? 'var(--ok)' : 'var(--text)'};">${escapeHtml(valText)}</span>
-            </div>
-          </div>
-          <div class="ring-label">${escapeHtml(label)}</div>
-          <div class="ring-sub">${doneFlag ? '✓ Objectif atteint' : escapeHtml(sub)}</div>
-        </div>
-      `;
-    };
-
+    const gymFloorOk = g.gymCount >= g.gymFloor;
     const gymDone = g.gymCount >= g.gymTarget;
+    const maisonFloorOk = g.maisonCount >= g.maisonFloor;
     const maisonDone = g.maisonCount >= g.maisonTarget;
     const cardioDone = g.cardioQualified;
 
     ringsEl.innerHTML = [
-      makeRing('🏋️ Salle A/B', `cible ${g.gymTarget} / sem.`, `${g.gymCount}/${g.gymTarget}`, g.gymCount / g.gymTarget, gymDone ? 'var(--ok)' : 'var(--accent)', gymDone),
-      makeRing('🏠 Maison', `cible ${g.maisonTarget} / sem.`, `${g.maisonCount}/${g.maisonTarget}`, g.maisonCount / g.maisonTarget, maisonDone ? 'var(--ok)' : '#a855f7', maisonDone),
-      makeRing('❤️ Cardio Z2', 'cible 10–15 min', `${g.cardioMinutes}m`, g.cardioMinutes / g.cardioTarget, cardioDone ? 'var(--ok)' : '#f97316', cardioDone)
+      buildRingTileHtml(
+        '🏋️ Salle A/B',
+        gymFloorOk ? '✓ Plancher (1–2×)' : 'cible 1–2 / sem.',
+        `${g.gymCount}/${g.gymTarget}`,
+        g.gymCount / g.gymTarget,
+        gymFloorOk ? 'var(--ok)' : 'var(--accent)',
+        gymDone
+      ),
+      buildRingTileHtml(
+        '🏠 Maison',
+        maisonFloorOk ? '✓ Plancher (1–2×)' : 'cible 1–2 / sem.',
+        `${g.maisonCount}/${g.maisonTarget}`,
+        g.maisonCount / g.maisonTarget,
+        maisonFloorOk ? 'var(--ok)' : '#a855f7',
+        maisonDone
+      ),
+      buildRingTileHtml(
+        '❤️ Cardio Z2',
+        'cible 10–15 min',
+        `${g.cardioMinutes}m`,
+        g.cardioMinutes / (cardioDone ? g.cardioFloor : g.cardioTarget),
+        cardioDone ? 'var(--ok)' : '#f97316',
+        cardioDone
+      )
     ].join('');
 
     const totalH = (g.totalDurationSec / 3600).toFixed(1).replace('.', ',');
@@ -2092,7 +2165,7 @@ import {
       `;
     }
 
-    const W = 560, H = 190, padL = 42, padR = 14, padT = 18, padB = 28;
+    const W = 380, H = 175, padL = 36, padR = 12, padT = 18, padB = 26;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const yMax = statsOverviewMetric === 'frequency'
@@ -2106,7 +2179,7 @@ import {
       const y = yOf(val);
       return `
         <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" />
-        <text x="${padL - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--label)">${escapeHtml(formatAxisVal(val))}</text>
+        <text x="${padL - 5}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--label)">${escapeHtml(formatAxisVal(val))}</text>
       `;
     }).join('');
 
@@ -2211,147 +2284,14 @@ import {
   function renderDistributionAndWeekdays(countA, countB, countM) {
     const donutWrap = $('statsDonutWrap');
     const weekdayWrap = $('statsWeekdayWrap');
-
-    if (donutWrap) {
-      const total = countA + countB + countM;
-      if (total === 0) {
-        donutWrap.innerHTML = `<div class="og-muted" style="text-align:center;padding:18px 0;font-size:12px;">Aucune séance sur cette période.</div>`;
-      } else {
-        const items = [
-          { label: 'Séance A', count: countA, color: 'var(--accent)' },
-          { label: 'Séance B', count: countB, color: 'var(--ok)' },
-          { label: 'Maison', count: countM, color: '#a855f7' }
-        ].filter((it) => it.count > 0);
-        const r = 40;
-        const circ = 2 * Math.PI * r;
-        let offsetAcc = 0;
-        const arcs = items.map((it) => {
-          const frac = it.count / total;
-          const len = frac * circ;
-          const seg = `<circle cx="56" cy="56" r="${r}" fill="none" stroke="${it.color}" stroke-width="14"
-            stroke-dasharray="${len.toFixed(1)} ${(circ - len).toFixed(1)}"
-            stroke-dashoffset="${(-offsetAcc).toFixed(1)}" />`;
-          offsetAcc += len;
-          return seg;
-        }).join('');
-
-        donutWrap.innerHTML = `
-          <div class="donut-layout">
-            <div class="donut-svg-wrap">
-              <svg viewBox="0 0 112 112">
-                <circle cx="56" cy="56" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="14" />
-                ${arcs}
-              </svg>
-              <div class="donut-center">
-                <div class="donut-total">${total}</div>
-                <div class="og-label-sm" style="font-size:10px;">séance${total > 1 ? 's' : ''}</div>
-              </div>
-            </div>
-            <div class="donut-legend">
-              ${items.map((it) => {
-                const pct = Math.round((it.count / total) * 100);
-                return `
-                  <div class="donut-leg-row">
-                    <span class="legend-item"><span class="legend-dot" style="background:${it.color};"></span>${escapeHtml(it.label)}</span>
-                    <span class="tabular" style="font-weight:700;">${it.count} <span class="og-label-sm">(${pct}%)</span></span>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          </div>
-        `;
-      }
-    }
-
-    if (weekdayWrap) {
-      const days = computeWeekdayDistribution(sessions, statsScope);
-      const maxD = Math.max(0, ...days.map((d) => d.count));
-      if (maxD === 0) {
-        weekdayWrap.innerHTML = `<div class="og-muted" style="text-align:center;padding:18px 0;font-size:12px;">Enregistrez des séances pour voir vos jours favoris.</div>`;
-      } else {
-        const W = 250, H = 112, padL = 8, padR = 8, padT = 18, padB = 22;
-        const plotH = H - padT - padB;
-        const colW = (W - padL - padR) / 7;
-        const barW = Math.min(22, colW * 0.62);
-        const bars = days.map((d, i) => {
-          const cx = padL + i * colW + colW / 2;
-          const bx = cx - barW / 2;
-          const isTop = d.count === maxD && d.count > 0;
-          const bh = d.count > 0 ? Math.max(4, (d.count / maxD) * plotH) : 2;
-          const by = padT + plotH - bh;
-          const fill = d.count === 0 ? 'var(--border-strong)' : (isTop ? 'var(--ok)' : 'var(--accent)');
-          return `
-            <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${fill}" opacity="${isTop ? '1' : '0.82'}" />
-            ${d.count > 0 ? `<text x="${cx.toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="${isTop ? 'var(--ok)' : 'var(--text-muted)'}">${d.count}</text>` : ''}
-            <text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" font-weight="${isTop ? '800' : '600'}" fill="${isTop ? 'var(--text)' : 'var(--label)'}">${d.label}</text>
-          `;
-        }).join('');
-        weekdayWrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">${bars}</svg>`;
-      }
-    }
+    if (donutWrap) donutWrap.innerHTML = buildDonutHtml(countA, countB, countM);
+    if (weekdayWrap) weekdayWrap.innerHTML = buildWeekdaysSvgHtml(computeWeekdayDistribution(sessions, statsScope));
   }
 
   function renderMuscleRadar(chainSets) {
     const wrap = $('statsChainRadar');
     if (!wrap) return;
-    const keys = ['poussee', 'tirage', 'jambes', 'bras', 'epaules', 'gainage'];
-    if ((chainSets.cardio || 0) > 0) keys.push('cardio');
-    const shortLabels = {
-      poussee: 'Poussée',
-      tirage: 'Tirage',
-      jambes: 'Jambes',
-      bras: 'Bras',
-      epaules: 'Épaules',
-      gainage: 'Gainage',
-      cardio: 'Cardio'
-    };
-    const vals = keys.map((k) => chainSets[k] || 0);
-    const maxV = Math.max(0, ...vals);
-    if (maxV === 0) {
-      wrap.innerHTML = '';
-      return;
-    }
-
-    const cx = 130, cy = 108, R = 70;
-    const n = keys.length;
-    const angleOf = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / n;
-    const pt = (i, frac) => ({
-      x: cx + Math.cos(angleOf(i)) * R * frac,
-      y: cy + Math.sin(angleOf(i)) * R * frac
-    });
-
-    const ringsSvg = [0.33, 0.66, 1].map((f) => {
-      const pts = keys.map((_, i) => {
-        const p = pt(i, f);
-        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-      }).join(' ');
-      return `<polygon points="${pts}" fill="none" stroke="var(--border)" stroke-width="1" />`;
-    }).join('');
-
-    const spokesSvg = keys.map((k, i) => {
-      const pOuter = pt(i, 1);
-      const pLbl = pt(i, 1.24);
-      const anchor = Math.abs(pLbl.x - cx) < 8 ? 'middle' : (pLbl.x > cx ? 'start' : 'end');
-      return `
-        <line x1="${cx}" y1="${cy}" x2="${pOuter.x.toFixed(1)}" y2="${pOuter.y.toFixed(1)}" stroke="var(--border)" stroke-width="1" />
-        <text x="${pLbl.x.toFixed(1)}" y="${(pLbl.y + 3).toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="700" fill="var(--text-muted)">${shortLabels[k]}</text>
-      `;
-    }).join('');
-
-    const dataPts = keys.map((_, i) => pt(i, Math.max(0.08, vals[i] / maxV)));
-    const polyPts = dataPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-    const dotsSvg = dataPts.map((p, i) =>
-      `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${vals[i] > 0 ? 3.5 : 2}" fill="${vals[i] > 0 ? 'var(--accent)' : 'var(--border-strong)'}" stroke="var(--surface)" stroke-width="1.5" />`
-    ).join('');
-
-    wrap.innerHTML = `
-      <svg viewBox="0 0 260 216">
-        ${ringsSvg}
-        ${spokesSvg}
-        <polygon points="${polyPts}" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" />
-        ${dotsSvg}
-      </svg>
-    `;
+    wrap.innerHTML = buildMuscleRadarSvg(chainSets);
   }
 
   function renderSelectedChartPointInfo(ex, points) {
@@ -2463,14 +2403,15 @@ import {
       ? statsCardioMetric
       : ((ex.isTimed || ex.isAssisted || ex.isBand || ex.isBodyweight) ? 'weight' : statsMetric);
     const unit = isCardioStats
-      ? (activeMetric === 'watts' ? 'W' : (activeMetric === 'bpm' ? 'bpm' : 'min'))
+      ? (activeMetric === 'watts' ? 'W' : (activeMetric === 'bpm' ? 'bpm' : (activeMetric === 'efficiency' ? 'W/bpm' : 'min')))
       : (ex.isMinutes ? 'min' : (ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg'))));
 
-    const points = hist.map((entry) => {
+    const allPoints = hist.map((entry) => {
       let bestWeight = 0;
       let minWeight = Infinity;
       let best1RM = 0;
       let maxReps = 0;
+      let totalReps = 0;
       let maxBpm = 0;
       let volume = 0;
       const entryMeta = parseSessionMeta(entry.session);
@@ -2487,15 +2428,18 @@ import {
         if (w > bestWeight) bestWeight = w;
         if (w < minWeight) minWeight = w;
         if (r > maxReps) maxReps = r;
+        totalReps += r;
         const rm = estimate1RM(w, r);
         if (rm > best1RM) best1RM = rm;
         volume += getSetTonnage(s, ex);
       });
+      const efficiency = (bestWeight > 0 && maxBpm > 0) ? Math.round((bestWeight / maxBpm) * 100) / 100 : 0;
       let metric = bestWeight;
       if (isCardioStats) {
         if (activeMetric === 'watts') metric = Math.round(bestWeight);
         else if (activeMetric === 'bpm') metric = maxBpm;
-        else metric = maxReps;
+        else if (activeMetric === 'efficiency') metric = efficiency;
+        else metric = totalReps;
       } else if (ex.isTimed || ex.isBodyweight) metric = maxReps;
       else if (ex.isAssisted) metric = minWeight === Infinity ? 0 : minWeight;
       else if (activeMetric === '1rm') metric = best1RM;
@@ -2509,25 +2453,51 @@ import {
         bestWeight,
         minWeight: minWeight === Infinity ? 0 : minWeight,
         best1RM,
-        maxReps,
+        maxReps: isCardioStats ? totalReps : maxReps,
         maxBpm,
+        efficiency,
         volume,
         rawSets: sortedRaw
       };
     });
 
+    // Exclude sessions without recorded Watts / BPM / Efficiency when plotting those metrics
+    const points = (isCardioStats && (activeMetric === 'watts' || activeMetric === 'bpm' || activeMetric === 'efficiency'))
+      ? allPoints.filter((p) => p.metric > 0)
+      : allPoints;
+
+    if (points.length === 0) {
+      selectedChartPointIdx = null;
+      $('statsChartPointInfo')?.classList.add('hidden');
+      $('statsExoKpis').innerHTML = `
+        <div class="kpi-tile"><div class="og-label-sm">Départ</div><div class="kpi-val">—</div></div>
+        <div class="kpi-tile"><div class="og-label-sm">Moyenne</div><div class="kpi-val">—</div></div>
+        <div class="kpi-tile"><div class="og-label-sm">Évolution</div><div class="kpi-val">—</div></div>
+      `;
+      const missingLabel = activeMetric === 'efficiency' ? 'Watts + BPM' : (activeMetric === 'watts' ? 'Watts' : 'BPM');
+      $('statsExoChart').innerHTML = `<div class="og-muted" style="text-align:center;padding:24px 0;">Aucune donnée ${missingLabel} enregistrée sur cet exercice pour l’instant.</div>`;
+      return;
+    }
+
     if (selectedChartPointIdx === null || selectedChartPointIdx >= points.length) {
       selectedChartPointIdx = points.length - 1;
     }
 
+    const isBpmMode = isCardioStats && activeMetric === 'bpm';
+    const isLowerBetter = Boolean(ex.isAssisted || isBpmMode);
     const firstVal = points[0].metric;
-    const recordVal = ex.isAssisted
-      ? Math.min(...points.map((p) => p.metric))
-      : Math.max(...points.map((p) => p.metric));
-    const delta = ex.isAssisted ? (firstVal - recordVal) : (recordVal - firstVal);
+    const latestVal = points[points.length - 1].metric;
+    const recordVal = isBpmMode
+      ? Math.round(points.reduce((a, p) => a + p.metric, 0) / points.length)
+      : (ex.isAssisted
+          ? Math.min(...points.map((p) => p.metric))
+          : Math.max(...points.map((p) => p.metric)));
+    const delta = isBpmMode
+      ? Math.round((latestVal - firstVal) * 10) / 10
+      : (ex.isAssisted ? (firstVal - recordVal) : (recordVal - firstVal));
     const deltaStr = ex.isBand
       ? (delta === 0 ? 'Stable' : `${delta > 0 ? '+' : ''}${Math.round(delta)} niv.`)
-      : ((delta >= 0 ? '+' : '') + (Math.round(delta * 10) / 10) + ' ' + unit);
+      : ((delta >= 0 ? '+' : '') + (Math.round(delta * 100) / 100) + ' ' + unit);
     const best1RMAll = Math.max(...points.map((p) => p.best1RM));
     const bestCarryWeightAll = ex.isTimed && ex.hasWeight ? Math.max(...points.map((p) => p.bestWeight)) : 0;
     const firstKpiStr = ex.isBand ? formatBandLabel(firstVal, true) : `${firstVal} ${unit}`;
@@ -2535,10 +2505,22 @@ import {
 
     let recordSubHtml = '';
     if (bestCarryWeightAll > 0) recordSubHtml = `<div class="kpi-sub">Charge max ${bestCarryWeightAll} kg</div>`;
+    else if (isBpmMode) {
+      const minB = Math.min(...points.map((p) => p.metric));
+      const maxB = Math.max(...points.map((p) => p.metric));
+      recordSubHtml = `<div class="kpi-sub">Min ${minB} • Max ${maxB}</div>`;
+    }
     let evoSubHtml = '';
     if (!ex.isTimed && !ex.isAssisted && !ex.isBand && !ex.isBodyweight) {
       evoSubHtml = `<div class="kpi-sub">1RM est. ${best1RMAll} kg</div>`;
+    } else if (isCardioStats && activeMetric === 'efficiency') {
+      evoSubHtml = `<div class="kpi-sub">Puissance / BPM</div>`;
     }
+
+    const midKpiTitle = isBpmMode ? 'BPM moyen' : (ex.isAssisted ? 'Meilleur (min)' : 'Record (PR)');
+    const evoColor = isBpmMode
+      ? (delta <= 0 ? 'var(--ok)' : 'var(--text-muted)')
+      : (delta >= 0 ? 'var(--ok)' : 'var(--danger)');
 
     $('statsExoKpis').innerHTML = `
       <div class="kpi-tile">
@@ -2546,26 +2528,34 @@ import {
         <div class="kpi-val">${escapeHtml(firstKpiStr)}</div>
       </div>
       <div class="kpi-tile">
-        <div class="og-label-sm">${ex.isAssisted ? 'Meilleur (min)' : 'Record (PR)'}</div>
+        <div class="og-label-sm">${midKpiTitle}</div>
         <div class="kpi-val" style="color:var(--accent);">${escapeHtml(recordKpiStr)}</div>
         ${recordSubHtml}
       </div>
       <div class="kpi-tile">
         <div class="og-label-sm">Évolution</div>
-        <div class="kpi-val" style="color:${delta >= 0 ? 'var(--ok)' : 'var(--danger)'};">${escapeHtml(deltaStr)}</div>
+        <div class="kpi-val" style="color:${evoColor};">${escapeHtml(deltaStr)}</div>
         ${evoSubHtml}
       </div>
     `;
 
     renderSelectedChartPointInfo(ex, points);
 
-    const W = 560, H = 180, padL = ex.isBand ? 48 : 42, padR = 16, padT = 18, padB = 28;
+    const W = 380, H = 175, padL = ex.isBand ? 46 : 38, padR = 14, padT = 18, padB = 26;
     const vals = points.map((p) => p.metric);
     let minV = ex.isBand ? Math.min(1, ...vals) : Math.min(...vals);
     let maxV = ex.isBand ? 4 : Math.max(...vals);
+    const isSmallFloat = isCardioStats && activeMetric === 'efficiency';
     if (!ex.isBand) {
-      if (minV === maxV) { minV = Math.max(0, minV - 5); maxV = maxV + 5; }
-      else { const span = maxV - minV; minV = Math.max(0, minV - span * 0.15); maxV += span * 0.15; }
+      if (minV === maxV) {
+        const pad = isSmallFloat ? 0.25 : 5;
+        minV = Math.max(0, minV - pad);
+        maxV = maxV + pad;
+      } else {
+        const span = maxV - minV;
+        minV = Math.max(0, minV - span * 0.15);
+        maxV += span * 0.15;
+      }
     }
 
     const xOf = (i) => points.length === 1
@@ -2584,25 +2574,26 @@ import {
           const y = yOf(b.level);
           return `
             <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" />
-            <text x="${padL - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--label)">${b.label}</text>
+            <text x="${padL - 5}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--label)">${b.label}</text>
           `;
         }).join('')
       : [0, 0.5, 1].map((t) => {
           const val = minV + t * (maxV - minV);
           const y = yOf(val);
+          const lbl = isSmallFloat ? val.toFixed(2).replace('.', ',') : String(Math.round(val));
           return `
             <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" />
-            <text x="${padL - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--label)">${Math.round(val)}</text>
+            <text x="${padL - 5}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--label)">${lbl}</text>
           `;
         }).join('');
 
     const dots = coords.map((c, idx) => {
       const isSel = idx === selectedChartPointIdx;
       return `
-        ${isSel ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="8.5" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />` : ''}
+        ${isSel ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="9" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />` : ''}
         <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${isSel ? '5' : '4'}" fill="var(--accent)" stroke="var(--surface)" stroke-width="2" />
-        <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="15" fill="transparent" class="chart-hit-dot" data-chart-pt="${idx}" />
-        ${idx === 0 || idx === coords.length - 1 ? `<text x="${c.x.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="var(--label)">${escapeHtml(c.p.label)}</text>` : ''}
+        <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="16" fill="transparent" class="chart-hit-dot" data-chart-pt="${idx}" />
+        ${idx === 0 || idx === coords.length - 1 ? `<text x="${c.x.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="10.5" fill="var(--label)">${escapeHtml(c.p.label)}</text>` : ''}
       `;
     }).join('');
 
@@ -2621,12 +2612,13 @@ import {
     if (!wrap) return;
     const rows = allExos.map((ex) => {
       const hist = getExerciseSessionHistory(sessions, allSets, ex.id);
-      const advice = analyzeExerciseProgression(sessions, allSets, plans, ex.id, ex);
+      const advice = analyzeExerciseProgression(sessions, allSets, plans, ex.id, ex, hist);
       const unit = ex.isMinutes ? 'min' : (ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg')));
       if (!hist.length) {
         return { ex, start: null, record: null, recordCarryW: 0, delta: null, unit, advice };
       }
       const getVal = (entry) => {
+        if (ex.isMinutes && isCardioExercise(ex)) return entry.sets.reduce((acc, s) => acc + (Number(s.reps) || 0), 0);
         if (ex.isTimed || ex.isBodyweight) return Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
         if (ex.isAssisted) return Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0));
         return Math.max(...entry.sets.map((s) => Number(s.weight_kg) || 0));
@@ -2646,7 +2638,7 @@ import {
         <thead>
           <tr>
             <th>Exercice</th>
-            <th class="num">Départ</th>
+            <th class="num hide-xs">Départ</th>
             <th class="num">Record</th>
             <th class="num">Δ</th>
             <th class="num">Statut</th>
@@ -2674,7 +2666,7 @@ import {
                   <div style="font-weight:700;line-height:1.25;">${escapeHtml(r.ex.name)}</div>
                   <div class="og-label-sm">${escapeHtml(r.ex.plan || '')}</div>
                 </td>
-                <td class="num">${escapeHtml(startStr)}</td>
+                <td class="num hide-xs">${escapeHtml(startStr)}</td>
                 <td class="num" style="font-weight:800;color:var(--accent);">${escapeHtml(recordStr)}</td>
                 <td class="num" style="font-weight:700;color:${deltaColor};">${escapeHtml(deltaStr)}</td>
                 <td class="num"><span class="og-badge ${badgeCls}" style="font-size:10px;padding:1px 6px;">${escapeHtml(r.advice.status)}</span></td>
@@ -2855,10 +2847,14 @@ import {
       return;
     }
 
-    list.innerHTML = filtered.map((sess) => {
+    const visibleSessions = filtered.slice(0, historyVisibleLimit);
+    const hasMore = filtered.length > visibleSessions.length;
+
+    const cardsHtml = visibleSessions.map((sess, sessIdx) => {
       const meta = parseSessionMeta(sess);
       const info = insights.get(sess.id);
       const prCount = info?.prExerciseIds.size || 0;
+      const isExpanded = sessIdx === 0 || expandedHistoryIds.has(sess.id);
 
       let deltaBadge = '';
       if (info?.deltaPct !== null && info?.deltaPct !== undefined) {
@@ -2874,7 +2870,8 @@ import {
         gapBadge = `<span class="og-badge og-badge-warn">&lt; 48 h</span>`;
       }
 
-      const detailsHtml = Array.from((info.byExoAll || info.byExo).entries()).map(([exId, sets]) => {
+      const exoEntries = Array.from((info.byExoAll || info.byExo).entries());
+      const detailsHtml = exoEntries.map(([exId, sets]) => {
         const ex = findPlanExercise(plans, exId);
         const label = ex ? ex.name : exId;
         const isPr = info.prExerciseIds.has(exId);
@@ -2929,10 +2926,20 @@ import {
             </div>
           </div>
           ${meta.text ? `<p class="og-muted" style="margin:8px 0 0;font-size:12px;">« ${escapeHtml(meta.text)} »</p>` : ''}
-          <div style="margin-top:10px;">${detailsHtml}</div>
+          ${sessIdx > 0 ? `
+            <button type="button" class="history-details-toggle" data-toggle-hist="${escapeHtml(sess.id)}">
+              <span>Détails (${exoEntries.length} exercice${exoEntries.length > 1 ? 's' : ''})</span>
+              <span>${isExpanded ? '▴ Masquer' : '▾ Afficher'}</span>
+            </button>
+          ` : ''}
+          ${isExpanded ? `<div class="history-details-body">${detailsHtml}</div>` : ''}
         </article>
       `;
     }).join('');
+
+    list.innerHTML = cardsHtml + (hasMore
+      ? `<button type="button" class="og-btn" id="btnLoadMoreHistory" style="width:100%;margin-bottom:12px;">Voir plus (${filtered.length - visibleSessions.length} restante${filtered.length - visibleSessions.length > 1 ? 's' : ''})</button>`
+      : '');
   }
 
   function renderEditSessionSets() {
@@ -3060,13 +3067,18 @@ import {
     });
 
     const orig = sessions[sessIdx];
+    const origMeta = parseSessionMeta(orig);
     const durMin = Math.max(1, parseInt($('editSessDurationMin').value, 10) || Math.round((orig.duration_seconds || 60) / 60));
     const metaPayload = {
       plan: editSessionState.plan,
       sauna: editSessionState.plan === 'M' ? false : Boolean(editSessionState.sauna),
       options: Boolean(editSessionState.options),
-      text: $('editSessNotes').value.trim()
+      text: $('editSessNotes').value.trim(),
+      updatedAt: Date.now()
     };
+    if (origMeta.exoFeel && Object.keys(origMeta.exoFeel).length > 0) {
+      metaPayload.exoFeel = origMeta.exoFeel;
+    }
     if (Object.keys(cardioBpmMap).length > 0) {
       metaPayload.cardioBpm = cardioBpmMap;
     }
@@ -3080,6 +3092,7 @@ import {
 
     sessions[sessIdx] = updatedSess;
     allSets = allSets.filter((st) => st.session_id !== sessionId).concat(updatedSets);
+    if (!pendingUpserts.includes(sessionId)) pendingUpserts.push(sessionId);
     normalizeStoreRecords();
     saveLocalCache();
 
@@ -3088,6 +3101,10 @@ import {
     renderHistoryView();
 
     const ok = await pushSessionToCloud(updatedSess, updatedSets);
+    if (ok) {
+      pendingUpserts = pendingUpserts.filter((id) => id !== sessionId);
+      saveLocalCache();
+    }
     showToast(ok ? 'Séance mise à jour et synchronisée D1' : 'Séance mise à jour localement');
   }
 
@@ -3127,28 +3144,26 @@ import {
     $('btnStartMRush').addEventListener('click', () => startWorkout('M', { rush: true }));
 
     $('btnTtsToggle').addEventListener('click', () => {
-      ttsEnabled = !ttsEnabled;
+      if (audioMode === 'full') audioMode = 'beeps';
+      else if (audioMode === 'beeps') audioMode = 'vibrate';
+      else audioMode = 'full';
+      ttsEnabled = audioMode === 'full';
+      setAudioMuted(audioMode === 'vibrate');
+      localStorage.setItem('spinfoundry_mcm_audio_mode', audioMode);
       localStorage.setItem(KEYS.TTS, String(ttsEnabled));
       updateTtsToggleButton();
-
-    const cardioStatus = !isMaison ? computeCardioStatus(sessions, allSets, plans) : null;
-    const cardioBadgeEl = $('activeCardioBadge');
-    if (cardioBadgeEl) {
-      const showCardioBadge = Boolean(cardioStatus?.isDue && !isCardioCompletedInActiveWorkout());
-      cardioBadgeEl.classList.toggle('hidden', !showCardioBadge);
-      if (showCardioBadge) {
-        cardioBadgeEl.textContent = cardioStatus.neverDone
-          ? '❤️ Cardio conseillé'
-          : `❤️ Cardio (${cardioStatus.daysSinceCardio} j)`;
-      }
-    }
-      if (ttsEnabled) {
+      if (audioMode === 'full') {
         unlockAudioAndSpeech();
-        speakText('Guidage vocal activé.', ttsEnabled);
-        showToast('Guidage vocal activé');
+        speakText('Voix et bips activés.', true);
+        showToast('🔊 Voix + bips activés');
+      } else if (audioMode === 'beeps') {
+        cancelSpeech();
+        playShortCueBeep(880);
+        showToast('🔔 Bips seuls (voix coupée)');
       } else {
         cancelSpeech();
-        showToast('Guidage vocal coupé (bips 3-2-1 et fin conservés)');
+        try { if (navigator.vibrate) navigator.vibrate(80); } catch (_) {}
+        showToast('📳 Mode vibreur seul');
       }
     });
     $('btnToggleRush').addEventListener('click', toggleRushMode);
@@ -3270,6 +3285,9 @@ import {
         ex.perSide = nextVar.perSide !== undefined
           ? Boolean(nextVar.perSide)
           : Boolean(basePlanExo?.perSide);
+        ex.isAssisted = nextVar.isAssisted !== undefined
+          ? Boolean(nextVar.isAssisted)
+          : Boolean(basePlanExo?.isAssisted);
         ex.cue = nextVar.cue !== undefined
           ? nextVar.cue
           : (basePlanExo?.cue || ex.cue || '');
@@ -3444,6 +3462,23 @@ import {
         return;
       }
 
+      const feelBtn = e.target.closest('[data-cycle-feel]');
+      if (feelBtn) {
+        const ex = activeWorkout.exercises[Number(feelBtn.dataset.cycleFeel)];
+        if (!ex) return;
+        const cur = ex.feel || 'clean';
+        ex.feel = cur === 'clean' ? 'hard' : (cur === 'hard' ? 'pain' : 'clean');
+        saveActiveWorkout();
+        renderActiveWorkout();
+        const msg = ex.feel === 'pain'
+          ? '⚠️ Gêne notée : la hausse de charge sera gelée la prochaine fois'
+          : (ex.feel === 'hard'
+              ? '⚡ Ressenti limite noté : charge consolidée la prochaine fois'
+              : '✓ Ressenti propre');
+        showToast(msg);
+        return;
+      }
+
       const cueBtn = e.target.closest('[data-toggle-cue]');
       if (cueBtn) {
         const ex = activeWorkout.exercises[Number(cueBtn.dataset.toggleCue)];
@@ -3481,6 +3516,7 @@ import {
           showToast('Déjà en fin de séance');
           return;
         }
+        if (activeTimedSet) stopTimedSet(true);
         const moved = activeWorkout.exercises.splice(startIdx, count);
         const finIdx = activeWorkout.exercises.findIndex((e) => e.priority === 'Finition');
         if (finIdx !== -1 && finIdx >= startIdx) {
@@ -3562,8 +3598,12 @@ import {
 
       const delBtn = e.target.closest('[data-del-set]');
       if (delBtn) {
-        const ex = activeWorkout.exercises[Number(delBtn.dataset.delSet)];
+        const exIdx = Number(delBtn.dataset.delSet);
+        const ex = activeWorkout.exercises[exIdx];
         if (!ex || ex.sets.length <= 1) return;
+        if (activeTimedSet && activeTimedSet.exIdx === exIdx && activeTimedSet.sIdx >= ex.sets.length - 1) {
+          stopTimedSet(true);
+        }
         ex.sets.pop();
         saveActiveWorkout();
         renderActiveWorkout();
@@ -3621,13 +3661,18 @@ import {
     $('finishSaunaRow').addEventListener('click', () => {
       finishModalState.sauna = !finishModalState.sauna;
       $('switchFinishSauna').classList.toggle('on', finishModalState.sauna);
+      $('switchFinishSauna').setAttribute('aria-checked', String(finishModalState.sauna));
     });
     $('btnConfirmFinish').addEventListener('click', confirmFinishWorkout);
 
-    // History Filters
+    // History Filters & Quick Jump to Settings
+    $('btnJumpSettings')?.addEventListener('click', () => {
+      $('historySettingsAnchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     document.querySelectorAll('#historyFilterBar .filter-pill').forEach((btn) => {
       btn.addEventListener('click', () => {
         historyFilter = btn.dataset.hfilter;
+        historyVisibleLimit = 12;
         renderHistoryView();
       });
     });
@@ -3705,7 +3750,8 @@ import {
       const setsCount = Math.max(1, parseInt($('adHocSets').value, 10) || 3);
       const repMin = Math.max(1, parseInt($('adHocRepMin').value, 10) || 10);
       const repMax = Math.max(repMin, parseInt($('adHocRepMax').value, 10) || repMin);
-      const restSec = Math.max(0, parseInt($('adHocRest').value, 10) || 60);
+      const parsedRest = parseInt($('adHocRest').value, 10);
+      const restSec = Number.isNaN(parsedRest) ? 60 : Math.max(0, parsedRest);
       const isTimed = Boolean(preset?.isTimed || preset?.isMinutes);
       const isMinutes = Boolean(preset?.isMinutes);
       const isAssisted = Boolean(preset?.isAssisted);
@@ -3838,10 +3884,17 @@ import {
             note: (v.note || '').trim()
           };
           if (v.perSide !== undefined) item.perSide = Boolean(v.perSide);
+          if (v.isAssisted !== undefined) item.isAssisted = Boolean(v.isAssisted);
           if (v.cue !== undefined) item.cue = v.cue;
           return item;
         })
         .filter((v) => v.name);
+
+      const repMinVal = Math.max(1, parseInt($('editExoRepMin').value, 10) || 10);
+      const parsedRepMax = parseInt($('editExoRepMax').value, 10);
+      const repMaxVal = Math.max(repMinVal, Number.isNaN(parsedRepMax) ? repMinVal : parsedRepMax);
+      const parsedRest = parseInt($('editExoRest').value, 10);
+      const restSecVal = Number.isNaN(parsedRest) ? 60 : Math.max(0, parsedRest);
 
       const obj = {
         id,
@@ -3851,12 +3904,13 @@ import {
         priority: $('editExoPriority').value,
         chain: $('editExoChain').value,
         sets: Math.max(1, parseInt($('editExoSets').value, 10) || 3),
-        repMin: Math.max(1, parseInt($('editExoRepMin').value, 10) || 10),
-        repMax: Math.max(1, parseInt($('editExoRepMax').value, 10) || 12),
-        restSec: Math.max(0, parseInt($('editExoRest').value, 10) || 60),
+        repMin: repMinVal,
+        repMax: repMaxVal,
+        restSec: restSecVal,
         isAssisted: $('editExoAssisted').checked,
         isTimed: $('editExoTimed').checked || $('editExoMinutes').checked,
         isMinutes: $('editExoMinutes').checked,
+        isCardio: $('editExoChain').value === 'cardio',
         perSide: $('editExoPerSide').checked,
         isBand: $('editExoBand').checked,
         hasWeight: $('editExoHasWeight').checked,
@@ -3875,12 +3929,15 @@ import {
       } else {
         const idx = plan.exercises.findIndex((x) => x.id === id);
         if (idx !== -1) {
-          if (Array.isArray(plan.exercises[idx].phases)) {
-            obj.phases = plan.exercises[idx].phases;
-          }
-          if (plan.exercises[idx].altPair) {
-            obj.altPair = plan.exercises[idx].altPair;
-          }
+          const prev = plan.exercises[idx];
+          if (Array.isArray(prev.phases)) obj.phases = prev.phases;
+          if (prev.altPair) obj.altPair = prev.altPair;
+          if (prev.isCardio) obj.isCardio = true;
+          if (prev.defaultWeight !== undefined) obj.defaultWeight = prev.defaultWeight;
+          if (prev.defaultReps !== undefined) obj.defaultReps = prev.defaultReps;
+          if (prev.noProgress !== undefined) obj.noProgress = prev.noProgress;
+          if (prev.fixedWeight !== undefined) obj.fixedWeight = prev.fixedWeight;
+          if (prev.maxSec !== undefined) obj.maxSec = prev.maxSec;
           plan.exercises[idx] = obj;
         }
       }
@@ -3951,7 +4008,9 @@ import {
       selectedStatsExoId = e.target.value;
       selectedChartPointIdx = null;
       renderExerciseProgression(selectedStatsExoId);
-      renderPrSummaryTable(getAllConfiguredExercises(plans, allSets, { deduplicateAliases: true, scope: statsScope }));
+      document.querySelectorAll('#statsPrTableWrap tr.pr-row').forEach((tr) => {
+        tr.classList.toggle('selected', tr.dataset.selectPrExo === selectedStatsExoId);
+      });
     });
     $('statsExoChart').addEventListener('click', (e) => {
       const pt = e.target.closest('[data-chart-pt]');
@@ -3966,7 +4025,9 @@ import {
       selectedChartPointIdx = null;
       $('statsExoSelect').value = selectedStatsExoId;
       renderExerciseProgression(selectedStatsExoId);
-      renderPrSummaryTable(getAllConfiguredExercises(plans, allSets, { deduplicateAliases: true, scope: statsScope }));
+      document.querySelectorAll('#statsPrTableWrap tr.pr-row').forEach((tr) => {
+        tr.classList.toggle('selected', tr.dataset.selectPrExo === selectedStatsExoId);
+      });
       $('statsExoSelect').scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
 
@@ -3993,8 +4054,22 @@ import {
       showToast('Test sonore : 3, 2, 1… fin !');
     });
 
-    // History Actions (Edit & Delete)
+    // History Actions (Accordion, Load More, Edit & Delete)
     $('historyList').addEventListener('click', async (e) => {
+      const loadMoreBtn = e.target.closest('#btnLoadMoreHistory');
+      if (loadMoreBtn) {
+        historyVisibleLimit += 15;
+        renderHistoryView();
+        return;
+      }
+      const toggleHistBtn = e.target.closest('[data-toggle-hist]');
+      if (toggleHistBtn) {
+        const sid = toggleHistBtn.dataset.toggleHist;
+        if (expandedHistoryIds.has(sid)) expandedHistoryIds.delete(sid);
+        else expandedHistoryIds.add(sid);
+        renderHistoryView();
+        return;
+      }
       const editBtn = e.target.closest('[data-edit-session]');
       if (editBtn) {
         openEditSessionModal(editBtn.dataset.editSession);
@@ -4007,13 +4082,16 @@ import {
       if (!confirm('Supprimer définitivement cette séance ?')) return;
       sessions = sessions.filter((s) => s.id !== sid);
       allSets = allSets.filter((st) => st.session_id !== sid);
+      pendingUpserts = pendingUpserts.filter((id) => id !== sid);
       if (!pendingDeletes.includes(sid)) pendingDeletes.push(sid);
+      if (!deletedTombstones.includes(sid)) deletedTombstones = [...deletedTombstones, sid].slice(-200);
       saveLocalCache();
       renderHistoryView();
       try {
         await deleteSessionRemote(getEffectiveUserId(currentUsername), sid);
         pendingDeletes = pendingDeletes.filter((id) => id !== sid);
         saveLocalCache();
+        await pushPlanConfigToCloud();
         showToast('Séance supprimée');
       } catch (_) {
         showToast('Supprimée localement (synchro D1 en attente)');
@@ -4025,6 +4103,7 @@ import {
       if (!editSessionState) return;
       editSessionState.sauna = !editSessionState.sauna;
       $('switchEditSessSauna').classList.toggle('on', editSessionState.sauna);
+      $('switchEditSessSauna').setAttribute('aria-checked', String(editSessionState.sauna));
     });
     $('editSessSetsList').addEventListener('input', (e) => {
       if (!editSessionState) return;
@@ -4062,8 +4141,14 @@ import {
     $('btnSaveEditSession').addEventListener('click', saveEditedSession);
 
     // Account Switcher (with scoped cache isolation & explicit transfer toggle)
+    const updateAccountPreview = (val) => {
+      const prev = $('accountIdPreview');
+      if (prev) prev.textContent = `Clé D1 normalisée : ${getEffectiveUserId(val)}`;
+    };
+    $('inputUsername').addEventListener('input', (e) => updateAccountPreview(e.target.value));
     const openAcct = () => {
       $('inputUsername').value = currentUsername;
+      updateAccountPreview(currentUsername);
       const hasLocalData = sessions.length > 0 || allSets.length > 0;
       const wrap = $('accountTransferWrap');
       wrap.classList.toggle('hidden', !hasLocalData);
@@ -4168,6 +4253,8 @@ import {
           showToast('Sauvegarde fusionnée et synchronisée');
         } catch (_) {
           showToast('Fichier JSON invalide');
+        } finally {
+          e.target.value = '';
         }
       };
       reader.readAsText(file);
@@ -4175,6 +4262,26 @@ import {
 
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => $(btn.dataset.closeModal).classList.add('hidden'));
+    });
+
+    // Close modals on backdrop click or Escape key
+    document.querySelectorAll('.og-modal-backdrop').forEach((backdrop) => {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) backdrop.classList.add('hidden');
+      });
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.og-modal-backdrop:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+      }
+    });
+
+    // Auto-select numeric input contents on focus for 1-keystroke editing
+    document.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (t && t.tagName === 'INPUT' && (t.classList.contains('og-input-num') || t.classList.contains('rep-step-input'))) {
+        try { t.select(); } catch (_) {}
+      }
     });
 
     window.addEventListener('beforeinstallprompt', (e) => {

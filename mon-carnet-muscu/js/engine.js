@@ -66,20 +66,25 @@ export function getExerciseSessionHistory(sessions, allSets, exerciseId) {
 }
 
 export function detectExerciseStep(hist, ex) {
+  const recent = hist.slice(-6);
   const weights = new Set();
-  hist.forEach((entry) => {
+  recent.forEach((entry) => {
     entry.sets.forEach((s) => {
       const w = Number(s.weight_kg);
       if (w > 0) weights.add(w);
     });
   });
   const sortedW = Array.from(weights).sort((a, b) => a - b);
-  let minStep = Infinity;
+  const diffs = [];
   for (let i = 1; i < sortedW.length; i++) {
     const diff = Math.round((sortedW[i] - sortedW[i - 1]) * 4) / 4;
-    if (diff >= 0.5 && diff <= 10 && diff < minStep) minStep = diff;
+    if (diff >= 0.5 && diff <= 10) diffs.push(diff);
   }
-  if (minStep !== Infinity) return minStep;
+  if (diffs.length > 0) {
+    // Use median of recent observed increments (robust against a single atypical 0.5 kg entry)
+    diffs.sort((a, b) => a - b);
+    return diffs[Math.floor(diffs.length / 2)];
+  }
 
   const lastW = sortedW.length ? sortedW[sortedW.length - 1] : 0;
   if (ex?.isAssisted) return lastW > 0 && lastW <= 15 ? 2.5 : 5;
@@ -110,20 +115,34 @@ export function computeLinearSlopePerMonth(samples) {
   return Math.round(((num / den) * 30) * 10) / 10;
 }
 
-export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId, planExoOverride) {
+function getDaysSinceLastGymSession(sessions) {
+  let latestTs = 0;
+  (sessions || []).forEach((s) => {
+    const p = parseSessionMeta(s).plan;
+    if (p !== 'A' && p !== 'B') return;
+    const ts = new Date(s.started_at).getTime();
+    if (!Number.isNaN(ts) && ts > latestTs) latestTs = ts;
+  });
+  if (!latestTs) return null;
+  return Math.max(0, Math.floor((Date.now() - latestTs) / 86400000));
+}
+
+export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId, planExoOverride, precomputedHist = null) {
   const ex = planExoOverride || findPlanExercise(plans, exerciseId) || {
     id: exerciseId, sets: 3, repMin: 10, repMax: 12, isAssisted: false, isTimed: false, isBand: false, isBodyweight: false, chain: 'poussee'
   };
-  const hist = getExerciseSessionHistory(sessions, allSets, exerciseId);
+  const hist = Array.isArray(precomputedHist) ? precomputedHist : getExerciseSessionHistory(sessions, allSets, exerciseId);
   if (!hist.length) {
     return {
-      status: 'Nouveau',
+      status: ex.noProgress ? 'Mobilité' : 'Nouveau',
       badgeType: 'accent',
       showBanner: false,
       title: '',
-      reason: ex.isBodyweight
-        ? 'Première séance : privilégiez la propreté du mouvement.'
-        : 'Première séance sur cet exercice : trouvez une charge propre.',
+      reason: ex.noProgress
+        ? 'Exercice de mobilité / décompression : privilégiez la fluidité et la respiration.'
+        : (ex.isBodyweight
+            ? 'Première séance : privilégiez la propreté du mouvement.'
+            : 'Première séance sur cet exercice : trouvez une charge propre.'),
       actionLabel: '',
       suggestedWeight: null,
       suggestedReps: ex.repMin || 10,
@@ -135,8 +154,33 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
 
   const latest = hist[hist.length - 1];
   const lastSets = [...latest.sets].sort((a, b) => a.set_number - b.set_number);
+  const latestMeta = parseSessionMeta(latest.session);
+  const lastFeel = latestMeta.exoFeel?.[exerciseId]
+    || latestMeta.exoFeel?.[getCanonicalExerciseKey(exerciseId)]
+    || 'clean';
   const daysSinceLast = Math.floor((Date.now() - new Date(latest.session.started_at).getTime()) / 86400000);
+  const daysSinceLastGym = getDaysSinceLastGymSession(sessions);
+  const isTrueBreak = daysSinceLast >= 21 || (daysSinceLast >= 14 && (daysSinceLastGym === null || daysSinceLastGym >= 14));
   const step = detectExerciseStep(hist, ex);
+
+  if (ex.noProgress) {
+    const summaryStr = ex.isTimed
+      ? lastSets.map((s) => `${s.reps}s`).join(' / ')
+      : lastSets.map((s) => `${s.reps}`).join('/');
+    return {
+      status: 'Mobilité',
+      badgeType: 'accent',
+      showBanner: false,
+      title: '',
+      reason: `Mobilité / décompression : dernière séance ${summaryStr} (privilégiez le contrôle et le confort).`,
+      actionLabel: '',
+      suggestedWeight: 0,
+      suggestedReps: ex.defaultReps || ex.repMin || 60,
+      stepKg: 0,
+      trendPerMonth: null,
+      daysSinceLast
+    };
+  }
 
   const recent = hist.slice(-6);
   const t0 = new Date(recent[0].session.started_at).getTime();
@@ -178,7 +222,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const allHitMax = lastSets.length >= targetSets && lastSets.every((s) => Number(s.reps) >= repMax);
     const summaryStr = lastSets.map((s) => (Number(s.weight_kg) > 0 ? `${s.weight_kg}kg×${s.reps}s` : `${s.reps}s`)).join(' / ');
 
-    if (daysSinceLast >= 14 && refWeight > 0) {
+    if (isTrueBreak && refWeight > 0) {
       let repriseWeight = roundToStep(refWeight * 0.9, step);
       if (repriseWeight === refWeight) repriseWeight = Math.max(0, refWeight - step);
       return {
@@ -273,15 +317,47 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
   if (ex.isTimed) {
     const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 2);
     const repMax = ex.repMax || 30;
+    const maxCap = ex.maxSec || 90;
+    const currentBest = Math.max(...lastSets.map((s) => Number(s.reps) || repMax));
     const allHitMax = lastSets.length >= targetSets && lastSets.every((s) => Number(s.reps) >= repMax);
-    if (allHitMax) {
-      const nextSec = Math.max(...lastSets.map((s) => Number(s.reps) || repMax)) + 5;
+    if (lastFeel === 'pain') {
+      return {
+        status: 'Vigilance',
+        badgeType: 'warn',
+        showBanner: true,
+        title: 'Gêne signalée la dernière fois',
+        reason: 'Gardez une tenue courte et confortable aujourd’hui sans forcer.',
+        actionLabel: `Viser ${ex.repMin || 20}s`,
+        suggestedWeight: 0,
+        suggestedReps: ex.repMin || 20,
+        stepKg: 0,
+        trendPerMonth,
+        daysSinceLast
+      };
+    }
+    if (allHitMax && currentBest >= maxCap) {
+      return {
+        status: 'Plafond atteint',
+        badgeType: 'ok',
+        showBanner: false,
+        title: '',
+        reason: `Plafond santé atteint (${currentBest}s) — privilégiez la qualité posturale ou un levier plus exigeant.`,
+        actionLabel: '',
+        suggestedWeight: 0,
+        suggestedReps: maxCap,
+        stepKg: 0,
+        trendPerMonth,
+        daysSinceLast
+      };
+    }
+    if (allHitMax && lastFeel === 'clean') {
+      const nextSec = Math.min(maxCap, currentBest + 5);
       return {
         status: 'Prêt à allonger',
         badgeType: 'ok',
         showBanner: true,
         title: `+5 s conseillé (${nextSec}s)`,
-        reason: `Toutes les séries tenues ≥ ${repMax}s la dernière fois.`,
+        reason: `Toutes les séries tenues ≥ ${repMax}s proprement la dernière fois.`,
         actionLabel: `Viser ${nextSec}s`,
         suggestedWeight: 0,
         suggestedReps: nextSec,
@@ -356,7 +432,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const bandName = formatBandLabel(lastLvl);
     const allHitMaxBand = lastSets.length >= targetSets && repsListBand.every((r) => r >= repMax);
 
-    if (daysSinceLast >= 14 && lastLvl > 1) {
+    if (isTrueBreak && lastLvl > 1) {
       const prevBandName = formatBandLabel(lastLvl - 1);
       return {
         status: 'Reprise douce',
@@ -419,6 +495,30 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     };
   }
 
+  // Fixed-weight equipment (e.g. home KB 6 kg): never suggest +kg
+  if (ex.fixedWeight) {
+    const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 2);
+    const repMin = ex.repMin || 6;
+    const repMax = ex.repMax || 8;
+    const repsList = lastSets.map((s) => Number(s.reps) || 0);
+    const allHitMax = lastSets.length >= targetSets && repsList.every((r) => r >= repMax);
+    return {
+      status: allHitMax ? 'Maîtrisé' : 'Consolidation',
+      badgeType: allHitMax ? 'ok' : 'accent',
+      showBanner: false,
+      title: '',
+      reason: allHitMax
+        ? `Maîtrisé à ${ex.defaultWeight || lastSets[0]?.weight_kg || 6} kg (${repsList.join('/')}) — privilégiez un tempo plus lent.`
+        : `Dernière séance : ${repsList.join('/')} reps @ ${ex.defaultWeight || lastSets[0]?.weight_kg || 6} kg.`,
+      actionLabel: '',
+      suggestedWeight: ex.defaultWeight || Number(lastSets[0]?.weight_kg) || 6,
+      suggestedReps: repMin,
+      stepKg: 0,
+      trendPerMonth,
+      daysSinceLast
+    };
+  }
+
   // Weighted / Assisted exercises
   const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 3);
   const repMin = ex.repMin || 10;
@@ -428,7 +528,27 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
   const repsList = lastSets.map((s) => Number(s.reps) || 0);
   const repsSummary = repsList.join('/');
 
-  if (daysSinceLast >= 14 && refWeight > 0) {
+  // Joint safety guard: if last execution felt painful or at limit, freeze weight increase
+  if (lastFeel === 'pain' && refWeight > 0) {
+    const safeWeight = ex.isAssisted
+      ? roundToStep(refWeight + step, step)
+      : Math.max(0, roundToStep(refWeight * 0.9, step));
+    return {
+      status: 'Vigilance',
+      badgeType: 'warn',
+      showBanner: true,
+      title: 'Gêne signalée la dernière fois',
+      reason: 'Privilégiez la propreté articulaire (L5-S1 / épaule) avec une charge allégée ou stable.',
+      actionLabel: `Alléger à ${safeWeight} kg`,
+      suggestedWeight: safeWeight,
+      suggestedReps: repMin,
+      stepKg: step,
+      trendPerMonth,
+      daysSinceLast
+    };
+  }
+
+  if (isTrueBreak && refWeight > 0) {
     const rawTarget = ex.isAssisted ? refWeight * 1.1 : refWeight * 0.9;
     let repriseWeight = roundToStep(rawTarget, step);
     if (repriseWeight === refWeight) {
@@ -449,24 +569,41 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     };
   }
 
-  const computeTargetReps = (newW) => {
-    if (ex.isAssisted || newW <= 0 || refWeight <= 0) return repMin;
-    const prev1RM = estimate1RM(refWeight, repMax);
-    const rawReps = Math.round(((prev1RM / newW) - 1) * 30);
-    return Math.max(repMin, Math.min(repMax, rawReps || repMin));
-  };
+  if (lastFeel === 'hard') {
+    return {
+      status: 'Consolidation',
+      badgeType: 'accent',
+      showBanner: false,
+      title: '',
+      reason: `Ressenti limite la dernière fois (${repsSummary} @ ${refWeight} kg) — consolidez proprement avant de monter.`,
+      actionLabel: '',
+      suggestedWeight: refWeight,
+      suggestedReps: repMin,
+      stepKg: step,
+      trendPerMonth,
+      daysSinceLast
+    };
+  }
 
-  const allHitMax = lastSets.length >= targetSets && repsList.every((r) => r >= repMax);
-  if (allHitMax && (refWeight > 0 || !ex.isAssisted)) {
+  // Require ALL working sets to hit repMax at the reference weight (prevents drop-set false positives)
+  const allSetsAtRefAndMax = lastSets.length >= targetSets && lastSets.every((s) => {
+    const w = Number(s.weight_kg) || 0;
+    const r = Number(s.reps) || 0;
+    const weightOk = ex.isAssisted ? (w <= refWeight + 0.01) : (w >= refWeight - 0.01);
+    return weightOk && r >= repMax;
+  });
+
+  if (allSetsAtRefAndMax && (refWeight > 0 || !ex.isAssisted)) {
     const newW = ex.isAssisted ? Math.max(0, roundToStep(refWeight - step, step)) : roundToStep(refWeight + step, step);
-    const targetR = computeTargetReps(newW);
+    // Always reset cleanly to repMin per double-progression safety memo
+    const targetR = repMin;
     const sign = ex.isAssisted ? '-' : '+';
     return {
       status: 'Prêt à monter',
       badgeType: 'ok',
       showBanner: true,
       title: `${ex.isAssisted ? '↓' : '↑'} ${sign}${step} kg conseillé`,
-      reason: `Plafond validé (${repsSummary} @ ${refWeight} kg) • cible ${targetR} reps.`,
+      reason: `Plafond validé (${repsSummary} @ ${refWeight} kg) • repartez proprement à ${targetR} reps.`,
       actionLabel: `Appliquer ${newW} kg × ${targetR}`,
       suggestedWeight: newW,
       suggestedReps: targetR,
@@ -509,17 +646,19 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
 
   if (hist.length >= 3 && trendPerMonth !== null && trendPerMonth <= 0) {
     const last3 = trendSamples.slice(-3);
-    const dropPct = last3[0].value > 0
-      ? ((last3[last3.length - 1].value - last3[0].value) / last3[0].value) * 100
-      : 0;
-    if (!ex.isAssisted && dropPct <= -5 && refWeight > step) {
-      const deloadW = roundToStep(refWeight * 0.9, step);
+    const baseVal = ex.isAssisted ? (90 + last3[0].value) : last3[0].value;
+    const endVal = ex.isAssisted ? (90 + last3[last3.length - 1].value) : last3[last3.length - 1].value;
+    const dropPct = baseVal > 0 ? ((endVal - baseVal) / baseVal) * 100 : 0;
+    if (dropPct <= -5 && (ex.isAssisted || refWeight > step)) {
+      const deloadW = ex.isAssisted
+        ? roundToStep(refWeight + step, step)
+        : roundToStep(refWeight * 0.9, step);
       return {
         status: 'Fatigue / Deload',
         badgeType: 'warn',
         showBanner: true,
         title: `Baisse récente détectée`,
-        reason: `1RM en recul sur 3 séances → séance de décharge légère conseillée.`,
+        reason: `Performance en recul sur 3 séances → séance de décharge légère conseillée.`,
         actionLabel: `Deload ${deloadW} kg`,
         suggestedWeight: deloadW,
         suggestedReps: repMin,
@@ -572,7 +711,7 @@ export function getPreviousExerciseData(sessions, allSets, plans, exerciseId) {
   return {
     lastSets: sortedSets,
     lastBpms,
-    advice: analyzeExerciseProgression(sessions, allSets, plans, exerciseId),
+    advice: analyzeExerciseProgression(sessions, allSets, plans, exerciseId, null, hist),
     lastDate: latest.session.started_at
   };
 }
@@ -584,6 +723,42 @@ export function getIsoWeekKey(dateObj) {
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
   const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
   return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+const DEFAULT_USER_BW_KG = 90;
+
+export function computeExerciseUnitPerf(ex, sets) {
+  if (!sets || !sets.length) return 0;
+  const mult = ex?.perSide ? 2 : 1;
+  if (ex?.isTimed && ex?.hasWeight) {
+    return Math.max(...sets.map((s) => {
+      const w = Number(s.weight_kg) || 0;
+      const r = Number(s.reps) || 0;
+      return w > 0 ? w * r : r;
+    }));
+  }
+  if (ex?.isMinutes) {
+    const totalMin = sets.reduce((acc, s) => acc + (Number(s.reps) || 0), 0);
+    const maxW = Math.max(0, ...sets.map((s) => Number(s.weight_kg) || 0));
+    return maxW > 0 ? maxW * Math.sqrt(Math.max(1, totalMin)) : totalMin;
+  }
+  if (ex?.isTimed || ex?.isBodyweight) {
+    return sets.reduce((acc, s) => acc + (Number(s.reps) || 0), 0) / sets.length;
+  }
+  if (ex?.isBand) {
+    return Math.max(...sets.map((s) => {
+      const lvl = Math.max(1, Math.round(Number(s.weight_kg) || 1));
+      const r = Number(s.reps) || 0;
+      return (lvl * 10 + r * 0.4) * mult;
+    }));
+  }
+  if (ex?.isAssisted) {
+    return Math.max(...sets.map((s) => {
+      const eff = Math.max(5, DEFAULT_USER_BW_KG - (Number(s.weight_kg) || 0));
+      return estimate1RM(eff, s.reps);
+    }));
+  }
+  return Math.max(...sets.map((s) => estimate1RM(s.weight_kg, s.reps)));
 }
 
 export function computeSessionPerfScore(plans, sessSets) {
@@ -603,9 +778,9 @@ export function computeSessionPerfScore(plans, sessSets) {
       score += 10 * r * mult;
     } else if (ex?.isBand) {
       const lvl = Math.max(1, Math.round(w || 1));
-      score += lvl * 5 * r;
+      score += lvl * 5 * r * mult;
     } else if (ex?.isAssisted) {
-      const eff = Math.max(5, 100 - w);
+      const eff = Math.max(5, DEFAULT_USER_BW_KG - w);
       score += eff * r;
     } else {
       score += getSetTonnage(st, ex);
@@ -642,6 +817,7 @@ export function computeChronologicalSessionInsights(plans, sessions, allSets) {
   const asc = [...sessions].sort((a, b) => new Date(a.started_at) - new Date(b.started_at));
   const insights = new Map();
   const bestByCanon = new Map();
+  const exoPerfHistByCanon = new Map();
   const prevScoreByPlan = { A: [], B: [], M: [] };
   let prevGymTime = null;
   let prevAnyTime = null;
@@ -667,9 +843,29 @@ export function computeChronologicalSessionInsights(plans, sessions, allSets) {
     });
 
     const prExerciseIds = new Set();
+    const commonDeltas = [];
     byExo.forEach((sets, exId) => {
       const ex = findPlanExercise(plans, exId);
       const canon = getCanonicalExerciseKey(exId);
+
+      // Normalized common-exercise performance comparison vs last 3 occurrences of the same exercise
+      if (!ex?.noProgress) {
+        const curPerf = computeExerciseUnitPerf(ex, sets);
+        const histArr = exoPerfHistByCanon.get(canon) || [];
+        if (curPerf > 0 && histArr.length > 0) {
+          const baseSlice = histArr.slice(-3);
+          const avgBase = baseSlice.reduce((a, b) => a + b, 0) / baseSlice.length;
+          if (avgBase > 0) {
+            const pct = Math.max(-40, Math.min(40, ((curPerf - avgBase) / avgBase) * 100));
+            commonDeltas.push(pct);
+          }
+        }
+        if (curPerf > 0) {
+          histArr.push(curPerf);
+          exoPerfHistByCanon.set(canon, histArr);
+        }
+      }
+
       const rec = bestByCanon.get(canon) || {
         bestWeight: 0,
         best1RM: 0,
@@ -683,7 +879,9 @@ export function computeChronologicalSessionInsights(plans, sessions, allSets) {
       };
 
       let beatPr = false;
-      if (ex?.isTimed && ex?.hasWeight) {
+      if (ex?.noProgress) {
+        beatPr = false;
+      } else if (ex?.isTimed && ex?.hasWeight) {
         const sMaxW = Math.max(...sets.map((s) => Number(s.weight_kg) || 0));
         const sMaxSec = Math.max(...sets.map((s) => Number(s.reps) || 0));
         const sMaxCarry = Math.max(...sets.map((s) => {
@@ -702,7 +900,9 @@ export function computeChronologicalSessionInsights(plans, sessions, allSets) {
         if (sMaxSec > rec.bestSec) rec.bestSec = sMaxSec;
         if (sMaxCarry > rec.bestCarryScore) rec.bestCarryScore = sMaxCarry;
       } else if (ex?.isTimed) {
-        const sMax = Math.max(...sets.map((s) => Number(s.reps) || 0));
+        const sMax = ex?.isMinutes
+          ? sets.reduce((acc, s) => acc + (Number(s.reps) || 0), 0)
+          : Math.max(...sets.map((s) => Number(s.reps) || 0));
         if (rec.seenCount > 0 && sMax > rec.bestSec) beatPr = true;
         if (sMax > rec.bestSec) rec.bestSec = sMax;
       } else if (ex?.isBand) {
@@ -747,14 +947,12 @@ export function computeChronologicalSessionInsights(plans, sessions, allSets) {
       if (beatPr) prExerciseIds.add(exId);
     });
 
-    let deltaPct = null;
-    if (meta.plan === 'A' || meta.plan === 'B' || meta.plan === 'M') {
-      const histScores = prevScoreByPlan[meta.plan];
-      if (histScores.length > 0 && histScores[histScores.length - 1] > 0 && score > 0) {
-        const prevScore = histScores[histScores.length - 1];
-        deltaPct = Math.round(((score - prevScore) / prevScore) * 100);
-      }
-      if (score > 0) histScores.push(score);
+    const deltaPct = commonDeltas.length > 0
+      ? Math.round(commonDeltas.reduce((a, b) => a + b, 0) / commonDeltas.length)
+      : null;
+
+    if ((meta.plan === 'A' || meta.plan === 'B' || meta.plan === 'M') && deltaPct !== null) {
+      prevScoreByPlan[meta.plan].push(deltaPct);
     }
 
     const curTime = new Date(sess.started_at).getTime();
@@ -835,13 +1033,10 @@ export function computeHistoryPulse(sessions, insightsMap, scoresByPlan) {
   const latestGymGapH = latestGymSess ? insightsMap.get(latestGymSess.id)?.gymGapHours : null;
   const shortRecoveryWarning = latestGymGapH !== null && latestGymGapH !== undefined && latestGymGapH < 48;
 
-  const calcPlanTrend = (arr) => {
-    if (!arr || arr.length < 2) return null;
-    const last = arr[arr.length - 1];
-    const base = arr.slice(-4, -1);
-    const avg = base.reduce((a, b) => a + b, 0) / base.length;
-    if (!avg) return null;
-    return Math.round(((last - avg) / avg) * 100);
+  const calcPlanTrend = (deltaArr) => {
+    if (!deltaArr || !deltaArr.length) return null;
+    // Latest normalized common-exercise delta % for this plan (immune to skipped options / variants)
+    return deltaArr[deltaArr.length - 1];
   };
   const trendA = calcPlanTrend(scoresByPlan.A);
   const trendB = calcPlanTrend(scoresByPlan.B);
@@ -1043,10 +1238,13 @@ export function computeWeeklyGoals(sessions, allSets, plans, nowMs = Date.now())
 
   return {
     gymCount,
+    gymFloor: 1,
     gymTarget: 2,
     maisonCount,
+    maisonFloor: 1,
     maisonTarget: 2,
     cardioMinutes,
+    cardioFloor: 10,
     cardioTarget: 15,
     cardioQualified: cardioMinutes >= 10,
     streakWeeks,

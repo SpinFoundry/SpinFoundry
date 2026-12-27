@@ -1,0 +1,532 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  DEFAULT_PLANS,
+  cloneDefaultPlans,
+  hydratePlanDefaults,
+  findPlanExercise,
+  getCanonicalExerciseKey,
+  parseSessionMeta
+} from '../js/plans.js';
+
+import {
+  estimate1RM,
+  analyzeExerciseProgression,
+  computeChronologicalSessionInsights,
+  computeCardioStatus,
+  computeWeeklyGoals,
+  computeTimeSeriesBuckets,
+  computeWeekdayDistribution
+} from '../js/engine.js';
+
+import {
+  buildTimedSteps,
+  advanceTimedStateForElapsed
+} from '../js/audio.js';
+
+import {
+  buildRingTileHtml,
+  buildDonutHtml,
+  buildWeekdaysSvgHtml,
+  buildMuscleRadarSvg
+} from '../js/charts.js';
+
+import {
+  getEffectiveUserId,
+  syncCloudState
+} from '../js/sync.js';
+
+import {
+  onRequestPost,
+  onRequestOptions
+} from '../../functions/api/workouts.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_DIR = path.resolve(__dirname, '..');
+
+/* ═══════════════════════════════════════════════
+   1. PLANS & VERSIONED MIGRATIONS
+   ═══════════════════════════════════════════════ */
+test('plans.js — Hip Thrust ordered before Leg Ext/Curl, Ext Rot in Socle, Dips neutral variant', () => {
+  const plans = cloneDefaultPlans();
+  const bExos = plans.B.exercises;
+  const htIdx = bExos.findIndex((e) => e.id === 'b_hip_thrust_opt');
+  const extIdx = bExos.findIndex((e) => e.id === 'b_leg_ext');
+  const curlIdx = bExos.findIndex((e) => e.id === 'b_leg_curl');
+  assert.ok(htIdx >= 0 && htIdx < extIdx && htIdx < curlIdx, 'Hip Thrust must precede Leg Ext and Leg Curl');
+  assert.equal(bExos[htIdx].priority, 'Socle');
+  assert.equal(bExos[htIdx].block, 'BLOC B2');
+
+  const extRot = bExos.find((e) => e.id === 'b_ext_rot_opt');
+  assert.ok(extRot);
+  assert.equal(extRot.priority, 'Socle');
+  assert.equal(extRot.repMin, 12);
+  assert.equal(extRot.repMax, 15);
+
+  const dips = bExos.find((e) => e.id === 'b_assisted_dip');
+  assert.ok(Array.isArray(dips.variants));
+  const neutralVar = dips.variants.find((v) => v.id === 'b_neutral_chest_press');
+  assert.ok(neutralVar, 'Convergente neutre variant must exist on b_assisted_dip');
+  assert.equal(neutralVar.isAssisted, false);
+
+  const resolvedNeutral = findPlanExercise(plans, 'b_neutral_chest_press');
+  assert.equal(resolvedNeutral.isAssisted, false);
+});
+
+test('plans.js — hydratePlanDefaults respects user deletions once migrationVersion >= 1', () => {
+  const plans = cloneDefaultPlans();
+  hydratePlanDefaults(plans);
+  assert.equal(plans.migrationVersion, 1);
+
+  // User deletes Hip Thrust and Pont fessier deliberately
+  plans.B.exercises = plans.B.exercises.filter((e) => e.id !== 'b_hip_thrust_opt');
+  plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge');
+
+  hydratePlanDefaults(plans);
+  assert.equal(plans.B.exercises.some((e) => e.id === 'b_hip_thrust_opt'), false);
+  assert.equal(plans.M.exercises.some((e) => e.id === 'm_09b_glute_bridge'), false);
+});
+
+test('plans.js — safety guardrails flags (noProgress, fixedWeight, maxSec)', () => {
+  const plans = cloneDefaultPlans();
+  const halo = findPlanExercise(plans, 'm_05_kb_halo');
+  const stretch = findPlanExercise(plans, 'm_15_child_pose');
+  const sidePlank = findPlanExercise(plans, 'a_side_plank');
+  const deadHang = findPlanExercise(plans, 'b_dead_hang');
+
+  assert.equal(halo.fixedWeight, true);
+  assert.equal(stretch.noProgress, true);
+  assert.equal(sidePlank.maxSec, 45);
+  assert.equal(deadHang.maxSec, 60);
+});
+
+/* ═══════════════════════════════════════════════
+   2. SPORTS SCIENCE ENGINE
+   ═══════════════════════════════════════════════ */
+test('engine.js — normalized session deltaPct ignores skipped options & Single Leg switch', () => {
+  const plans = cloneDefaultPlans();
+  const baseDate = new Date('2026-11-01T10:00:00Z').getTime();
+  const sessions = [
+    { id: 's1', name: 'Séance A', started_at: new Date(baseDate).toISOString(), duration_seconds: 3600, notes: JSON.stringify({ plan: 'A', options: true }) },
+    { id: 's2', name: 'Séance A', started_at: new Date(baseDate + 7 * 86400e3).toISOString(), duration_seconds: 3000, notes: JSON.stringify({ plan: 'A', options: false }) }
+  ];
+  const sets = [
+    // Session 1: Incline Press 50x10 (x3) + Leg Press 120x12 (x3) + Optional Preacher Curl 25x12 (x3)
+    { id: '1', session_id: 's1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sessions[0].started_at },
+    { id: '2', session_id: 's1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sessions[0].started_at },
+    { id: '3', session_id: 's1', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sessions[0].started_at },
+    { id: '4', session_id: 's1', exercise_id: 'a_leg_press', set_number: 1, weight_kg: 120, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
+    { id: '5', session_id: 's1', exercise_id: 'a_preacher_curl_opt', set_number: 1, weight_kg: 25, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
+    { id: '6', session_id: 's1', exercise_id: 'a_preacher_curl_opt', set_number: 2, weight_kg: 25, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
+    // Session 2: Incline Press improved to 52.5x10 (x3), switched to Single Leg Press 60x12, skipped Preacher Curl
+    { id: '7', session_id: 's2', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 52.5, reps: 10, is_warmup: 0, created_at: sessions[1].started_at },
+    { id: '8', session_id: 's2', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 52.5, reps: 10, is_warmup: 0, created_at: sessions[1].started_at },
+    { id: '9', session_id: 's2', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 52.5, reps: 10, is_warmup: 0, created_at: sessions[1].started_at },
+    { id: '10', session_id: 's2', exercise_id: 'a_single_leg_press', set_number: 1, weight_kg: 60, reps: 12, is_warmup: 0, created_at: sessions[1].started_at }
+  ];
+
+  const { insights } = computeChronologicalSessionInsights(plans, sessions, sets);
+  const s2Info = insights.get('s2');
+  assert.ok(s2Info.deltaPct !== null && s2Info.deltaPct > 0, `Expected positive deltaPct on improved common exercise, got ${s2Info.deltaPct}`);
+});
+
+test('engine.js — 14-day A↔B cadence does NOT trigger reprise when B was done 7 days ago', () => {
+  const plans = cloneDefaultPlans();
+  const now = Date.now();
+  const sessions = [
+    { id: 'sa1', name: 'Séance A', started_at: new Date(now - 14 * 86400e3).toISOString(), duration_seconds: 3000, notes: JSON.stringify({ plan: 'A' }) },
+    { id: 'sb1', name: 'Séance B', started_at: new Date(now - 7 * 86400e3).toISOString(), duration_seconds: 3000, notes: JSON.stringify({ plan: 'B' }) }
+  ];
+  const sets = [
+    { id: '1', session_id: 'sa1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
+    { id: '2', session_id: 'sa1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
+    { id: '3', session_id: 'sa1', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
+    { id: '4', session_id: 'sb1', exercise_id: 'b_hip_thrust_opt', set_number: 1, weight_kg: 80, reps: 12, is_warmup: 0, created_at: sessions[1].started_at }
+  ];
+
+  const advice = analyzeExerciseProgression(sessions, sets, plans, 'a_incline_press');
+  assert.notEqual(advice.status, 'Reprise', 'Normal 1x/week A/B alternation must not trigger reprise');
+  assert.equal(advice.status, 'Prêt à monter');
+  assert.equal(advice.suggestedReps, 10, 'Reps should reset to repMin when weight increases');
+  assert.ok(advice.suggestedWeight > 50, 'Weight should increase above 50 kg');
+});
+
+test('engine.js — drop-set does NOT satisfy allHitMax and exoFeel pain freezes weight', () => {
+  const plans = cloneDefaultPlans();
+  const now = Date.now();
+  const ex = findPlanExercise(plans, 'a_incline_press');
+
+  // Drop set: 50x12, 50x12, 45x12
+  const sDrop = [{ id: 'sd1', name: 'Séance A', started_at: new Date(now - 3 * 86400e3).toISOString(), duration_seconds: 3000, notes: JSON.stringify({ plan: 'A' }) }];
+  const dropSets = [
+    { id: '1', session_id: 'sd1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sDrop[0].started_at },
+    { id: '2', session_id: 'sd1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sDrop[0].started_at },
+    { id: '3', session_id: 'sd1', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 45, reps: 12, is_warmup: 0, created_at: sDrop[0].started_at }
+  ];
+  const dropAdvice = analyzeExerciseProgression(sDrop, dropSets, plans, 'a_incline_press', ex);
+  assert.notEqual(dropAdvice.status, 'Prêt à monter', 'Drop-set must not trigger load increase');
+
+  // Pain feel on clean 50x12x3
+  const sPain = [{
+    id: 'sp1', name: 'Séance A', started_at: new Date(now - 3 * 86400e3).toISOString(), duration_seconds: 3000,
+    notes: JSON.stringify({ plan: 'A', exoFeel: { a_incline_press: 'pain' } })
+  }];
+  const cleanSets = [
+    { id: '1', session_id: 'sp1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sPain[0].started_at },
+    { id: '2', session_id: 'sp1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sPain[0].started_at },
+    { id: '3', session_id: 'sp1', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sPain[0].started_at }
+  ];
+  const painAdvice = analyzeExerciseProgression(sPain, cleanSets, plans, 'a_incline_press', ex);
+  assert.equal(painAdvice.status, 'Vigilance');
+  assert.equal(painAdvice.badgeType, 'warn');
+  assert.ok(painAdvice.suggestedWeight < 50, 'Pain feel must recommend lighter weight');
+});
+
+test('engine.js — noProgress, fixedWeight, maxSec, and assisted deload', () => {
+  const plans = cloneDefaultPlans();
+  const now = Date.now();
+  const s1 = { id: 'm1', name: 'Maison', started_at: new Date(now - 2 * 86400e3).toISOString(), duration_seconds: 1200, notes: JSON.stringify({ plan: 'M' }) };
+
+  // noProgress stretch
+  const stAdvice = analyzeExerciseProgression(
+    [s1],
+    [{ id: '1', session_id: 'm1', exercise_id: 'm_15_child_pose', set_number: 1, weight_kg: 0, reps: 60, is_warmup: 0, created_at: s1.started_at }],
+    plans,
+    'm_15_child_pose'
+  );
+  assert.equal(stAdvice.showBanner, false);
+  assert.equal(stAdvice.status, 'Mobilité');
+
+  // fixedWeight KB Halo (6 kg)
+  const kbAdvice = analyzeExerciseProgression(
+    [s1],
+    [
+      { id: '2', session_id: 'm1', exercise_id: 'm_05_kb_halo', set_number: 1, weight_kg: 6, reps: 6, is_warmup: 0, created_at: s1.started_at },
+      { id: '3', session_id: 'm1', exercise_id: 'm_05_kb_halo', set_number: 2, weight_kg: 6, reps: 6, is_warmup: 0, created_at: s1.started_at }
+    ],
+    plans,
+    'm_05_kb_halo'
+  );
+  assert.equal(kbAdvice.showBanner, false);
+  assert.equal(kbAdvice.suggestedWeight, 6);
+
+  // maxSec Side Plank (cap 45s)
+  const spAdvice = analyzeExerciseProgression(
+    [s1],
+    [
+      { id: '4', session_id: 'm1', exercise_id: 'a_side_plank', set_number: 1, weight_kg: 0, reps: 45, is_warmup: 0, created_at: s1.started_at },
+      { id: '5', session_id: 'm1', exercise_id: 'a_side_plank', set_number: 2, weight_kg: 0, reps: 45, is_warmup: 0, created_at: s1.started_at },
+      { id: '6', session_id: 'm1', exercise_id: 'a_side_plank', set_number: 3, weight_kg: 0, reps: 45, is_warmup: 0, created_at: s1.started_at }
+    ],
+    plans,
+    'a_side_plank'
+  );
+  assert.equal(spAdvice.status, 'Plafond atteint');
+  assert.equal(spAdvice.showBanner, false);
+
+  // isAssisted deload when assistance rises over 3 sessions (e.g. 20 -> 28 -> 35 kg)
+  const bSessions = [0, 1, 2].map((i) => ({
+    id: 'bd' + i,
+    name: 'Séance B',
+    started_at: new Date(now - (20 - i * 7) * 86400e3).toISOString(),
+    duration_seconds: 3000,
+    notes: JSON.stringify({ plan: 'B' })
+  }));
+  const bSets = [
+    { id: 'd1', session_id: 'bd0', exercise_id: 'b_assisted_dip', set_number: 1, weight_kg: 20, reps: 10, is_warmup: 0, created_at: bSessions[0].started_at },
+    { id: 'd2', session_id: 'bd1', exercise_id: 'b_assisted_dip', set_number: 1, weight_kg: 28, reps: 8, is_warmup: 0, created_at: bSessions[1].started_at },
+    { id: 'd3', session_id: 'bd2', exercise_id: 'b_assisted_dip', set_number: 1, weight_kg: 35, reps: 7, is_warmup: 0, created_at: bSessions[2].started_at }
+  ];
+  const dipAdvice = analyzeExerciseProgression(bSessions, bSets, plans, 'b_assisted_dip');
+  assert.equal(dipAdvice.status, 'Fatigue / Deload');
+  assert.equal(dipAdvice.badgeType, 'warn');
+});
+
+test('engine.js — weekly goals calibrated for 1-2x/wk & cardio status & buckets', () => {
+  const plans = cloneDefaultPlans();
+  const now = new Date();
+  const s1 = { id: 'w1', name: 'Séance A', started_at: now.toISOString(), duration_seconds: 3600, notes: JSON.stringify({ plan: 'A' }) };
+  const s2 = { id: 'w2', name: 'Maison', started_at: now.toISOString(), duration_seconds: 1200, notes: JSON.stringify({ plan: 'M' }) };
+  const sets = [
+    { id: 'c1', session_id: 'w1', exercise_id: 'a_cardio_stairs_opt', set_number: 1, weight_kg: 110, reps: 12, is_warmup: 0, created_at: s1.started_at }
+  ];
+
+  const goals = computeWeeklyGoals([s1, s2], sets, plans, now);
+  assert.equal(goals.gymFloor, 1);
+  assert.equal(goals.maisonFloor, 1);
+  assert.equal(goals.cardioFloor, 10);
+  assert.equal(goals.gymCount, 1);
+  assert.equal(goals.maisonCount, 1);
+  assert.equal(goals.cardioQualified, true);
+
+  const cardio = computeCardioStatus([s1], sets, plans, now.getTime());
+  assert.equal(cardio.status, 'ok');
+  assert.equal(cardio.lastCardioMin, 12);
+
+  const buckets = computeTimeSeriesBuckets([s1, s2], sets, plans, { granularity: 'week', scope: 'all', now });
+  assert.equal(buckets.length, 12);
+  assert.equal(buckets[buckets.length - 1].sessions, 2);
+
+  const weekdays = computeWeekdayDistribution([s1, s2], 'all');
+  assert.equal(weekdays.length, 7);
+  assert.equal(weekdays.reduce((a, d) => a + d.count, 0), 2);
+});
+
+/* ═══════════════════════════════════════════════
+   3. AUDIO & TIMED SEQUENCES
+   ═══════════════════════════════════════════════ */
+test('audio.js — buildTimedSteps & advanceTimedStateForElapsed', () => {
+  const steps = buildTimedSteps({
+    name: 'Chevalier servant',
+    perSide: true,
+    phases: [
+      { label: 'Neutre', sec: 30 },
+      { label: 'Rétroversion', sec: 30 }
+    ]
+  }, 0, 60);
+  // prep (3s) + side1 Neutre (30s) + side1 Rétro (30s) + switch (6s) + side2 Neutre (30s) + side2 Rétro (30s) = 6 steps
+  assert.equal(steps.length, 6);
+  assert.equal(steps[0].kind, 'prep');
+  assert.equal(steps[1].badge, 'JAMBE 1 · NEUTRE');
+  assert.equal(steps[3].kind, 'switch');
+  assert.equal(steps[4].badge, 'JAMBE 2 · NEUTRE');
+
+  const start = 100000;
+  const state = {
+    steps,
+    stepIndex: 0,
+    phaseStartTime: start,
+    phaseEndTime: start + steps[0].sec * 1000
+  };
+  const res = advanceTimedStateForElapsed(state, start + 5000);
+  assert.equal(res.completed, false);
+  assert.equal(state.stepIndex, 1);
+  assert.equal(res.advanced, 1);
+
+  const done = advanceTimedStateForElapsed(state, start + 300000);
+  assert.equal(done.completed, true);
+});
+
+/* ═══════════════════════════════════════════════
+   4. PURE SVG CHART BUILDERS
+   ═══════════════════════════════════════════════ */
+test('charts.js — SVG builders return valid markup for data and empty states', () => {
+  const ring = buildRingTileHtml('Salle', 'cible 1–2', '1/2', 0.5, 'var(--ok)', false);
+  assert.ok(ring.includes('<svg') && ring.includes('1/2'));
+
+  assert.ok(buildDonutHtml(0, 0, 0).includes('Aucune séance'));
+  const donut = buildDonutHtml(3, 2, 1);
+  assert.ok(donut.includes('<svg') && donut.includes('>6<'));
+
+  const wd = buildWeekdaysSvgHtml([
+    { label: 'Lun', count: 2 }, { label: 'Mar', count: 0 }, { label: 'Mer', count: 1 },
+    { label: 'Jeu', count: 0 }, { label: 'Ven', count: 1 }, { label: 'Sam', count: 0 }, { label: 'Dim', count: 0 }
+  ]);
+  assert.ok(wd.includes('<svg') && wd.includes('Lun'));
+
+  assert.equal(buildMuscleRadarSvg({ poussee: 0 }), '');
+  const radar = buildMuscleRadarSvg({ poussee: 6, tirage: 8, jambes: 5, bras: 3, epaules: 4, gainage: 2 });
+  assert.ok(radar.includes('<svg') && radar.includes('<polygon'));
+});
+
+/* ═══════════════════════════════════════════════
+   5. SYNC LOGIC (PENDING UPSERTS, LWW, TOMBSTONES)
+   ═══════════════════════════════════════════════ */
+test('sync.js — syncCloudState pushes offline edits, merges newer remote edits, honors tombstones', async () => {
+  assert.equal(getEffectiveUserId('Florian!'), 'usr_florian_');
+  assert.equal(getEffectiveUserId(''), 'anonymous_default');
+
+  const posted = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    if (!opts.method || opts.method === 'GET') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          sessions: [
+            // Session edited locally (already exists remotely with older updatedAt)
+            { id: 'sess_edit', name: 'Old Name', started_at: '2026-12-01T10:00:00Z', duration_seconds: 1800, notes: JSON.stringify({ plan: 'A', updatedAt: 1000 }) },
+            // Session edited on another device (newer updatedAt)
+            { id: 'sess_remote_win', name: 'Remote Updated', started_at: '2026-12-02T10:00:00Z', duration_seconds: 2400, notes: JSON.stringify({ plan: 'B', updatedAt: 5000 }) },
+            // Session deleted on another device (tombstoned in remote planConfig)
+            { id: 'sess_deleted', name: 'Zombie', started_at: '2026-12-03T10:00:00Z', duration_seconds: 1200, notes: JSON.stringify({ plan: 'M' }) }
+          ],
+          sets: [
+            { id: 'st_rw', session_id: 'sess_remote_win', exercise_id: 'b_leg_curl', set_number: 1, weight_kg: 45, reps: 12, is_warmup: 0, created_at: '2026-12-02T10:15:00Z' },
+            { id: 'st_z', session_id: 'sess_deleted', exercise_id: 'm_01_pull_apart', set_number: 1, weight_kg: 1, reps: 15, is_warmup: 0, created_at: '2026-12-03T10:15:00Z' }
+          ],
+          planConfig: {
+            v: 2,
+            plans: cloneDefaultPlans(),
+            deletedTombstones: ['sess_deleted'],
+            updatedAt: 2000
+          }
+        })
+      };
+    }
+    if (opts.method === 'POST') {
+      posted.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, json: async () => ({ success: true }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+
+  try {
+    const merged = await syncCloudState('usr_florian', {
+      plans: cloneDefaultPlans(),
+      sessions: [
+        { id: 'sess_edit', name: 'Local Edited Name', started_at: '2026-12-01T10:00:00Z', duration_seconds: 1900, notes: JSON.stringify({ plan: 'A', updatedAt: 9000 }) },
+        { id: 'sess_remote_win', name: 'Local Stale Name', started_at: '2026-12-02T10:00:00Z', duration_seconds: 2400, notes: JSON.stringify({ plan: 'B', updatedAt: 1000 }) },
+        { id: 'sess_deleted', name: 'Zombie Local', started_at: '2026-12-03T10:00:00Z', duration_seconds: 1200, notes: JSON.stringify({ plan: 'M' }) }
+      ],
+      allSets: [
+        { id: 'st_e1', session_id: 'sess_edit', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 55, reps: 10, is_warmup: 0, created_at: '2026-12-01T10:10:00Z' },
+        { id: 'st_rw_old', session_id: 'sess_remote_win', exercise_id: 'b_leg_curl', set_number: 1, weight_kg: 40, reps: 10, is_warmup: 0, created_at: '2026-12-02T10:15:00Z' }
+      ],
+      pendingDeletes: [],
+      pendingUpserts: ['sess_edit'],
+      deletedTombstones: [],
+      theme: 'dark',
+      accent: '#3b82f6',
+      planUpdatedAt: 2000,
+      planDirty: false
+    });
+
+    assert.equal(posted.some((p) => p.session?.id === 'sess_edit'), true, 'Offline edited session must be uploaded');
+    assert.deepEqual(merged.pendingUpserts, []);
+    assert.equal(merged.sessions.some((s) => s.id === 'sess_deleted'), false, 'Tombstoned session must not resurrect');
+    const rw = merged.sessions.find((s) => s.id === 'sess_remote_win');
+    assert.equal(rw.name, 'Remote Updated', 'Newer remote edit must win via updatedAt');
+    const rwSet = merged.allSets.find((st) => st.session_id === 'sess_remote_win');
+    assert.equal(rwSet.weight_kg, 45, 'Remote sets must replace stale local sets on LWW');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+/* ═══════════════════════════════════════════════
+   6. CLOUDFLARE PAGES FUNCTION API HARDENING
+   ═══════════════════════════════════════════════ */
+function makeMockD1(existingOwnerById = {}) {
+  const executed = [];
+  return {
+    executed,
+    prepare(sql) {
+      return {
+        sql,
+        args: [],
+        bind(...args) {
+          this.args = args;
+          return this;
+        },
+        async first() {
+          if (sql.includes('SELECT user_id FROM workout_sessions')) {
+            const owner = existingOwnerById[this.args[0]];
+            return owner ? { user_id: owner } : null;
+          }
+          return null;
+        },
+        async all() {
+          return { results: [] };
+        }
+      };
+    },
+    async batch(stmts) {
+      stmts.forEach((s) => executed.push({ sql: s.sql, args: s.args }));
+      return [];
+    }
+  };
+}
+
+test('workouts.js API — validation, anonymous transfer, 409 isolation, CORS', async () => {
+  // CORS check
+  const optRes = await onRequestOptions({
+    request: new Request('https://spinfoundry.pages.dev/api/workouts', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example' }
+    })
+  });
+  assert.equal(optRes.headers.get('Access-Control-Allow-Origin'), 'https://spinfoundry.pages.dev');
+  assert.equal(optRes.headers.get('Vary'), 'Origin');
+
+  // Invalid session.id -> 400
+  const db1 = makeMockD1();
+  const badRes = await onRequestPost({
+    env: { DB: db1 },
+    request: new Request('https://spinfoundry.pages.dev/api/workouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'usr_florian' },
+      body: JSON.stringify({ session: { id: '' }, sets: [] })
+    })
+  });
+  assert.equal(badRes.status, 400);
+
+  // Transfer anonymous_default -> usr_florian -> 200 with UPDATE
+  const db2 = makeMockD1({ sess_anon: 'anonymous_default' });
+  const claimRes = await onRequestPost({
+    env: { DB: db2 },
+    request: new Request('https://spinfoundry.pages.dev/api/workouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'usr_florian' },
+      body: JSON.stringify({
+        session: { id: 'sess_anon', name: 'Séance A', started_at: '2026-12-01T10:00:00Z' },
+        sets: [{ exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10 }]
+      })
+    })
+  });
+  assert.equal(claimRes.status, 200);
+  assert.ok(db2.executed.some((q) => q.sql.includes('UPDATE workout_sessions')));
+
+  // Cross-user conflict -> 409
+  const db3 = makeMockD1({ sess_other: 'usr_alice' });
+  const conflictRes = await onRequestPost({
+    env: { DB: db3 },
+    request: new Request('https://spinfoundry.pages.dev/api/workouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'usr_florian' },
+      body: JSON.stringify({
+        session: { id: 'sess_other', name: 'Hijack', started_at: '2026-12-01T10:00:00Z' },
+        sets: []
+      })
+    })
+  });
+  assert.equal(conflictRes.status, 409);
+});
+
+/* ═══════════════════════════════════════════════
+   7. DOM ID INTEGRITY (NO DUPLICATES, NO MISSING IDS)
+   ═══════════════════════════════════════════════ */
+test('DOM integrity — zero duplicate IDs in index.html and all app.js $() IDs exist', () => {
+  const html = fs.readFileSync(path.join(APP_DIR, 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.join(APP_DIR, 'app.js'), 'utf8');
+
+  const htmlIds = [];
+  const seen = new Set();
+  const duplicates = [];
+  for (const m of html.matchAll(/\bid="([^"]+)"/g)) {
+    const id = m[1];
+    htmlIds.push(id);
+    if (seen.has(id)) duplicates.push(id);
+    seen.add(id);
+  }
+  assert.deepEqual(duplicates, [], `Duplicate IDs in index.html: ${duplicates.join(', ')}`);
+
+  const dynamicIds = new Set();
+  for (const m of appJs.matchAll(/\bid="([a-zA-Z0-9_-]+)"/g)) {
+    dynamicIds.add(m[1]);
+  }
+
+  const missing = [];
+  for (const m of appJs.matchAll(/\$\('([a-zA-Z0-9_-]+)'\)/g)) {
+    const id = m[1];
+    if (!seen.has(id) && !dynamicIds.has(id)) {
+      missing.push(id);
+    }
+  }
+  assert.deepEqual(missing, [], `Missing DOM IDs referenced in app.js: ${missing.join(', ')}`);
+});

@@ -1,19 +1,41 @@
 // Cloudflare Pages Function: /api/workouts
 function getUserId(request) {
-  return request.headers.get('X-User-Id') || 'anonymous_default';
+  const raw = String(request.headers.get('X-User-Id') || '').trim();
+  if (!raw || raw.length > 64) return 'anonymous_default';
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '_') || 'anonymous_default';
 }
 
-function jsonResponse(data, status = 200) {
+function getAllowedOrigin(request) {
+  const origin = request?.headers?.get('Origin') || '';
+  if (
+    origin === 'https://spinfoundry.pages.dev'
+    || /^https:\/\/[a-z0-9-]+\.spinfoundry\.pages\.dev$/.test(origin)
+    || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+  ) {
+    return origin;
+  }
+  return 'https://spinfoundry.pages.dev';
+}
+
+function jsonResponse(data, status = 200, request = null) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': getAllowedOrigin(request),
+      'Vary': 'Origin',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
       'Cache-Control': 'no-cache'
     }
   });
+}
+
+function makeSetFallbackId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return 'set_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  }
+  return 'set_' + Date.now() + '_' + Math.random().toString(36).substring(2, 10);
 }
 
 function toIsoUtc(val, fallbackIso = null) {
@@ -25,30 +47,30 @@ function toIsoUtc(val, fallbackIso = null) {
   return parsed.toISOString();
 }
 
-export async function onRequestOptions() {
-  return jsonResponse({ ok: true });
+export async function onRequestOptions(context) {
+  return jsonResponse({ ok: true }, 200, context?.request);
 }
 
 export async function onRequestGet(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503, context.request);
   }
 
   const userId = getUserId(context.request);
   try {
-    // 1. Fetch workout sessions
+    // 1. Fetch workout sessions (up to 2000 = ~10 years at 4 sessions/week)
     const { results: sessions } = await db
-      .prepare("SELECT * FROM workout_sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT 500")
+      .prepare("SELECT * FROM workout_sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT 2000")
       .bind(userId)
       .all();
 
-    // 2. Fetch workout sets bounded to the 500 returned sessions
+    // 2. Fetch workout sets bounded to returned sessions
     const { results: sets } = await db
       .prepare(`
         SELECT * FROM workout_sets
         WHERE user_id = ?
-          AND session_id IN (SELECT id FROM workout_sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT 500)
+          AND session_id IN (SELECT id FROM workout_sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT 2000)
         ORDER BY created_at ASC
       `)
       .bind(userId, userId)
@@ -56,7 +78,7 @@ export async function onRequestGet(context) {
 
     // 3. Fetch settings & optional serialized planConfig (stored in custom_gemini_key column)
     const userSettings = await db
-      .prepare("SELECT * FROM workout_user_settings WHERE user_id = ?")
+      .prepare("SELECT default_rest_seconds, custom_gemini_key, updated_at FROM workout_user_settings WHERE user_id = ?")
       .bind(userId)
       .first();
 
@@ -96,18 +118,20 @@ export async function onRequestGet(context) {
     return jsonResponse({
       sessions: normSessions,
       sets: normSets,
-      settings: userSettings || null,
+      settings: userSettings
+        ? { default_rest_seconds: userSettings.default_rest_seconds, updated_at: userSettings.updated_at }
+        : null,
       planConfig
-    });
+    }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }
 
 export async function onRequestPost(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503, context.request);
   }
 
   const userId = getUserId(context.request);
@@ -118,6 +142,13 @@ export async function onRequestPost(context) {
     // Case 1: Save completed workout session with its sets
     if (body.session) {
       const s = body.session;
+      if (typeof s.id !== 'string' || !s.id.trim() || s.id.length > 120) {
+        return jsonResponse({ error: 'Invalid session.id' }, 400, context.request);
+      }
+      if (Array.isArray(body.sets) && body.sets.length > 250) {
+        return jsonResponse({ error: 'Too many sets in a single session' }, 400, context.request);
+      }
+
       const startedIso = toIsoUtc(s.started_at);
       const endedIso = toIsoUtc(s.ended_at, startedIso);
       const sessionCreatedIso = toIsoUtc(s.created_at, endedIso);
@@ -129,7 +160,7 @@ export async function onRequestPost(context) {
         .first();
 
       if (existingSess && existingSess.user_id !== userId && existingSess.user_id !== 'anonymous_default') {
-        return jsonResponse({ error: 'Session ID already belongs to another account' }, 409);
+        return jsonResponse({ error: 'Session ID already belongs to another account' }, 409, context.request);
       }
 
       const claimingFromAnon = Boolean(
@@ -144,11 +175,11 @@ export async function onRequestPost(context) {
             WHERE id = ? AND user_id = 'anonymous_default'
           `).bind(
             userId,
-            s.name || 'Séance de Musculation',
+            String(s.name || 'Séance de Musculation').slice(0, 160),
             startedIso,
             endedIso,
-            s.duration_seconds || 0,
-            s.notes || '',
+            Math.max(0, Number(s.duration_seconds) || 0),
+            String(s.notes || '').slice(0, 8000),
             s.id
           )
         );
@@ -166,11 +197,11 @@ export async function onRequestPost(context) {
           `).bind(
             s.id,
             userId,
-            s.name || 'Séance de Musculation',
+            String(s.name || 'Séance de Musculation').slice(0, 160),
             startedIso,
             endedIso,
-            s.duration_seconds || 0,
-            s.notes || '',
+            Math.max(0, Number(s.duration_seconds) || 0),
+            String(s.notes || '').slice(0, 8000),
             sessionCreatedIso
           )
         );
@@ -190,18 +221,20 @@ export async function onRequestPost(context) {
         }
 
         for (const set of body.sets) {
+          const exId = String(set.exercise_id || '').trim().slice(0, 120);
+          if (!exId) continue;
           statements.push(
             db.prepare(`
               INSERT INTO workout_sets (id, session_id, user_id, exercise_id, set_number, weight_kg, reps, is_failure, is_warmup, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).bind(
-              set.id || ('set_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6)),
+              (typeof set.id === 'string' && set.id.trim() && set.id.length <= 120) ? set.id.trim() : makeSetFallbackId(),
               s.id,
               userId,
-              set.exercise_id,
-              set.set_number || 1,
+              exId,
+              Math.max(1, parseInt(set.set_number, 10) || 1),
               parseFloat(set.weight_kg) || 0,
-              parseInt(set.reps, 10) || 0,
+              Math.max(0, parseInt(set.reps, 10) || 0),
               set.is_failure ? 1 : 0,
               set.is_warmup ? 1 : 0,
               toIsoUtc(set.created_at, endedIso)
@@ -214,6 +247,9 @@ export async function onRequestPost(context) {
     // Case 2: Save custom Plan A/B/M & UI preferences inside custom_gemini_key column
     if (body.planConfig && typeof body.planConfig === 'object') {
       const serializedConfig = JSON.stringify({ v: 2, ...body.planConfig });
+      if (serializedConfig.length > 131072) {
+        return jsonResponse({ error: 'planConfig payload too large' }, 413, context.request);
+      }
       statements.push(
         db.prepare(`
           INSERT INTO workout_user_settings (user_id, default_rest_seconds, custom_gemini_key, updated_at)
@@ -229,16 +265,16 @@ export async function onRequestPost(context) {
       await db.batch(statements);
     }
 
-    return jsonResponse({ success: true, count: statements.length });
+    return jsonResponse({ success: true, count: statements.length }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }
 
 export async function onRequestDelete(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503, context.request);
   }
 
   const userId = getUserId(context.request);
@@ -252,7 +288,7 @@ export async function onRequestDelete(context) {
         db.prepare("DELETE FROM workout_sets WHERE session_id = ? AND user_id = ?").bind(sessionId, userId),
         db.prepare("DELETE FROM workout_sessions WHERE id = ? AND user_id = ?").bind(sessionId, userId)
       ]);
-      return jsonResponse({ success: true, deletedSessionId: sessionId });
+      return jsonResponse({ success: true, deletedSessionId: sessionId }, 200, context.request);
     }
 
     if (deleteAll) {
@@ -260,11 +296,11 @@ export async function onRequestDelete(context) {
         db.prepare("DELETE FROM workout_sets WHERE user_id = ?").bind(userId),
         db.prepare("DELETE FROM workout_sessions WHERE user_id = ?").bind(userId)
       ]);
-      return jsonResponse({ success: true, allReset: true });
+      return jsonResponse({ success: true, allReset: true }, 200, context.request);
     }
 
-    return jsonResponse({ error: 'Missing session_id parameter' }, 400);
+    return jsonResponse({ error: 'Missing session_id parameter' }, 400, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }

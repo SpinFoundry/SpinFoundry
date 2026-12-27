@@ -5,6 +5,13 @@
 let sharedAudioCtx = null;
 let sharedAudioMaster = null;
 let cachedFrVoice = null;
+let pendingSpeechTimer = null;
+let testSeqTimers = [];
+let soundMuted = false;
+
+export function setAudioMuted(muted) {
+  soundMuted = Boolean(muted);
+}
 
 function ensureAudioGraph(ctx) {
   if (!ctx) return null;
@@ -50,6 +57,7 @@ export function getSharedAudioContext() {
  * Each tuple: [freqHz, offsetSec, durSec, optionalWave, optionalVolume]
  */
 export function playToneSequence(notes, volume = 0.42, type = 'triangle') {
+  if (soundMuted) return;
   try {
     const ctx = getSharedAudioContext();
     if (!ctx) return;
@@ -153,11 +161,13 @@ export function playTimerDoneFeedback() {
 }
 
 export function playTestTimerSequence() {
+  testSeqTimers.forEach((id) => clearTimeout(id));
+  testSeqTimers = [];
   unlockAudioAndSpeech();
-  setTimeout(() => playCountdownTick(3), 0);
-  setTimeout(() => playCountdownTick(2), 650);
-  setTimeout(() => playCountdownTick(1), 1300);
-  setTimeout(() => playTimerDoneFeedback(), 1950);
+  testSeqTimers.push(setTimeout(() => playCountdownTick(3), 0));
+  testSeqTimers.push(setTimeout(() => playCountdownTick(2), 650));
+  testSeqTimers.push(setTimeout(() => playCountdownTick(1), 1300));
+  testSeqTimers.push(setTimeout(() => playTimerDoneFeedback(), 1950));
 }
 
 export function cleanSpeechName(raw) {
@@ -203,25 +213,41 @@ export function unlockAudioAndSpeech() {
 }
 
 export function cancelSpeech() {
+  if (pendingSpeechTimer) {
+    clearTimeout(pendingSpeechTimer);
+    pendingSpeechTimer = null;
+  }
   if ('speechSynthesis' in window) {
     try { window.speechSynthesis.cancel(); } catch (_) {}
   }
 }
 
-export function speakText(text, ttsEnabled) {
+export function speakText(text, ttsEnabled, delayMs = 0) {
   if (!ttsEnabled || !text || !('speechSynthesis' in window)) return;
-  try {
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const utter = new SpeechSynthesisUtterance(String(text));
-    utter.lang = 'fr-FR';
-    const voice = pickFrenchVoice();
-    if (voice) utter.voice = voice;
-    utter.rate = 1.04;
-    utter.pitch = 1.0;
-    utter.volume = 1.0;
-    synth.speak(utter);
-  } catch (_) {}
+  if (pendingSpeechTimer) {
+    clearTimeout(pendingSpeechTimer);
+    pendingSpeechTimer = null;
+  }
+  const doSpeak = () => {
+    pendingSpeechTimer = null;
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(String(text));
+      utter.lang = 'fr-FR';
+      const voice = pickFrenchVoice();
+      if (voice) utter.voice = voice;
+      utter.rate = 1.04;
+      utter.pitch = 1.0;
+      utter.volume = 1.0;
+      synth.speak(utter);
+    } catch (_) {}
+  };
+  if (delayMs > 0) {
+    pendingSpeechTimer = setTimeout(doSpeak, delayMs);
+  } else {
+    doSpeak();
+  }
 }
 
 export function buildTimedSteps(ex, sIdx, durationSec, options = {}) {
@@ -352,11 +378,21 @@ export function buildTimedSteps(ex, sIdx, durationSec, options = {}) {
 
 export function triggerStepFeedback(step, ttsEnabled) {
   if (!step) return;
-  if (step.sound === 'complete') playExerciseCompleteChime();
-  else if (step.sound === 'go') playGoBeep();
-  else if (step.sound === 'switch') playPhaseSwitchBeep();
-  else playShortCueBeep(520);
-  if (step.speech) speakText(step.speech, ttsEnabled);
+  let speechDelay = 200;
+  if (step.sound === 'complete') {
+    playExerciseCompleteChime();
+    speechDelay = 800;
+  } else if (step.sound === 'go') {
+    playGoBeep();
+    speechDelay = 380;
+  } else if (step.sound === 'switch') {
+    playPhaseSwitchBeep();
+    speechDelay = 380;
+  } else {
+    playShortCueBeep(520);
+    speechDelay = 200;
+  }
+  if (step.speech) speakText(step.speech, ttsEnabled, speechDelay);
 }
 
 /**

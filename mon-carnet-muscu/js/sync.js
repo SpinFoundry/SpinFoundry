@@ -6,7 +6,8 @@ import {
   cloneDefaultPlans,
   hydratePlanDefaults,
   normalizeSessionRecord,
-  normalizeSetRecord
+  normalizeSetRecord,
+  parseSessionMeta
 } from './plans.js';
 
 export function getEffectiveUserId(username) {
@@ -30,6 +31,8 @@ export function saveUserLocalCache(username, state) {
       sessions: state.sessions,
       allSets: state.allSets,
       pendingDeletes: state.pendingDeletes,
+      pendingUpserts: state.pendingUpserts || [],
+      deletedTombstones: (state.deletedTombstones || []).slice(-200),
       planUpdatedAt: state.planUpdatedAt,
       planDirty: state.planDirty,
       theme: state.theme,
@@ -46,6 +49,8 @@ export function loadUserLocalCache(username) {
     sessions: [],
     allSets: [],
     pendingDeletes: [],
+    pendingUpserts: [],
+    deletedTombstones: [],
     planUpdatedAt: 0,
     planDirty: false,
     theme: localStorage.getItem(KEYS.THEME) || 'dark',
@@ -76,6 +81,8 @@ export function loadUserLocalCache(username) {
       if (Array.isArray(parsed.sessions)) result.sessions = parsed.sessions;
       if (Array.isArray(parsed.allSets)) result.allSets = parsed.allSets;
       if (Array.isArray(parsed.pendingDeletes)) result.pendingDeletes = parsed.pendingDeletes;
+      if (Array.isArray(parsed.pendingUpserts)) result.pendingUpserts = parsed.pendingUpserts;
+      if (Array.isArray(parsed.deletedTombstones)) result.deletedTombstones = parsed.deletedTombstones;
       if (typeof parsed.planUpdatedAt === 'number') result.planUpdatedAt = parsed.planUpdatedAt;
       if (typeof parsed.planDirty === 'boolean') result.planDirty = parsed.planDirty;
       if (parsed.theme) result.theme = parsed.theme;
@@ -95,9 +102,15 @@ export function loadUserLocalCache(username) {
   return result;
 }
 
-export function loadActiveWorkoutStorage() {
+export function getActiveWorkoutKeyForUser(username) {
+  if (!username || !username.trim()) return KEYS.ACTIVE_WORKOUT;
+  return `${KEYS.ACTIVE_WORKOUT}__${getEffectiveUserId(username)}`;
+}
+
+export function loadActiveWorkoutStorage(username = '') {
   try {
-    const rawActive = localStorage.getItem(KEYS.ACTIVE_WORKOUT);
+    const scopedKey = getActiveWorkoutKeyForUser(username);
+    const rawActive = localStorage.getItem(scopedKey);
     if (!rawActive) return null;
     const parsed = JSON.parse(rawActive);
     if (parsed && parsed.id && Array.isArray(parsed.exercises)) {
@@ -107,11 +120,12 @@ export function loadActiveWorkoutStorage() {
   return null;
 }
 
-export function saveActiveWorkoutStorage(activeWorkout) {
+export function saveActiveWorkoutStorage(activeWorkout, username = '') {
+  const scopedKey = getActiveWorkoutKeyForUser(username);
   if (activeWorkout) {
-    localStorage.setItem(KEYS.ACTIVE_WORKOUT, JSON.stringify(activeWorkout));
+    localStorage.setItem(scopedKey, JSON.stringify(activeWorkout));
   } else {
-    localStorage.removeItem(KEYS.ACTIVE_WORKOUT);
+    localStorage.removeItem(scopedKey);
   }
 }
 
@@ -137,6 +151,7 @@ export async function postPlanConfigPayload(uid, config) {
         plans: config.plans,
         theme: config.theme,
         accent: config.accent,
+        deletedTombstones: (config.deletedTombstones || []).slice(-200),
         updatedAt: config.planUpdatedAt || Date.now()
       }
     })
@@ -153,13 +168,15 @@ export async function deleteSessionRemote(uid, sessionId) {
 }
 
 /**
- * Bidirectional non-destructive D1 sync:
- * - Never drops local sessions or sets.
- * - Uploads local-only sessions, merges remote-only sessions/sets.
- * - Syncs planConfig with local-dirty priority or newer timestamp.
+ * Bidirectional non-destructive D1 sync with:
+ * - Offline edit queue (`pendingUpserts`) + Last-Write-Wins via `meta.updatedAt`
+ * - Cross-device deletion tombstones (`deletedTombstones` in `planConfig`) so deleted sessions never resurrect
+ * - Non-destructive union of sessions & sets
  */
 export async function syncCloudState(uid, state) {
-  let pendingDeletes = [...state.pendingDeletes];
+  let pendingDeletes = [...(state.pendingDeletes || [])];
+  let pendingUpserts = [...(state.pendingUpserts || [])];
+  const localTombstones = Array.isArray(state.deletedTombstones) ? state.deletedTombstones : [];
 
   // 1. Flush explicit offline deletions
   if (pendingDeletes.length > 0) {
@@ -181,50 +198,82 @@ export async function syncCloudState(uid, state) {
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const data = await res.json();
 
+  const remoteCfg = data.planConfig;
+  const remoteTombstones = Array.isArray(remoteCfg?.deletedTombstones) ? remoteCfg.deletedTombstones : [];
+  const tombstoneSet = new Set([...localTombstones, ...remoteTombstones, ...pendingDeletes]);
+  const deletedTombstones = Array.from(tombstoneSet).slice(-200);
+  const tombstonesChangedRemotely = deletedTombstones.length > remoteTombstones.length;
+
   const remoteSessions = Array.isArray(data.sessions) ? data.sessions : [];
   const remoteSets = Array.isArray(data.sets) ? data.sets : [];
-  const remoteSessionIds = new Set(remoteSessions.map((s) => s.id));
-  const deletedSet = new Set(pendingDeletes);
+  const remoteSessionMap = new Map(remoteSessions.map((s) => [s.id, normalizeSessionRecord(s)]));
+  const upsertSet = new Set(pendingUpserts);
 
-  // 3. Upload local-only sessions
+  // 3. Upload local-only OR locally edited (`pendingUpserts`) sessions (skipping tombstoned ones)
   let uploadedCount = 0;
   let failedUploads = 0;
+  const remainingUpserts = [];
   for (const localSess of state.sessions) {
-    if (!remoteSessionIds.has(localSess.id) && !deletedSet.has(localSess.id)) {
+    if (tombstoneSet.has(localSess.id)) continue;
+    const isRemote = remoteSessionMap.has(localSess.id);
+    const needsUpsert = upsertSet.has(localSess.id);
+    if (!isRemote || needsUpsert) {
       const localSessSets = state.allSets.filter((st) => st.session_id === localSess.id);
       try {
         await postSessionPayload(uid, localSess, localSessSets);
         uploadedCount++;
       } catch (_) {
         failedUploads++;
+        if (needsUpsert) remainingUpserts.push(localSess.id);
       }
     }
   }
+  pendingUpserts = remainingUpserts;
 
-  // 4. Non-destructive merge of remote sessions & sets
-  const localSessionMap = new Map(state.sessions.map((s) => [s.id, normalizeSessionRecord(s)]));
+  // 4. Merge remote sessions & sets (applying remote edits when remote.updatedAt > local.updatedAt, pruning tombstones)
+  const localSessionMap = new Map();
+  state.sessions.forEach((s) => {
+    if (!tombstoneSet.has(s.id)) {
+      localSessionMap.set(s.id, normalizeSessionRecord(s));
+    }
+  });
+
   let downloadedCount = 0;
+  const replacedSessionIds = new Set();
   for (const rs of remoteSessions) {
-    if (!localSessionMap.has(rs.id) && !deletedSet.has(rs.id)) {
-      localSessionMap.set(rs.id, normalizeSessionRecord(rs));
+    if (tombstoneSet.has(rs.id)) continue;
+    const normRemote = normalizeSessionRecord(rs);
+    const localExisting = localSessionMap.get(rs.id);
+    if (!localExisting) {
+      localSessionMap.set(rs.id, normRemote);
       downloadedCount++;
+    } else if (!remainingUpserts.includes(rs.id)) {
+      const remUpd = parseSessionMeta(normRemote).updatedAt || 0;
+      const locUpd = parseSessionMeta(localExisting).updatedAt || 0;
+      if (remUpd > locUpd) {
+        localSessionMap.set(rs.id, normRemote);
+        replacedSessionIds.add(rs.id);
+        downloadedCount++;
+      }
     }
   }
   const sessions = Array.from(localSessionMap.values());
 
-  const allSets = state.allSets.map(normalizeSetRecord);
+  const allSets = state.allSets
+    .filter((st) => !tombstoneSet.has(st.session_id) && !replacedSessionIds.has(st.session_id))
+    .map(normalizeSetRecord);
   const localSetIds = new Set(allSets.map((st) => st.id));
   const localSetSessionIds = new Set(allSets.map((st) => st.session_id));
   for (const rst of remoteSets) {
-    if (deletedSet.has(rst.session_id)) continue;
-    if (!localSetIds.has(rst.id) && !localSetSessionIds.has(rst.session_id)) {
+    if (tombstoneSet.has(rst.session_id)) continue;
+    if (!localSetIds.has(rst.id) && (replacedSessionIds.has(rst.session_id) || !localSetSessionIds.has(rst.session_id))) {
       allSets.push(normalizeSetRecord(rst));
       localSetIds.add(rst.id);
     }
   }
   allSets.sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.set_number - b.set_number));
 
-  // 5. Bidirectional planConfig sync
+  // 5. Bidirectional planConfig sync (also persists merged tombstones)
   let plans = state.plans;
   let theme = state.theme;
   let accent = state.accent;
@@ -232,13 +281,12 @@ export async function syncCloudState(uid, state) {
   let planDirty = state.planDirty;
   let themeChanged = false;
 
-  const remoteCfg = data.planConfig;
   const remotePlansValid = Boolean(remoteCfg?.plans?.A && remoteCfg?.plans?.B);
   const remoteUpdatedAt = Number(remoteCfg?.updatedAt || 0);
 
-  if (planDirty || !remotePlansValid || (planUpdatedAt > 0 && remoteUpdatedAt === 0)) {
+  if (planDirty || tombstonesChangedRemotely || !remotePlansValid || (planUpdatedAt > 0 && remoteUpdatedAt === 0)) {
     if (!planUpdatedAt) planUpdatedAt = Date.now();
-    await postPlanConfigPayload(uid, { plans, theme, accent, planUpdatedAt });
+    await postPlanConfigPayload(uid, { plans, theme, accent, deletedTombstones, planUpdatedAt });
     planDirty = false;
   } else if (remotePlansValid && (planUpdatedAt === 0 || remoteUpdatedAt > planUpdatedAt)) {
     plans = remoteCfg.plans;
@@ -255,6 +303,8 @@ export async function syncCloudState(uid, state) {
     sessions,
     allSets,
     pendingDeletes,
+    pendingUpserts,
+    deletedTombstones,
     theme,
     accent,
     planUpdatedAt,

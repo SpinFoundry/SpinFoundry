@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mon-carnet-muscu-v24';
+const CACHE_NAME = 'mon-carnet-muscu-v25';
 const SHELL_ASSETS = [
   '/mon-carnet-muscu/',
   '/mon-carnet-muscu/index.html',
@@ -8,6 +8,7 @@ const SHELL_ASSETS = [
   '/mon-carnet-muscu/js/engine.js',
   '/mon-carnet-muscu/js/audio.js',
   '/mon-carnet-muscu/js/sync.js',
+  '/mon-carnet-muscu/js/charts.js',
   '/mon-carnet-muscu/manifest.json',
   '/mon-carnet-muscu/icon.svg',
   '/mon-carnet-muscu/icon-180.png',
@@ -54,11 +55,17 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {})
+            );
           }
           return response;
         })
-        .catch(() => caches.match(event.request).then((c) => c || caches.match('/mon-carnet-muscu/')))
+        .catch(() => caches.match(event.request).then((c) => {
+          if (c) return c;
+          if (event.request.mode === 'navigate') return caches.match('/mon-carnet-muscu/');
+          return Response.error();
+        }))
     );
     return;
   }
@@ -70,7 +77,9 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {})
+            );
           }
           return response;
         })
