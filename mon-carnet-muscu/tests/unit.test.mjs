@@ -20,7 +20,10 @@ import {
   computeCardioStatus,
   computeWeeklyGoals,
   computeTimeSeriesBuckets,
-  computeWeekdayDistribution
+  computeWeekdayDistribution,
+  buildOverloadContext,
+  computeExerciseOverloadAlert,
+  computeCrossSessionRecoveryAlert
 } from '../js/engine.js';
 
 import {
@@ -274,6 +277,90 @@ test('engine.js — weekly goals calibrated for 1-2x/wk & cardio status & bucket
   const weekdays = computeWeekdayDistribution([s1, s2], 'all');
   assert.equal(weekdays.length, 7);
   assert.equal(weekdays.reduce((a, d) => a + d.count, 0), 2);
+});
+
+test('engine.js — overload & frequency alerts (épaule droite, L5-S1, poignets, coudes, volume 7j)', () => {
+  const plans = cloneDefaultPlans();
+  const now = new Date('2026-12-27T10:00:00Z').getTime();
+
+  // Case 1: Séance B done 18h ago with Assisted Dips & Hip Thrust + Hammer Curl
+  const sB = {
+    id: 'ov_b',
+    name: 'Séance B',
+    started_at: new Date(now - 19 * 3600e3).toISOString(),
+    ended_at: new Date(now - 18 * 3600e3).toISOString(),
+    duration_seconds: 3600,
+    notes: JSON.stringify({ plan: 'B' })
+  };
+  const bSets = [
+    { id: 'ov1', session_id: 'ov_b', exercise_id: 'b_assisted_dip', set_number: 1, weight_kg: 20, reps: 10, is_warmup: 0, created_at: sB.ended_at },
+    { id: 'ov2', session_id: 'ov_b', exercise_id: 'b_hip_thrust_opt', set_number: 1, weight_kg: 90, reps: 12, is_warmup: 0, created_at: sB.ended_at },
+    { id: 'ov3', session_id: 'ov_b', exercise_id: 'a_hammer_curl', set_number: 1, weight_kg: 14, reps: 12, is_warmup: 0, created_at: sB.ended_at }
+  ];
+
+  const ctx1 = buildOverloadContext([sB], bSets, plans, now);
+
+  // Maison Crow Pose / Pseudo-Planche Lean (< 24h after Dips) -> danger + suggestSkip
+  const pplAlert = computeExerciseOverloadAlert(ctx1, 'm_12b_pseudo_planche_lean', findPlanExercise(plans, 'm_12b_pseudo_planche_lean'));
+  assert.ok(pplAlert);
+  assert.equal(pplAlert.severity, 'danger');
+  assert.equal(pplAlert.suggestSkip, true);
+
+  // Leg Press (< 24h after Hip Thrust) -> danger + suggests Single Leg Press
+  const lpAlert = computeExerciseOverloadAlert(ctx1, 'a_leg_press', findPlanExercise(plans, 'a_leg_press'));
+  assert.ok(lpAlert);
+  assert.equal(lpAlert.severity, 'danger');
+  assert.equal(lpAlert.suggestedVariantId, 'a_leg_press_single');
+
+  // Zottman Curl (< 36h after Hammer Curl) -> warn + suggests Cable Biceps Curl
+  const zAlert = computeExerciseOverloadAlert(ctx1, 'b_zottman_curl', findPlanExercise(plans, 'b_zottman_curl'));
+  assert.ok(zAlert);
+  assert.equal(zAlert.severity, 'warn');
+  assert.equal(zAlert.suggestedVariantId, 'b_cable_biceps_curl');
+
+  // Mobility decompression stretch (#15 Child Pose) -> NEVER warns
+  const stretchAlert = computeExerciseOverloadAlert(ctx1, 'm_15_child_pose', findPlanExercise(plans, 'm_15_child_pose'));
+  assert.equal(stretchAlert, null);
+
+  // Idle cross-session alerts
+  const gymIdle = computeCrossSessionRecoveryAlert(ctx1, 'gym');
+  assert.ok(gymIdle && gymIdle.severity === 'danger');
+  const maisonIdle = computeCrossSessionRecoveryAlert(ctx1, 'maison');
+  assert.ok(maisonIdle && maisonIdle.title.includes('Rush'));
+
+  // Case 2: Recent shoulder pain 4 days ago -> Dips recommends Convergente neutre
+  const sPain = {
+    id: 'ov_pain',
+    name: 'Séance A',
+    started_at: new Date(now - 4 * 86400e3).toISOString(),
+    ended_at: new Date(now - 4 * 86400e3).toISOString(),
+    duration_seconds: 3000,
+    notes: JSON.stringify({ plan: 'A', exoFeel: { a_incline_press: 'pain' } })
+  };
+  const ctxPain = buildOverloadContext([sPain], [], plans, now);
+  const dipPainAlert = computeExerciseOverloadAlert(ctxPain, 'b_assisted_dip', findPlanExercise(plans, 'b_assisted_dip'));
+  assert.ok(dipPainAlert);
+  assert.equal(dipPainAlert.severity, 'danger');
+  assert.equal(dipPainAlert.suggestedVariantId, 'b_neutral_chest_press');
+
+  // Case 3: Normal well-spaced schedule (5 days ago) -> NO false alerts!
+  const sNormal = {
+    id: 'ov_ok',
+    name: 'Séance A',
+    started_at: new Date(now - 5 * 86400e3).toISOString(),
+    ended_at: new Date(now - 5 * 86400e3).toISOString(),
+    duration_seconds: 3000,
+    notes: JSON.stringify({ plan: 'A' })
+  };
+  const okSets = [
+    { id: 'ok1', session_id: 'ov_ok', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sNormal.ended_at },
+    { id: 'ok2', session_id: 'ov_ok', exercise_id: 'a_leg_press', set_number: 1, weight_kg: 120, reps: 12, is_warmup: 0, created_at: sNormal.ended_at }
+  ];
+  const ctxOk = buildOverloadContext([sNormal], okSets, plans, now);
+  assert.equal(computeExerciseOverloadAlert(ctxOk, 'b_assisted_dip', findPlanExercise(plans, 'b_assisted_dip')), null);
+  assert.equal(computeExerciseOverloadAlert(ctxOk, 'm_12b_pseudo_planche_lean', findPlanExercise(plans, 'm_12b_pseudo_planche_lean')), null);
+  assert.equal(computeCrossSessionRecoveryAlert(ctxOk, 'gym'), null);
+  assert.equal(computeCrossSessionRecoveryAlert(ctxOk, 'maison'), null);
 });
 
 /* ═══════════════════════════════════════════════

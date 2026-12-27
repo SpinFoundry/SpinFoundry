@@ -1696,3 +1696,45 @@ body.has-timed-banner .og-main {
     display: none;
   }
 }
+
+/* Overload / Frequency / Joint-Stress Alerts */
+.overload-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.overload-alert.danger {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.overload-alert-title {
+  font-weight: 800;
+  font-size: 12px;
+}
+.overload-alert-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.overload-alert-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.og-card.has-overload-warn {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+.og-card.has-overload-danger {
+  border-color: rgba(239, 68, 68, 0.55);
+}

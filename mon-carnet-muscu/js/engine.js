@@ -1398,3 +1398,486 @@ export function computeWeekdayDistribution(sessions, scope = 'all') {
 
   return DAYS;
 }
+
+/* ═══════════════════════════════════════════════
+   OVERLOAD, FREQUENCY & JOINT-STRESS ALERTS
+   ═══════════════════════════════════════════════ */
+const SHOULDER_HIGH_IDS = new Set([
+  'b_assisted_dip',
+  'a_incline_press',
+  'a_flat_press',
+  'b_shoulder_press',
+  'lib_shoulder_press',
+  'b_plank_pull',
+  'm_11b_crow_pose',
+  'm_12b_pseudo_planche_lean'
+]);
+const SHOULDER_PAIN_WATCH_IDS = new Set([
+  ...SHOULDER_HIGH_IDS,
+  'b_neutral_chest_press',
+  'b_ext_rot_opt',
+  'b_reverse_pec',
+  'a_face_pull',
+  'm_e2_moulin',
+  'm_02_band_dislocates'
+]);
+const L5S1_HEAVY_IDS = new Set([
+  'a_leg_press',
+  'a_leg_press_single',
+  'b_hip_thrust_opt',
+  'a_suitcase_carry_opt',
+  'b_leg_curl',
+  'a_leg_curl_opt',
+  'leg_curl_shared',
+  'b_plank_pull',
+  'm_11b_crow_pose',
+  'm_06_cossack_squat'
+]);
+const L5S1_PAIN_WATCH_IDS = new Set([
+  ...L5S1_HEAVY_IDS,
+  'a_side_plank',
+  'a_pallof_press',
+  'b_leg_ext',
+  'm_09b_glute_bridge'
+]);
+const WRIST_HEAVY_IDS = new Set([
+  'm_11_knuckle_raises',
+  'm_11b_crow_pose',
+  'm_12b_pseudo_planche_lean'
+]);
+const FOREARM_GRIP_IDS = new Set([
+  'b_zottman_curl',
+  'a_hammer_curl',
+  'a_suitcase_carry_opt',
+  'a_dead_hang',
+  'b_dead_hang',
+  'dead_hang_shared'
+]);
+const MAISON_LEVERAGE_IDS = new Set([
+  'm_11b_crow_pose',
+  'm_12b_pseudo_planche_lean'
+]);
+const CHAIN_SHORT_FR = {
+  poussee: 'Poussée',
+  tirage: 'Tirage',
+  jambes: 'Jambes / Fessiers',
+  bras: 'Bras',
+  epaules: 'Épaules',
+  gainage: 'Gainage'
+};
+
+function fmtHoursShort(h) {
+  if (h < 1) return '< 1h';
+  return `${Math.round(h)}h`;
+}
+
+/**
+ * Precomputes recent 7-day / 10-day joint-stress, frequency, volume & pain signals
+ * for O(1) per-exercise overload alerts during a workout or on the launch screen.
+ */
+export function buildOverloadContext(sessions, allSets, plans, nowMs = Date.now()) {
+  const ctx = {
+    nowMs,
+    byCanon: new Map(),
+    byChainSets7d: new Map(),
+    shoulderHigh: { lastHours: null, lastExoName: '', lastPlan: null, count7d: 0, recentPain: null },
+    l5s1Heavy: { lastHours: null, lastExoName: '', lastPlan: null, count7d: 0, recentPain: null },
+    wristHeavy: { lastHours: null, lastExoName: '', count7d: 0 },
+    forearmGrip: { lastHours: null, lastExoName: '', count7d: 0 },
+    lastGymHours: null,
+    lastGymPlan: null,
+    lastMaisonHours: null,
+    maisonCount7d: 0
+  };
+
+  const recentSessions = (sessions || [])
+    .map((s) => {
+      const ts = new Date(s.ended_at || s.started_at).getTime();
+      const hoursAgo = Number.isNaN(ts) ? Infinity : (nowMs - ts) / 3600000;
+      return { s, ts, hoursAgo, meta: parseSessionMeta(s) };
+    })
+    .filter((item) => item.hoursAgo >= 0 && item.hoursAgo <= 240) // 10 days window
+    .sort((a, b) => a.hoursAgo - b.hoursAgo);
+
+  if (!recentSessions.length) return ctx;
+
+  const sessInfoById = new Map();
+  recentSessions.forEach((item) => {
+    sessInfoById.set(item.s.id, item);
+    const p = item.meta.plan;
+    if ((p === 'A' || p === 'B') && ctx.lastGymHours === null) {
+      ctx.lastGymHours = item.hoursAgo;
+      ctx.lastGymPlan = p;
+    }
+    if (p === 'M') {
+      if (ctx.lastMaisonHours === null) ctx.lastMaisonHours = item.hoursAgo;
+      if (item.hoursAgo <= 168) ctx.maisonCount7d++;
+    }
+
+    // Check recent joint pain flags (last 10 days)
+    const exoFeel = item.meta.exoFeel || {};
+    Object.entries(exoFeel).forEach(([exId, feel]) => {
+      if (feel !== 'pain') return;
+      const canon = getCanonicalExerciseKey(exId);
+      const exObj = findPlanExercise(plans, exId);
+      const exName = exObj?.name || exId;
+      const daysAgo = Math.max(0, Math.floor(item.hoursAgo / 24));
+      if ((SHOULDER_PAIN_WATCH_IDS.has(exId) || SHOULDER_PAIN_WATCH_IDS.has(canon)) && !ctx.shoulderHigh.recentPain) {
+        ctx.shoulderHigh.recentPain = { daysAgo, exoName: exName, exId };
+      }
+      if ((L5S1_PAIN_WATCH_IDS.has(exId) || L5S1_PAIN_WATCH_IDS.has(canon)) && !ctx.l5s1Heavy.recentPain) {
+        ctx.l5s1Heavy.recentPain = { daysAgo, exoName: exName, exId };
+      }
+    });
+  });
+
+  // Group non-warmup sets per recent session
+  const setsBySession = new Map();
+  (allSets || []).forEach((st) => {
+    if (st.is_warmup) return;
+    if (!sessInfoById.has(st.session_id)) return;
+    if (!setsBySession.has(st.session_id)) setsBySession.set(st.session_id, []);
+    setsBySession.get(st.session_id).push(st);
+  });
+
+  recentSessions.forEach((item) => {
+    const sessSets = setsBySession.get(item.s.id) || [];
+    if (!sessSets.length) return;
+    const within7d = item.hoursAgo <= 168;
+    const seenCanonInSess = new Set();
+    let hitShoulder = false;
+    let hitL5S1 = false;
+    let hitWrist = false;
+    let hitForearm = false;
+
+    sessSets.forEach((st) => {
+      const exId = st.exercise_id;
+      const canon = getCanonicalExerciseKey(exId);
+      const exObj = findPlanExercise(plans, exId);
+      const exName = exObj?.name || exId;
+
+      if (within7d && exObj?.chain && !exObj?.noProgress && exObj.chain !== 'cardio') {
+        ctx.byChainSets7d.set(exObj.chain, (ctx.byChainSets7d.get(exObj.chain) || 0) + 1);
+      }
+
+      if (!seenCanonInSess.has(canon)) {
+        seenCanonInSess.add(canon);
+        const cur = ctx.byCanon.get(canon) || { lastHours: null, count7d: 0, sets7d: 0 };
+        if (cur.lastHours === null) cur.lastHours = item.hoursAgo;
+        if (within7d) cur.count7d++;
+        ctx.byCanon.set(canon, cur);
+      }
+      if (within7d) {
+        const cur = ctx.byCanon.get(canon);
+        if (cur) cur.sets7d++;
+      }
+
+      if (SHOULDER_HIGH_IDS.has(exId) || SHOULDER_HIGH_IDS.has(canon)) {
+        if (ctx.shoulderHigh.lastHours === null) {
+          ctx.shoulderHigh.lastHours = item.hoursAgo;
+          ctx.shoulderHigh.lastExoName = exName;
+          ctx.shoulderHigh.lastPlan = item.meta.plan;
+        }
+        hitShoulder = true;
+      }
+      if (L5S1_HEAVY_IDS.has(exId) || L5S1_HEAVY_IDS.has(canon)) {
+        if (ctx.l5s1Heavy.lastHours === null) {
+          ctx.l5s1Heavy.lastHours = item.hoursAgo;
+          ctx.l5s1Heavy.lastExoName = exName;
+          ctx.l5s1Heavy.lastPlan = item.meta.plan;
+        }
+        hitL5S1 = true;
+      }
+      if (WRIST_HEAVY_IDS.has(exId) || WRIST_HEAVY_IDS.has(canon)) {
+        if (ctx.wristHeavy.lastHours === null) {
+          ctx.wristHeavy.lastHours = item.hoursAgo;
+          ctx.wristHeavy.lastExoName = exName;
+        }
+        hitWrist = true;
+      }
+      if (FOREARM_GRIP_IDS.has(exId) || FOREARM_GRIP_IDS.has(canon)) {
+        if (ctx.forearmGrip.lastHours === null) {
+          ctx.forearmGrip.lastHours = item.hoursAgo;
+          ctx.forearmGrip.lastExoName = exName;
+        }
+        hitForearm = true;
+      }
+    });
+
+    if (within7d) {
+      if (hitShoulder) ctx.shoulderHigh.count7d++;
+      if (hitL5S1) ctx.l5s1Heavy.count7d++;
+      if (hitWrist) ctx.wristHeavy.count7d++;
+      if (hitForearm) ctx.forearmGrip.count7d++;
+    }
+  });
+
+  return ctx;
+}
+
+/**
+ * Evaluates whether a specific exercise carries an over-frequency, short-recovery,
+ * or joint-overload risk (épaule droite, L5-S1, poignets/coudes, volume hebdo).
+ * Returns null when safe, or the single highest-priority alert object.
+ */
+export function computeExerciseOverloadAlert(ctx, exerciseId, planExo = null) {
+  if (!ctx || !exerciseId) return null;
+  const ex = planExo || {};
+  const canon = getCanonicalExerciseKey(exerciseId);
+  const isCardio = canon === 'cardio_z2_shared' || canon === 'cardio_stairs_shared' || ex.isCardio || ex.chain === 'cardio';
+  if (isCardio) return null;
+
+  const isOption = ex.priority === 'Option' || Boolean(ex.altPair);
+  const isMaisonExo = String(exerciseId).startsWith('m_');
+  const isShoulderHigh = SHOULDER_HIGH_IDS.has(exerciseId) || SHOULDER_HIGH_IDS.has(canon);
+  const isShoulderSensitive = isShoulderHigh || exerciseId === 'm_e2_moulin' || exerciseId === 'm_02_band_dislocates';
+  const isL5S1Heavy = L5S1_HEAVY_IDS.has(exerciseId) || L5S1_HEAVY_IDS.has(canon);
+  const isWristHeavy = WRIST_HEAVY_IDS.has(exerciseId) || WRIST_HEAVY_IDS.has(canon);
+
+  // Mobility/stretches never warn EXCEPT cold ballistic shoulder rotation when shoulder is irritated/loaded
+  if (ex.noProgress) {
+    if (exerciseId === 'm_e2_moulin') {
+      if (ctx.shoulderHigh.recentPain) {
+        const p = ctx.shoulderHigh.recentPain;
+        return {
+          severity: 'danger',
+          zone: 'shoulder',
+          title: 'Vigilance Épaule droite',
+          reason: `Gêne épaule signalée il y a ${p.daysAgo === 0 ? "aujourd'hui" : `${p.daysAgo} j`} (${p.exoName}) — remplacez le moulin par des cercles lents sans amplitude arrière.`,
+          suggestSkip: true
+        };
+      }
+      if (ctx.shoulderHigh.lastHours !== null && ctx.shoulderHigh.lastHours < 24) {
+        return {
+          severity: 'warn',
+          zone: 'shoulder',
+          title: 'Épaule sollicitée récemment',
+          reason: `Épaule chargée il y a ${fmtHoursShort(ctx.shoulderHigh.lastHours)} (${ctx.shoulderHigh.lastExoName}) — limitez fortement l’amplitude arrière à froid.`,
+          suggestSkip: false
+        };
+      }
+    }
+    return null;
+  }
+
+  // 1. Recent joint pain in last 10 days (highest priority)
+  if (isShoulderSensitive && ctx.shoulderHigh.recentPain) {
+    const p = ctx.shoulderHigh.recentPain;
+    const when = p.daysAgo === 0 ? "aujourd'hui" : `il y a ${p.daysAgo} j`;
+    const suggestNeutral = exerciseId === 'b_assisted_dip';
+    return {
+      severity: 'danger',
+      zone: 'shoulder',
+      title: 'Vigilance Épaule droite',
+      reason: `Gêne signalée ${when} sur ${p.exoName} — ${suggestNeutral ? 'basculez sur Convergente neutre' : (MAISON_LEVERAGE_IDS.has(exerciseId) ? 'évitez ce levier lourd aujourd’hui' : 'réduisez la charge et l’amplitude arrière')}.`,
+      suggestedVariantId: suggestNeutral ? 'b_neutral_chest_press' : null,
+      suggestSkip: isOption
+    };
+  }
+  if (isL5S1Heavy && ctx.l5s1Heavy.recentPain) {
+    const p = ctx.l5s1Heavy.recentPain;
+    const when = p.daysAgo === 0 ? "aujourd'hui" : `il y a ${p.daysAgo} j`;
+    const suggestSingle = exerciseId === 'a_leg_press';
+    return {
+      severity: 'danger',
+      zone: 'l5s1',
+      title: 'Vigilance L5-S1',
+      reason: `Gêne signalée ${when} sur ${p.exoName} — charge allégée, bassin strictement neutre${suggestSingle ? ' ou Single Leg Press' : ''}.`,
+      suggestedVariantId: suggestSingle ? 'a_leg_press_single' : null,
+      suggestSkip: isOption
+    };
+  }
+
+  // 2. Cross-session shoulder overload (< 36h)
+  if (isShoulderHigh && ctx.shoulderHigh.lastHours !== null && ctx.shoulderHigh.lastHours < 36) {
+    const hTxt = fmtHoursShort(ctx.shoulderHigh.lastHours);
+    const isCritical = ctx.shoulderHigh.lastHours < 24
+      && (exerciseId === 'b_assisted_dip' || exerciseId === 'b_plank_pull' || MAISON_LEVERAGE_IDS.has(exerciseId));
+    if (MAISON_LEVERAGE_IDS.has(exerciseId)) {
+      return {
+        severity: isCritical ? 'danger' : 'warn',
+        zone: 'shoulder',
+        title: `Sur-sollicitation Épaule / Poignets (${hTxt})`,
+        reason: `Épaule déjà chargée il y a ${hTxt} (${ctx.shoulderHigh.lastExoName}) — évitez de cumuler ce levier lourd aujourd’hui (gardez #12 Scapular Push-ups ou passez).`,
+        suggestSkip: true
+      };
+    }
+    if (exerciseId === 'b_assisted_dip') {
+      return {
+        severity: isCritical ? 'danger' : 'warn',
+        zone: 'shoulder',
+        title: `Épaule droite sollicitée il y a ${hTxt}`,
+        reason: `Déjà sollicitée récemment (${ctx.shoulderHigh.lastExoName}) — passez en Convergente neutre pour éviter l'extension arrière sous charge.`,
+        suggestedVariantId: 'b_neutral_chest_press',
+        suggestSkip: false
+      };
+    }
+    return {
+      severity: isCritical ? 'danger' : 'warn',
+      zone: 'shoulder',
+      title: `Épaule sollicitée il y a ${hTxt}`,
+      reason: `Contrainte récente (${ctx.shoulderHigh.lastExoName}) — gardez une charge modérée et un plan scapulaire strict.`,
+      suggestSkip: isOption
+    };
+  }
+
+  // 3. Wrist tendon overload (< 36h or >= 3x / 7d)
+  if (isWristHeavy) {
+    if (ctx.wristHeavy.lastHours !== null && ctx.wristHeavy.lastHours < 36) {
+      const hTxt = fmtHoursShort(ctx.wristHeavy.lastHours);
+      return {
+        severity: 'warn',
+        zone: 'wrist',
+        title: `Sur-sollicitation Poignets (${hTxt})`,
+        reason: `Poignets chargés il y a ${hTxt} (${ctx.wristHeavy.lastExoName}) — laissez 48 h aux tendons fléchisseurs/extenseurs.`,
+        suggestSkip: isOption
+      };
+    }
+    if (ctx.wristHeavy.count7d >= 3) {
+      return {
+        severity: 'warn',
+        zone: 'wrist',
+        title: `Fréquence Poignets élevée (${ctx.wristHeavy.count7d}× / 7 j)`,
+        reason: `Déjà ${ctx.wristHeavy.count7d} séances lourdes sur les poignets cette semaine — privilégiez la récupération.`,
+        suggestSkip: isOption
+      };
+    }
+  }
+
+  // 4. Heavy L5-S1 / lower-body short recovery (< 44h)
+  if (isL5S1Heavy && !isMaisonExo && ctx.l5s1Heavy.lastHours !== null && ctx.l5s1Heavy.lastHours < 44) {
+    const hTxt = fmtHoursShort(ctx.l5s1Heavy.lastHours);
+    const suggestSingle = exerciseId === 'a_leg_press';
+    return {
+      severity: ctx.l5s1Heavy.lastHours < 24 ? 'danger' : 'warn',
+      zone: 'l5s1',
+      title: `Récupération L5-S1 / Jambes (${hTxt})`,
+      reason: `Chaîne basse chargée il y a ${hTxt} (${ctx.l5s1Heavy.lastExoName}) — allégez de 10–15 %${suggestSingle ? ' ou passez en Single Leg Press' : ''}.`,
+      suggestedVariantId: suggestSingle ? 'a_leg_press_single' : null,
+      suggestSkip: isOption
+    };
+  }
+
+  // 5. Forearm / epicondyle overload on Zottman curl (< 36h)
+  if (exerciseId === 'b_zottman_curl' && ctx.forearmGrip.lastHours !== null && ctx.forearmGrip.lastHours < 36) {
+    const hTxt = fmtHoursShort(ctx.forearmGrip.lastHours);
+    return {
+      severity: 'warn',
+      zone: 'elbow',
+      title: `Avant-bras / Coudes sollicités (${hTxt})`,
+      reason: `Préhension sollicitée il y a ${hTxt} (${ctx.forearmGrip.lastExoName}) — basculez sur Biceps poulie pour ménager les épicondyles.`,
+      suggestedVariantId: 'b_cable_biceps_curl',
+      suggestSkip: false
+    };
+  }
+
+  // 6. Exact same exercise repeated too soon
+  const exoStat = ctx.byCanon.get(canon);
+  const minRepeatHours = isMaisonExo ? 20 : 40;
+  if (exoStat && exoStat.lastHours !== null && exoStat.lastHours < minRepeatHours) {
+    const hTxt = fmtHoursShort(exoStat.lastHours);
+    return {
+      severity: 'warn',
+      zone: 'frequency',
+      title: `Même exercice fait il y a ${hTxt}`,
+      reason: 'Intervalle très court sur ce mouvement — allégez la charge ou passez pour laisser récupérer les tissus.',
+      suggestSkip: isOption
+    };
+  }
+
+  // 7. High 7-day frequency on same exercise or joint zone
+  const maxWeeklyExo = isMaisonExo ? 4 : 3;
+  if (exoStat && exoStat.count7d >= maxWeeklyExo) {
+    return {
+      severity: 'warn',
+      zone: 'frequency',
+      title: `Fréquence élevée (${exoStat.count7d}× / 7 j)`,
+      reason: `Exercice déjà réalisé ${exoStat.count7d} fois cette semaine — réduisez le volume ou passez si optionnel.`,
+      suggestSkip: isOption
+    };
+  }
+  if (isShoulderHigh && ctx.shoulderHigh.count7d >= 4) {
+    const suggestNeutral = exerciseId === 'b_assisted_dip';
+    return {
+      severity: 'warn',
+      zone: 'shoulder',
+      title: `Épaule très sollicitée (${ctx.shoulderHigh.count7d}× / 7 j)`,
+      reason: `Déjà ${ctx.shoulderHigh.count7d} séances sollicitant l’épaule droite sur 7 j — limitez à 2 séries ou passez en variante douce.`,
+      suggestedVariantId: suggestNeutral ? 'b_neutral_chest_press' : null,
+      suggestSkip: isOption
+    };
+  }
+  if (isL5S1Heavy && !isMaisonExo && ctx.l5s1Heavy.count7d >= 3) {
+    return {
+      severity: 'warn',
+      zone: 'l5s1',
+      title: `Fréquence Jambes / L5-S1 (${ctx.l5s1Heavy.count7d}× / 7 j)`,
+      reason: `Chaîne basse déjà chargée ${ctx.l5s1Heavy.count7d}× cette semaine — limitez à 2 séries propres ou zappez si optionnel.`,
+      suggestSkip: isOption
+    };
+  }
+
+  // 8. High 7-day working-set volume on the same muscle chain (>= 15 sets)
+  if (!isMaisonExo && ex.chain && CHAIN_SHORT_FR[ex.chain]) {
+    const chainSets7d = ctx.byChainSets7d.get(ex.chain) || 0;
+    if (chainSets7d >= 15) {
+      return {
+        severity: 'warn',
+        zone: 'volume',
+        title: `Volume ${CHAIN_SHORT_FR[ex.chain]} élevé (${chainSets7d} sér. / 7 j)`,
+        reason: `${chainSets7d} séries effectives cumulées cette semaine — privilégiez la qualité technique (2 séries max ou passer).`,
+        suggestSkip: isOption
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Session-level cross-recovery notice shown on the Idle launch cards (Salle vs Maison).
+ */
+export function computeCrossSessionRecoveryAlert(ctx, target = 'gym') {
+  if (!ctx) return null;
+  if (target === 'gym') {
+    if (ctx.lastGymHours !== null && ctx.lastGymHours < 40) {
+      const hTxt = fmtHoursShort(ctx.lastGymHours);
+      return {
+        severity: ctx.lastGymHours < 24 ? 'danger' : 'warn',
+        title: `Récupération salle courte (${hTxt})`,
+        reason: `Séance ${ctx.lastGymPlan} terminée il y a ${hTxt} (< 48 h) — préférez Maison Rush aujourd’hui ou allégez vos charges.`
+      };
+    }
+    return null;
+  }
+  if (target === 'maison') {
+    if (
+      ctx.shoulderHigh.lastHours !== null
+      && ctx.shoulderHigh.lastHours < 24
+      && (ctx.shoulderHigh.lastPlan === 'A' || ctx.shoulderHigh.lastPlan === 'B')
+    ) {
+      const hTxt = fmtHoursShort(ctx.shoulderHigh.lastHours);
+      return {
+        severity: 'warn',
+        title: `Séance ${ctx.shoulderHigh.lastPlan} il y a ${hTxt} — privilégiez Rush`,
+        reason: 'Pour éviter de surmobiliser l’épaule droite et les poignets, évitez #11b Corbeau et #12b Pseudo-Planche aujourd’hui.'
+      };
+    }
+    if (ctx.lastMaisonHours !== null && ctx.lastMaisonHours < 20) {
+      const hTxt = fmtHoursShort(ctx.lastMaisonHours);
+      return {
+        severity: 'warn',
+        title: `Maison déjà faite il y a ${hTxt}`,
+        reason: 'Enchaînement rapproché : privilégiez le mode Rush (mobilité & décompression) sans forcer les leviers.'
+      };
+    }
+    if (ctx.maisonCount7d >= 4) {
+      return {
+        severity: 'warn',
+        title: `Fréquence Maison élevée (${ctx.maisonCount7d}× / 7 j)`,
+        reason: 'Gardez une séance douce centrée sur la mobilité et la décompression 90/90.'
+      };
+    }
+  }
+  return null;
+}

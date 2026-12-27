@@ -41,7 +41,10 @@ import {
   computeCardioStatus,
   computeWeeklyGoals,
   computeTimeSeriesBuckets,
-  computeWeekdayDistribution
+  computeWeekdayDistribution,
+  buildOverloadContext,
+  computeExerciseOverloadAlert,
+  computeCrossSessionRecoveryAlert
 } from './js/engine.js';
 
 import {
@@ -480,6 +483,28 @@ import {
       }
     }
 
+    const overloadCtx = buildOverloadContext(sessions, allSets, plans);
+    const renderIdleAlert = (elId, alertObj) => {
+      const box = $(elId);
+      if (!box) return;
+      if (!alertObj) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="overload-alert ${alertObj.severity === 'danger' ? 'danger' : ''}" style="margin-bottom:0;">
+          <div>
+            <div class="overload-alert-title">${alertObj.severity === 'danger' ? '🛑' : '⚠️'} ${escapeHtml(alertObj.title)}</div>
+            <div class="overload-alert-sub">${escapeHtml(alertObj.reason)}</div>
+          </div>
+        </div>
+      `;
+    };
+    renderIdleAlert('gymRecoveryAlertBox', computeCrossSessionRecoveryAlert(overloadCtx, 'gym'));
+    renderIdleAlert('maisonRecoveryAlertBox', computeCrossSessionRecoveryAlert(overloadCtx, 'maison'));
+
     const lastCard = $('lastSessionCard');
     if (!lastSess) {
       lastCard.innerHTML = `
@@ -720,7 +745,7 @@ import {
       : `▶ ${sec}s`;
   }
 
-  function renderSingleExerciseMarkup(ex, exIdx, inGroup, cardioStatus = null) {
+  function renderSingleExerciseMarkup(ex, exIdx, inGroup, cardioStatus = null, overloadCtx = null) {
     const completed = isExerciseCompleted(ex);
 
     if (ex.skipped) {
@@ -791,9 +816,41 @@ import {
       }
     }
 
+    const overloadAlert = !completed && overloadCtx
+      ? computeExerciseOverloadAlert(overloadCtx, ex.exerciseId, ex)
+      : null;
+
+    let overloadAlertHtml = '';
+    if (overloadAlert) {
+      const altVar = overloadAlert.suggestedVariantId && Array.isArray(ex.variants)
+        ? ex.variants.find((v) => v.id === overloadAlert.suggestedVariantId && v.id !== ex.exerciseId)
+        : null;
+      const actionBtns = [];
+      if (altVar) {
+        actionBtns.push(
+          `<button type="button" class="og-btn og-btn-xs og-btn-primary" data-switch-variant="${exIdx}:${escapeHtml(altVar.id)}">${escapeHtml(altVar.label)}</button>`
+        );
+      }
+      if (overloadAlert.suggestSkip) {
+        actionBtns.push(
+          `<button type="button" class="og-btn og-btn-xs" data-toggle-skip="${exIdx}">Passer</button>`
+        );
+      }
+      overloadAlertHtml = `
+        <div class="overload-alert ${overloadAlert.severity === 'danger' ? 'danger' : ''}" role="alert">
+          <div style="min-width:0;">
+            <div class="overload-alert-title">${overloadAlert.severity === 'danger' ? '🛑' : '⚠️'} ${escapeHtml(overloadAlert.title)}</div>
+            <div class="overload-alert-sub">${escapeHtml(overloadAlert.reason)}</div>
+          </div>
+          ${actionBtns.length ? `<div class="overload-alert-actions">${actionBtns.join('')}</div>` : ''}
+        </div>
+      `;
+    }
+
     let progressNudgeHtml = '';
     const adv = ex.advice;
-    if (adv && adv.showBanner && !ex.progressionApplied) {
+    const suppressPositiveNudge = Boolean(overloadAlert && adv?.badgeType === 'ok');
+    if (adv && adv.showBanner && !ex.progressionApplied && !suppressPositiveNudge) {
       const tone = adv.badgeType === 'warn' ? 'warn' : (adv.badgeType === 'accent' ? 'accent' : '');
       const btnClass = adv.badgeType === 'ok' ? 'og-btn-ok' : (adv.badgeType === 'accent' ? 'og-btn-primary' : '');
       progressNudgeHtml = `
@@ -978,6 +1035,7 @@ import {
       </div>
 
       ${cardioNudgeHtml}
+      ${overloadAlertHtml}
       ${altPartnerHintHtml}
       ${progressNudgeHtml}
       ${ex.cue && ex.cueOpen ? `<div class="cue-box">${escapeHtml(ex.cue)}</div>` : ''}
@@ -1011,10 +1069,13 @@ import {
     `;
 
     const isRunningTimed = activeTimedSet && activeTimedSet.exIdx === exIdx;
+    const overloadCardCls = overloadAlert
+      ? (overloadAlert.severity === 'danger' ? 'has-overload-danger' : 'has-overload-warn')
+      : '';
     if (inGroup) {
       return `<div class="block-exo-item" data-exo-idx="${exIdx}">${innerHtml}</div>`;
     }
-    return `<article class="og-card ${ex.priority === 'Option' ? 'is-option' : ''} ${isCardioDue ? 'is-cardio-due' : ''} ${isRunningTimed ? 'timed-running' : ''}" data-exo-idx="${exIdx}">${innerHtml}</article>`;
+    return `<article class="og-card ${ex.priority === 'Option' ? 'is-option' : ''} ${isCardioDue ? 'is-cardio-due' : ''} ${overloadCardCls} ${isRunningTimed ? 'timed-running' : ''}" data-exo-idx="${exIdx}">${innerHtml}</article>`;
   }
 
   function findFirstTimedInStage(stageName) {
@@ -1046,6 +1107,7 @@ import {
     updateTtsToggleButton();
 
     const cardioStatus = !isMaison ? computeCardioStatus(sessions, allSets, plans) : null;
+    const overloadCtx = buildOverloadContext(sessions, allSets, plans);
     const cardioBadgeEl = $('activeCardioBadge');
     if (cardioBadgeEl) {
       const showCardioBadge = Boolean(cardioStatus?.isDue && !isCardioCompletedInActiveWorkout());
@@ -1090,7 +1152,7 @@ import {
 
       if (group.indices.length === 1) {
         const idx = group.indices[0];
-        html += renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, false, cardioStatus);
+        html += renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, false, cardioStatus, overloadCtx);
       } else {
         const groupExos = group.indices.map((i) => activeWorkout.exercises[i]);
         const workSetsOf = (e) => e.sets.filter((s) => !s.warmup);
@@ -1118,7 +1180,7 @@ import {
               </div>
               <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-defer-group="${firstIdx}:${group.indices.length}" title="Machine prise : déplacer le bloc plus bas">↓ Plus tard</button>
             </div>
-            ${group.indices.map((idx) => renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, true, cardioStatus)).join('')}
+            ${group.indices.map((idx) => renderSingleExerciseMarkup(activeWorkout.exercises[idx], idx, true, cardioStatus, overloadCtx)).join('')}
           </section>
         `;
       }
