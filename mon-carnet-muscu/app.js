@@ -44,7 +44,9 @@ import {
   computeWeekdayDistribution,
   buildOverloadContext,
   computeExerciseOverloadAlert,
-  computeCrossSessionRecoveryAlert
+  computeCrossSessionRecoveryAlert,
+  computeMonthlyReport,
+  formatMonthlyReportText
 } from './js/engine.js';
 
 import {
@@ -97,6 +99,7 @@ import {
   let statsCardioMetric = 'minutes'; // 'minutes' | 'watts' | 'bpm'
   let statsOverviewGran = 'week'; // 'week' | 'month' | 'year'
   let statsOverviewMetric = 'frequency'; // 'frequency' | 'tonnage' | 'duration' | 'sets'
+  let statsMonthOffset = 0; // 0 = current month, -1 = previous month...
   let selectedOverviewIdx = null;
   let selectedHeatmapDate = null;
   let selectedChartPointIdx = null;
@@ -2046,6 +2049,7 @@ import {
     }).join('');
 
     renderWeeklyGoalsCard();
+    renderMonthlySummaryCard();
     renderOverviewTimeSeries();
     renderDistributionAndWeekdays(countA, countB, countM);
 
@@ -2119,6 +2123,113 @@ import {
       <span>🏆 Total : <strong>${g.totalSessions}</strong> séance${g.totalSessions > 1 ? 's' : ''}</span>
       <span>🏋️ <strong>${escapeHtml(formatCompactTonnage(g.totalTonnageKg))}</strong></span>
       <span>⏱️ <strong>${totalH} h</strong></span>
+    `;
+  }
+
+  function getSelectedMonthlyReport() {
+    const now = new Date();
+    const target = new Date(now.getFullYear(), now.getMonth() + statsMonthOffset, 1);
+    return computeMonthlyReport(sessions, allSets, plans, target.getFullYear(), target.getMonth(), now);
+  }
+
+  function renderMonthlySummaryCard() {
+    const bodyEl = $('statsMonthlyBody');
+    const titleEl = $('statsMonthlyTitle');
+    const badgeEl = $('statsMonthlyBadge');
+    const prevBtn = $('btnMonthlyPrev');
+    const nextBtn = $('btnMonthlyNext');
+    if (!bodyEl) return;
+
+    const rep = getSelectedMonthlyReport();
+    const c = rep.current;
+    if (titleEl) titleEl.textContent = `Bilan — ${rep.monthLabel}`;
+    if (badgeEl) {
+      badgeEl.textContent = rep.statusLabel;
+      const cls = rep.statusTone === 'ok' ? 'og-badge-ok' : (rep.statusTone === 'warn' ? 'og-badge-warn' : 'og-badge-accent');
+      badgeEl.className = `og-badge ${cls}`;
+    }
+    if (prevBtn) prevBtn.disabled = statsMonthOffset <= -12;
+    if (nextBtn) nextBtn.disabled = statsMonthOffset >= 0;
+
+    if (c.totalSessions === 0) {
+      bodyEl.innerHTML = `
+        <div class="og-muted" style="text-align:center;padding:12px 4px;font-size:12.5px;">
+          Aucune séance enregistrée sur ${escapeHtml(rep.monthLabel)}.
+        </div>
+        <div class="monthly-tip-box">💡 ${escapeHtml(rep.tips[0] || '')}</div>
+      `;
+      return;
+    }
+
+    const sessDeltaStr = rep.deltas.sessions !== null
+      ? ` (${rep.deltas.sessions >= 0 ? '+' : ''}${rep.deltas.sessions} vs mois préc.)`
+      : '';
+    const tonDeltaStr = rep.deltas.tonnagePct !== null
+      ? ` (${rep.deltas.tonnagePct >= 0 ? '+' : ''}${rep.deltas.tonnagePct} %)`
+      : '';
+    const effSub = c.avgEfficiency
+      ? `Efficience ${String(c.avgEfficiency).replace('.', ',')} W/bpm${rep.deltas.effPct !== null ? ` (${rep.deltas.effPct >= 0 ? '+' : ''}${rep.deltas.effPct}%)` : ''}`
+      : `${c.cardioQualifyingSessions} session${c.cardioQualifyingSessions > 1 ? 's' : ''} ≥ 10 min`;
+    const hoursStr = (c.durationSec / 3600).toFixed(1).replace('.', ',');
+
+    const topProgHtml = rep.topProgressions.length > 0
+      ? `
+        <div class="monthly-section-title">Top progressions du mois</div>
+        <div class="monthly-prog-list">
+          ${rep.topProgressions.map((p) => `
+            <button type="button" class="monthly-prog-row" data-monthly-exo="${escapeHtml(p.exerciseId)}">
+              <span class="monthly-prog-name">${p.hadPr ? '🏆 ' : '↗ '}${escapeHtml(p.name)}</span>
+              <span class="monthly-prog-val">${escapeHtml(p.fromLabel)} → ${escapeHtml(p.toLabel)} (+${p.deltaPct}%)</span>
+            </button>
+          `).join('')}
+        </div>
+      `
+      : '';
+
+    const healthChips = [];
+    if (rep.painSummary.length > 0) {
+      const names = rep.painSummary.map((p) => `${p.name}${p.count > 1 ? ` ×${p.count}` : ''}`).join(', ');
+      healthChips.push(`<span class="og-badge og-badge-warn">⚠️ Gêne : ${escapeHtml(names)}</span>`);
+    } else if (c.gymCount > 0) {
+      healthChips.push('<span class="og-badge og-badge-ok">✓ Zéro gêne articulaire</span>');
+    }
+    if (rep.hardSummary.length > 0 && rep.painSummary.length === 0) {
+      healthChips.push(`<span class="og-badge">⚡ ${rep.hardSummary.reduce((a, b) => a + b.count, 0)} exo(s) limite</span>`);
+    }
+    if (c.gymCount > 0) {
+      healthChips.push(`<span class="og-badge">Sauna : ${c.saunaCount}/${c.gymCount}</span>`);
+    }
+    if (c.postPushRatio !== null) {
+      const okRatio = c.postPushRatio >= 1.2;
+      healthChips.push(`<span class="og-badge ${okRatio ? 'og-badge-ok' : 'og-badge-warn'}">Post./Poussée : ${String(c.postPushRatio).replace('.', ',')}</span>`);
+    }
+
+    bodyEl.innerHTML = `
+      <div class="monthly-kpi-grid">
+        <div class="kpi-tile">
+          <div class="og-label-sm">Séances</div>
+          <div class="kpi-val">${c.totalSessions}</div>
+          <div class="kpi-sub">${c.countA} A • ${c.countB} B • ${c.countM} M${escapeHtml(sessDeltaStr)}</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="og-label-sm">Régularité</div>
+          <div class="kpi-val">${c.activeWeeksCount} / ${rep.weeksInScope} sem.</div>
+          <div class="kpi-sub">${c.gymCount} salle • ${c.countM} maison</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="og-label-sm">Cardio Z2</div>
+          <div class="kpi-val">${c.cardioTotalMin} min</div>
+          <div class="kpi-sub">${escapeHtml(effSub)}</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="og-label-sm">Records &amp; Volume</div>
+          <div class="kpi-val">${c.prTotal > 0 ? `🏆 ${c.prTotal} PR` : `${hoursStr} h`}</div>
+          <div class="kpi-sub">${c.tonnage > 0 ? `${escapeHtml(formatCompactTonnage(c.tonnage))}${escapeHtml(tonDeltaStr)} • ` : ''}${hoursStr} h</div>
+        </div>
+      </div>
+      ${topProgHtml}
+      ${healthChips.length ? `<div class="monthly-health-strip">${healthChips.join('')}</div>` : ''}
+      ${rep.tips.length ? `<div class="monthly-tip-box">${rep.tips.map((t) => `<div>💡 ${escapeHtml(t)}</div>`).join('')}</div>` : ''}
     `;
   }
 
@@ -4025,6 +4136,43 @@ import {
         renderStatsView();
       });
     });
+    $('btnMonthlyPrev')?.addEventListener('click', () => {
+      if (statsMonthOffset > -12) {
+        statsMonthOffset--;
+        renderMonthlySummaryCard();
+      }
+    });
+    $('btnMonthlyNext')?.addEventListener('click', () => {
+      if (statsMonthOffset < 0) {
+        statsMonthOffset++;
+        renderMonthlySummaryCard();
+      }
+    });
+    $('btnCopyMonthly')?.addEventListener('click', async () => {
+      const text = formatMonthlyReportText(getSelectedMonthlyReport());
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('Bilan du mois copié');
+      } catch (_) {
+        showToast('Impossible de copier automatiquement');
+      }
+    });
+    $('statsMonthlyBody')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-monthly-exo]');
+      if (!btn) return;
+      const exId = btn.dataset.monthlyExo;
+      const sel = $('statsExoSelect');
+      if (sel && !Array.from(sel.options).some((o) => o.value === exId)) {
+        statsScope = 'all';
+        renderStatsView();
+      }
+      selectedStatsExoId = exId;
+      selectedChartPointIdx = null;
+      if ($('statsExoSelect')) $('statsExoSelect').value = exId;
+      renderExerciseProgression(exId);
+      $('statsExoSelect')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+
     document.querySelectorAll('#statsOverviewGranBar .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         statsOverviewGran = btn.dataset.gran;

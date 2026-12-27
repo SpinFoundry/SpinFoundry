@@ -37,6 +37,7 @@ export function getPeriodCutoff(period) {
   return null;
 }
 
+
 export function getSetTonnage(set, planExo) {
   if (set.is_warmup) return 0;
   if (planExo?.isTimed || planExo?.isAssisted || planExo?.isBand || planExo?.isBodyweight) return 0;
@@ -1834,6 +1835,7 @@ export function computeExerciseOverloadAlert(ctx, exerciseId, planExo = null) {
   return null;
 }
 
+
 /**
  * Session-level cross-recovery notice shown on the Idle launch cards (Salle vs Maison).
  */
@@ -1880,4 +1882,328 @@ export function computeCrossSessionRecoveryAlert(ctx, target = 'gym') {
     }
   }
   return null;
+}
+
+/* ═══════════════════════════════════════════════
+   MONTHLY SUMMARY REPORT ("BILAN DU MOIS")
+   ═══════════════════════════════════════════════ */
+const MONTH_FULL_FR = [
+  'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
+  'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'
+];
+
+function summarizeMonthSlice(sessions, allSets, plans, startMs, endMs, insightsMap) {
+  const mSessions = (sessions || []).filter((s) => {
+    const ts = new Date(s.started_at).getTime();
+    return !Number.isNaN(ts) && ts >= startMs && ts < endMs;
+  });
+  const sessIds = new Set(mSessions.map((s) => s.id));
+  const mSets = (allSets || []).filter((st) => !st.is_warmup && sessIds.has(st.session_id));
+
+  let countA = 0, countB = 0, countM = 0, countOther = 0;
+  let durationSec = 0;
+  let tonnage = 0;
+  let saunaCount = 0;
+  let prTotal = 0;
+  const activeWeeks = new Set();
+  const cardioWeeks = new Set();
+  const cardioMinBySess = new Map();
+  let cardioTotalMin = 0;
+  const effSamples = [];
+  const painList = [];
+  const hardList = [];
+  let pushSets = 0;
+  let posteriorSets = 0;
+
+  const sessMetaById = new Map();
+  mSessions.forEach((s) => {
+    const meta = parseSessionMeta(s);
+    sessMetaById.set(s.id, { s, meta });
+    if (meta.plan === 'A') countA++;
+    else if (meta.plan === 'B') countB++;
+    else if (meta.plan === 'M') countM++;
+    else countOther++;
+    if (meta.sauna && (meta.plan === 'A' || meta.plan === 'B')) saunaCount++;
+    durationSec += Number(s.duration_seconds) || 0;
+    activeWeeks.add(getIsoWeekKey(new Date(s.started_at)));
+
+    const info = insightsMap.get(s.id);
+    if (info?.prExerciseIds) prTotal += info.prExerciseIds.size;
+
+    const exoFeel = meta.exoFeel || {};
+    Object.entries(exoFeel).forEach(([exId, feel]) => {
+      const exObj = findPlanExercise(plans, exId);
+      const name = exObj?.name || exId;
+      if (feel === 'pain') painList.push({ exId, name, date: s.started_at });
+      else if (feel === 'hard') hardList.push({ exId, name, date: s.started_at });
+    });
+  });
+
+  mSets.forEach((st) => {
+    const ex = findPlanExercise(plans, st.exercise_id);
+    const canon = getCanonicalExerciseKey(st.exercise_id);
+    tonnage += getSetTonnage(st, ex);
+
+    const isCardio = canon === 'cardio_z2_shared'
+      || canon === 'cardio_stairs_shared'
+      || ex?.isCardio
+      || ex?.chain === 'cardio';
+    if (isCardio) {
+      const mins = ex?.isMinutes ? (Number(st.reps) || 0) : Math.round((Number(st.reps) || 0) / 60);
+      if (mins > 0) {
+        cardioTotalMin += mins;
+        cardioMinBySess.set(st.session_id, (cardioMinBySess.get(st.session_id) || 0) + mins);
+      }
+      const w = Number(st.weight_kg) || 0;
+      const meta = sessMetaById.get(st.session_id)?.meta || {};
+      const bpm = getCardioSetBpm(meta, st);
+      if (w > 0 && bpm > 0) effSamples.push(w / bpm);
+    } else if (!ex?.noProgress) {
+      const sPlan = sessMetaById.get(st.session_id)?.meta?.plan;
+      if (sPlan === 'A' || sPlan === 'B') {
+        if (ex?.chain === 'poussee') pushSets++;
+        if (ex?.chain === 'tirage' || st.exercise_id === 'a_face_pull' || st.exercise_id === 'b_reverse_pec') {
+          posteriorSets++;
+        }
+      }
+    }
+  });
+
+  let cardioQualifyingSessions = 0;
+  cardioMinBySess.forEach((mins, sid) => {
+    if (mins >= 10) {
+      cardioQualifyingSessions++;
+      const sess = sessMetaById.get(sid)?.s;
+      if (sess) cardioWeeks.add(getIsoWeekKey(new Date(sess.started_at)));
+    }
+  });
+
+  const avgEfficiency = effSamples.length
+    ? Math.round((effSamples.reduce((a, b) => a + b, 0) / effSamples.length) * 100) / 100
+    : null;
+
+  return {
+    sessions: mSessions,
+    sets: mSets,
+    totalSessions: mSessions.length,
+    gymCount: countA + countB,
+    countA,
+    countB,
+    countM,
+    countOther,
+    setsCount: mSets.length,
+    durationSec,
+    tonnage: Math.round(tonnage),
+    saunaCount,
+    prTotal,
+    activeWeeksCount: activeWeeks.size,
+    cardioTotalMin,
+    cardioQualifyingSessions,
+    cardioWeeksCount: cardioWeeks.size,
+    avgEfficiency,
+    painList,
+    hardList,
+    pushSets,
+    posteriorSets,
+    postPushRatio: pushSets > 0 ? Math.round((posteriorSets / pushSets) * 100) / 100 : null
+  };
+}
+
+/**
+ * Computes a complete monthly report ("Bilan du mois") for a given year & 0-indexed month:
+ * attendance, deltas vs previous month, top 3 exercise progressions, cardio efficiency,
+ * joint feel summary (L5-S1 / shoulder), and actionable recommendations.
+ */
+export function computeMonthlyReport(sessions, allSets, plans, year, monthIndex, nowDate = new Date()) {
+  const startDate = new Date(year, monthIndex, 1, 0, 0, 0, 0);
+  const endDate = new Date(year, monthIndex + 1, 1, 0, 0, 0, 0);
+  const prevStartDate = new Date(year, monthIndex - 1, 1, 0, 0, 0, 0);
+
+  const startMs = startDate.getTime();
+  const endMs = endDate.getTime();
+  const prevStartMs = prevStartDate.getTime();
+  const nowMs = nowDate.getTime();
+
+  const isCurrentMonth = year === nowDate.getFullYear() && monthIndex === nowDate.getMonth();
+  const daysInMonth = Math.round((endMs - startMs) / 86400000);
+  const elapsedDays = isCurrentMonth ? Math.max(1, nowDate.getDate()) : daysInMonth;
+  const weeksInScope = Math.max(1, Math.ceil(elapsedDays / 7));
+
+  const { insights } = computeChronologicalSessionInsights(plans, sessions || [], allSets || []);
+  const cur = summarizeMonthSlice(sessions, allSets, plans, startMs, endMs, insights);
+  const prev = summarizeMonthSlice(sessions, allSets, plans, prevStartMs, startMs, insights);
+
+  // Compute Top 3 progressions during the month
+  const exoIdsInMonth = new Set(cur.sets.map((st) => st.exercise_id));
+  const seenCanon = new Set();
+  const progressions = [];
+
+  exoIdsInMonth.forEach((exId) => {
+    const canon = getCanonicalExerciseKey(exId);
+    if (seenCanon.has(canon)) return;
+    seenCanon.add(canon);
+
+    const ex = findPlanExercise(plans, exId);
+    if (!ex || ex.noProgress || ex.isCardio || ex.chain === 'cardio' || ex.isMinutes) return;
+
+    const fullHist = getExerciseSessionHistory(sessions, allSets, exId);
+    const inMonthEntries = fullHist.filter((e) => {
+      const ts = new Date(e.session.started_at).getTime();
+      return ts >= startMs && ts < endMs;
+    });
+    if (!inMonthEntries.length) return;
+
+    const beforeMonthEntries = fullHist.filter((e) => new Date(e.session.started_at).getTime() < startMs);
+    let baselineEntry = beforeMonthEntries.length ? beforeMonthEntries[beforeMonthEntries.length - 1] : null;
+    if (!baselineEntry && inMonthEntries.length >= 2) {
+      baselineEntry = inMonthEntries[0];
+    }
+    if (!baselineEntry) return;
+
+    const basePerf = computeExerciseUnitPerf(ex, baselineEntry.sets);
+    if (basePerf <= 0) return;
+
+    let bestEntry = inMonthEntries[0];
+    let bestPerf = computeExerciseUnitPerf(ex, bestEntry.sets);
+    inMonthEntries.forEach((e) => {
+      const p = computeExerciseUnitPerf(ex, e.sets);
+      if (p > bestPerf) {
+        bestPerf = p;
+        bestEntry = e;
+      }
+    });
+
+    const pct = Math.round(((bestPerf - basePerf) / basePerf) * 100);
+    if (pct <= 0) return;
+
+    const fmtMetric = (entry) => {
+      if (ex.isTimed && ex.hasWeight) {
+        const w = Math.max(...entry.sets.map((s) => Number(s.weight_kg) || 0));
+        const r = Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
+        return w > 0 ? `${w}kg·${r}s` : `${r}s`;
+      }
+      if (ex.isTimed) return `${Math.max(...entry.sets.map((s) => Number(s.reps) || 0))}s`;
+      if (ex.isBand) return formatBandLabel(Math.max(...entry.sets.map((s) => Number(s.weight_kg) || 0)), true);
+      if (ex.isBodyweight) return `${Math.max(...entry.sets.map((s) => Number(s.reps) || 0))} reps`;
+      if (ex.isAssisted) return `${Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0))} kg`;
+      const topW = Math.max(...entry.sets.map((s) => Number(s.weight_kg) || 0));
+      const topR = Math.max(...entry.sets.filter((s) => Number(s.weight_kg) === topW).map((s) => Number(s.reps) || 0));
+      return `${topW} kg×${topR}`;
+    };
+
+    const hadPr = inMonthEntries.some((e) => insights.get(e.session.id)?.prExerciseIds?.has(exId));
+    progressions.push({
+      exerciseId: exId,
+      name: ex.name,
+      fromLabel: fmtMetric(baselineEntry),
+      toLabel: fmtMetric(bestEntry),
+      deltaPct: pct,
+      hadPr
+    });
+  });
+
+  progressions.sort((a, b) => b.deltaPct - a.deltaPct);
+  const topProgressions = progressions.slice(0, 3);
+
+  // Deduplicate pain & hard exercise names with counts
+  const aggregateFeel = (arr) => {
+    const map = new Map();
+    arr.forEach((item) => {
+      const curItem = map.get(item.name) || { name: item.name, count: 0 };
+      curItem.count++;
+      map.set(item.name, curItem);
+    });
+    return Array.from(map.values()).sort((a, b) => b.count - a.count);
+  };
+  const painSummary = aggregateFeel(cur.painList);
+  const hardSummary = aggregateFeel(cur.hardList);
+
+  // Status badge calibrated to 1-2x gym + 1-2x maison + >=1x cardio / week
+  const gymPerWeek = cur.gymCount / weeksInScope;
+  const totalPerWeek = cur.totalSessions / weeksInScope;
+  let statusLabel = 'Mois calme';
+  let statusTone = 'accent';
+  if (cur.totalSessions === 0) {
+    statusLabel = 'Aucune séance';
+    statusTone = 'accent';
+  } else if (gymPerWeek >= 1 && totalPerWeek >= 2.2 && cur.cardioWeeksCount >= Math.max(1, Math.floor(weeksInScope * 0.5))) {
+    statusLabel = '🏆 Mois très solide';
+    statusTone = 'ok';
+  } else if (cur.activeWeeksCount >= Math.max(1, weeksInScope - 1) && (gymPerWeek >= 0.75 || totalPerWeek >= 1.5)) {
+    statusLabel = '✅ Rythme tenu';
+    statusTone = 'ok';
+  } else {
+    statusLabel = '⚡ Reprise / léger';
+    statusTone = 'warn';
+  }
+
+  // Actionable, non-generic takeaways (max 2)
+  const tips = [];
+  if (cur.totalSessions === 0) {
+    tips.push('Lancez une première séance (Salle ou Maison Rush) pour amorcer le mois.');
+  } else {
+    if (painSummary.length > 0) {
+      tips.push(`Vigilance articulaire : gêne signalée sur ${painSummary[0].name} — consolidez la charge ou privilégiez la variante douce.`);
+    }
+    if (cur.cardioWeeksCount < Math.max(1, weeksInScope - 1) && cur.gymCount > 0) {
+      tips.push(`Cardio Z2 : ${cur.cardioQualifyingSessions} session(s) ≥ 10 min ce mois — visez au moins 1 bloc par semaine.`);
+    }
+    if (cur.countM === 0 && weeksInScope >= 2) {
+      tips.push('Aucune séance Maison ce mois-ci : 1 à 2 routines Rush/semaine entretiennent les épaules et L5-S1.');
+    } else if (cur.gymCount >= 3 && Math.abs(cur.countA - cur.countB) >= 2) {
+      const lighter = cur.countA < cur.countB ? 'A' : 'B';
+      tips.push(`Alternance déséquilibrée (${cur.countA} A / ${cur.countB} B) — privilégiez la Séance ${lighter} au prochain créneau.`);
+    }
+    if (tips.length === 0) {
+      tips.push('Excellent équilibre Santé / Force : gardez cette régularité et vos repères techniques.');
+    }
+  }
+
+  const effDeltaPct = (cur.avgEfficiency && prev.avgEfficiency)
+    ? Math.round(((cur.avgEfficiency - prev.avgEfficiency) / prev.avgEfficiency) * 100)
+    : null;
+
+  return {
+    year,
+    monthIndex,
+    monthLabel: `${MONTH_FULL_FR[monthIndex]} ${year}`,
+    isCurrentMonth,
+    weeksInScope,
+    statusLabel,
+    statusTone,
+    current: cur,
+    previous: prev,
+    deltas: {
+      sessions: prev.totalSessions > 0 ? cur.totalSessions - prev.totalSessions : null,
+      tonnagePct: prev.tonnage > 0 && cur.tonnage > 0 ? Math.round(((cur.tonnage - prev.tonnage) / prev.tonnage) * 100) : null,
+      effPct: effDeltaPct
+    },
+    topProgressions,
+    painSummary,
+    hardSummary,
+    tips: tips.slice(0, 2)
+  };
+}
+
+export function formatMonthlyReportText(rep) {
+  if (!rep) return '';
+  const c = rep.current;
+  const lines = [
+    `MonCarnetMuscu — Bilan ${rep.monthLabel} (${rep.statusLabel})`,
+    `• Séances : ${c.totalSessions} (${c.countA} A • ${c.countB} B • ${c.countM} Maison) — ${c.activeWeeksCount}/${rep.weeksInScope} sem. actives`,
+    `• Volume : ${c.tonnage.toLocaleString('fr-FR')} kg • ${Math.round(c.durationSec / 60)} min • ${c.prTotal} PR`,
+    `• Cardio Z2 : ${c.cardioTotalMin} min (${c.cardioQualifyingSessions} session(s) ≥ 10 min)${c.avgEfficiency ? ` • Efficience moy. ${String(c.avgEfficiency).replace('.', ',')} W/bpm` : ''}`
+  ];
+  if (rep.topProgressions.length) {
+    lines.push('• Top progressions : ' + rep.topProgressions.map((p) => `${p.name} (${p.fromLabel} → ${p.toLabel}, +${p.deltaPct}%)`).join(' | '));
+  }
+  if (rep.painSummary.length) {
+    lines.push('• Gênes signalées : ' + rep.painSummary.map((p) => `${p.name} (${p.count}×)`).join(', '));
+  } else if (c.gymCount > 0) {
+    lines.push('• Articulations : zéro gêne signalée');
+  }
+  if (rep.tips.length) {
+    lines.push('• Cap : ' + rep.tips.join(' '));
+  }
+  return lines.join('\n');
 }

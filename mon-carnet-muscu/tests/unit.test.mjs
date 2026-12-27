@@ -23,7 +23,9 @@ import {
   computeWeekdayDistribution,
   buildOverloadContext,
   computeExerciseOverloadAlert,
-  computeCrossSessionRecoveryAlert
+  computeCrossSessionRecoveryAlert,
+  computeMonthlyReport,
+  formatMonthlyReportText
 } from '../js/engine.js';
 
 import {
@@ -361,6 +363,44 @@ test('engine.js — overload & frequency alerts (épaule droite, L5-S1, poignets
   assert.equal(computeExerciseOverloadAlert(ctxOk, 'm_12b_pseudo_planche_lean', findPlanExercise(plans, 'm_12b_pseudo_planche_lean')), null);
   assert.equal(computeCrossSessionRecoveryAlert(ctxOk, 'gym'), null);
   assert.equal(computeCrossSessionRecoveryAlert(ctxOk, 'maison'), null);
+});
+
+test('engine.js — computeMonthlyReport aggregates attendance, top progressions, cardio efficiency, pain & text', () => {
+  const plans = cloneDefaultPlans();
+  const now = new Date('2026-12-27T12:00:00Z');
+  const sessions = [
+    // Baseline in Nov 2026
+    { id: 'm_nov', name: 'Séance A', started_at: '2026-11-24T10:00:00Z', duration_seconds: 3000, notes: JSON.stringify({ plan: 'A', sauna: true }) },
+    // Dec 2026: A, B, M
+    { id: 'm_d1', name: 'Séance A', started_at: '2026-12-05T10:00:00Z', duration_seconds: 3600, notes: JSON.stringify({ plan: 'A', sauna: true, cardioBpm: { 'a_cardio_stairs_opt:1': 125 } }) },
+    { id: 'm_d2', name: 'Séance B', started_at: '2026-12-12T10:00:00Z', duration_seconds: 3300, notes: JSON.stringify({ plan: 'B', sauna: false, exoFeel: { b_assisted_dip: 'pain' } }) },
+    { id: 'm_d3', name: 'Maison', started_at: '2026-12-19T10:00:00Z', duration_seconds: 1500, notes: JSON.stringify({ plan: 'M' }) }
+  ];
+  const sets = [
+    { id: 'ms1', session_id: 'm_nov', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, is_warmup: 0, created_at: '2026-11-24T10:10:00Z' },
+    { id: 'ms2', session_id: 'm_d1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 55, reps: 10, is_warmup: 0, created_at: '2026-12-05T10:10:00Z' },
+    { id: 'ms3', session_id: 'm_d1', exercise_id: 'a_cardio_stairs_opt', set_number: 1, weight_kg: 125, reps: 12, is_warmup: 0, created_at: '2026-12-05T10:50:00Z' },
+    { id: 'ms4', session_id: 'm_d2', exercise_id: 'b_assisted_dip', set_number: 1, weight_kg: 20, reps: 10, is_warmup: 0, created_at: '2026-12-12T10:15:00Z' },
+    { id: 'ms5', session_id: 'm_d3', exercise_id: 'm_09b_glute_bridge', set_number: 1, weight_kg: 0, reps: 15, is_warmup: 0, created_at: '2026-12-19T10:15:00Z' }
+  ];
+
+  const rep = computeMonthlyReport(sessions, sets, plans, 2026, 11, now); // Dec = 11
+  assert.equal(rep.monthLabel, 'Décembre 2026');
+  assert.equal(rep.current.totalSessions, 3);
+  assert.equal(rep.current.countA, 1);
+  assert.equal(rep.current.countB, 1);
+  assert.equal(rep.current.countM, 1);
+  assert.equal(rep.current.cardioTotalMin, 12);
+  assert.equal(rep.current.avgEfficiency, 1);
+  assert.equal(rep.deltas.sessions, 2);
+  assert.equal(rep.topProgressions.length, 1);
+  assert.equal(rep.topProgressions[0].exerciseId, 'a_incline_press');
+  assert.ok(rep.topProgressions[0].deltaPct > 0);
+  assert.equal(rep.painSummary.length, 1);
+  assert.ok(rep.tips.some((t) => t.includes('Vigilance articulaire')));
+
+  const txt = formatMonthlyReportText(rep);
+  assert.ok(txt.includes('Décembre 2026') && txt.includes('1 W/bpm'));
 });
 
 /* ═══════════════════════════════════════════════

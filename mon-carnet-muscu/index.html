@@ -271,6 +271,25 @@
         <div class="lifetime-strip" id="statsLifetimeBar"></div>
       </div>
 
+      <!-- Monthly Summary Card (Bilan du mois) -->
+      <div class="og-card" id="statsMonthlyCard">
+        <div class="og-card-header" style="margin-bottom:8px;">
+          <div style="min-width:0;">
+            <div class="flex-row" style="gap:6px;">
+              <h2 class="og-h2" id="statsMonthlyTitle">Bilan du mois</h2>
+              <span class="og-badge og-badge-accent" id="statsMonthlyBadge">—</span>
+            </div>
+            <div class="og-label-sm">Assiduité, progressions, cardio &amp; santé articulaire</div>
+          </div>
+          <div class="flex-row" style="gap:4px;flex-shrink:0;">
+            <button type="button" class="og-btn og-btn-xs" id="btnMonthlyPrev" aria-label="Mois précédent" title="Mois précédent">◀</button>
+            <button type="button" class="og-btn og-btn-xs" id="btnMonthlyNext" aria-label="Mois suivant" title="Mois suivant">▶</button>
+            <button type="button" class="og-btn og-btn-xs og-btn-ghost" id="btnCopyMonthly" aria-label="Copier le bilan du mois" title="Copier le bilan du mois">📋</button>
+          </div>
+        </div>
+        <div id="statsMonthlyBody"></div>
+      </div>
+
       <!-- General Time-Series Visuals (Frequency, Tonnage, Duration, Sets by Week / Month / Year) -->
       <div class="og-card" id="statsOverviewCard">
         <div class="og-card-header" style="margin-bottom:8px;">
