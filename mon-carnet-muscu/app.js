@@ -4,6 +4,9 @@ import {
   CHAIN_LABELS,
   BAND_LEVELS,
   DEFAULT_PLANS,
+  BUREAU_PAUSE_ROUTINE,
+  CARDIO_LIBRE_CATALOG,
+  LONGEVITY_TESTS_CATALOG,
   cloneDefaultPlans,
   getCanonicalExerciseKey,
   hydratePlanDefaults,
@@ -46,7 +49,10 @@ import {
   computeExerciseOverloadAlert,
   computeCrossSessionRecoveryAlert,
   computeMonthlyReport,
-  formatMonthlyReportText
+  formatMonthlyReportText,
+  setUserBodyweightKg,
+  evaluateLongevitySnapshot,
+  computeSymmetrySummary
 } from './js/engine.js';
 
 import {
@@ -68,6 +74,9 @@ import {
 
 import {
   getEffectiveUserId,
+  hashWorkoutPin,
+  loadUserPinHash,
+  saveUserPinHash,
   loadUserLocalCache,
   saveUserLocalCache,
   loadActiveWorkoutStorage,
@@ -93,6 +102,7 @@ import {
      ═══════════════════════════════════════════════ */
   let currentTab = 'workout';
   let currentPlanTab = 'A';
+  let statsSubTab = 'overview'; // 'overview' | 'charges' | 'longevity'
   let statsScope = 'gym'; // 'gym' | 'M' | 'all'
   let statsPeriod = 'month';
   let statsMetric = 'weight'; // 'weight' | '1rm' | 'volume'
@@ -100,6 +110,7 @@ import {
   let statsOverviewGran = 'week'; // 'week' | 'month' | 'year'
   let statsOverviewMetric = 'frequency'; // 'frequency' | 'tonnage' | 'duration' | 'sets'
   let statsMonthOffset = 0; // 0 = current month, -1 = previous month...
+  let selectedCardioLibreId = CARDIO_LIBRE_CATALOG[0].id;
   let selectedOverviewIdx = null;
   let selectedHeatmapDate = null;
   let selectedChartPointIdx = null;
@@ -111,8 +122,14 @@ import {
   let editSessionState = null;
 
   let currentUsername = localStorage.getItem(KEYS.ACTIVE_USER) || '';
+  let currentPinHash = loadUserPinHash(currentUsername);
+  let remoteHasPin = false;
   let theme = localStorage.getItem(KEYS.THEME) || 'dark';
   let accent = localStorage.getItem(KEYS.ACCENT) || '#3b82f6';
+  let bodyweightKg = 90;
+  let longevityTests = [];
+  let bureauPauses = [];
+  let syncEpoch = 0;
   let audioMode = localStorage.getItem('spinfoundry_mcm_audio_mode')
     || (localStorage.getItem(KEYS.TTS) === 'false' ? 'beeps' : 'full'); // 'full' | 'beeps' | 'vibrate'
   let ttsEnabled = audioMode === 'full';
@@ -185,7 +202,8 @@ import {
     renderAccentSwatches();
   }
 
-  function saveLocalCache() {
+  function saveLocalCache(bumpEpoch = false) {
+    if (bumpEpoch) syncEpoch++;
     saveUserLocalCache(currentUsername, {
       plans,
       sessions,
@@ -196,14 +214,17 @@ import {
       planUpdatedAt,
       planDirty,
       theme,
-      accent
+      accent,
+      bodyweightKg,
+      longevityTests,
+      bureauPauses
     });
   }
 
   function markPlanDirty() {
     planUpdatedAt = Date.now();
     planDirty = true;
-    saveLocalCache();
+    saveLocalCache(true);
   }
 
   function normalizeStoreRecords() {
@@ -229,6 +250,9 @@ import {
       if (wEx.isBodyweight === undefined && pEx?.isBodyweight) wEx.isBodyweight = true;
       if (wEx.isMinutes === undefined && pEx?.isMinutes) wEx.isMinutes = true;
       if (wEx.isCardio === undefined && (pEx?.isCardio || pEx?.chain === 'cardio')) wEx.isCardio = true;
+      if (wEx.fixedWeight === undefined && pEx?.fixedWeight) wEx.fixedWeight = true;
+      if (wEx.noProgress === undefined && pEx?.noProgress) wEx.noProgress = true;
+      if (wEx.sym === undefined) wEx.sym = 'eq';
       if (wEx.altPair === undefined && pEx?.altPair) {
         wEx.altPair = JSON.parse(JSON.stringify(pEx.altPair));
       }
@@ -247,6 +271,14 @@ import {
     planDirty = loaded.planDirty;
     theme = loaded.theme;
     accent = loaded.accent;
+    bodyweightKg = loaded.bodyweightKg ?? 90;
+    setUserBodyweightKg(bodyweightKg);
+    longevityTests = loaded.longevityTests || [];
+    bureauPauses = loaded.bureauPauses || [];
+    currentPinHash = loadUserPinHash(username);
+
+    const bwInput = $('inputBodyweightKg');
+    if (bwInput) bwInput.value = String(bodyweightKg);
 
     activeWorkout = loadActiveWorkoutStorage(username);
     hydrateActiveWorkoutFlags(activeWorkout);
@@ -326,11 +358,13 @@ import {
     if (isSyncing) return;
     isSyncing = true;
     lastSyncAttemptAt = Date.now();
+    const startEpoch = syncEpoch;
     const uid = getEffectiveUserId(currentUsername);
     setSyncStatus('syncing', 'Synchro...');
 
     try {
       const merged = await syncCloudState(uid, {
+        pinHash: currentPinHash,
         plans,
         sessions,
         allSets,
@@ -339,28 +373,55 @@ import {
         deletedTombstones,
         theme,
         accent,
+        bodyweightKg,
+        longevityTests,
+        bureauPauses,
         planUpdatedAt,
         planDirty
       });
 
-      plans = merged.plans;
-      sessions = merged.sessions;
-      allSets = merged.allSets;
-      pendingDeletes = merged.pendingDeletes;
-      pendingUpserts = merged.pendingUpserts || [];
-      deletedTombstones = merged.deletedTombstones || [];
-      theme = merged.theme;
-      accent = merged.accent;
-      planUpdatedAt = merged.planUpdatedAt;
-      planDirty = merged.planDirty;
+      remoteHasPin = Boolean(merged.remoteHasPin);
 
+      // Guard against race conditions if the user mutated local state during the async sync
+      if (syncEpoch === startEpoch) {
+        plans = merged.plans;
+        sessions = merged.sessions;
+        allSets = merged.allSets;
+        pendingDeletes = merged.pendingDeletes;
+        pendingUpserts = merged.pendingUpserts || [];
+        deletedTombstones = merged.deletedTombstones || [];
+        theme = merged.theme;
+        accent = merged.accent;
+        bodyweightKg = merged.bodyweightKg ?? bodyweightKg;
+        setUserBodyweightKg(bodyweightKg);
+        longevityTests = merged.longevityTests || longevityTests;
+        bureauPauses = merged.bureauPauses || bureauPauses;
+        planUpdatedAt = merged.planUpdatedAt;
+        planDirty = merged.planDirty;
+      } else {
+        // Non-destructive union preserving concurrent local writes
+        const localIds = new Set(sessions.map((s) => s.id));
+        const tombSet = new Set([...deletedTombstones, ...(merged.deletedTombstones || [])]);
+        merged.sessions.forEach((s) => {
+          if (!localIds.has(s.id) && !tombSet.has(s.id)) sessions.push(s);
+        });
+        const localSetIds = new Set(allSets.map((st) => st.id));
+        merged.allSets.forEach((st) => {
+          if (!localSetIds.has(st.id) && !tombSet.has(st.session_id)) allSets.push(st);
+        });
+        deletedTombstones = Array.from(tombSet).slice(-200);
+        normalizeStoreRecords();
+      }
+
+      const bwInput = $('inputBodyweightKg');
+      if (bwInput) bwInput.value = String(bodyweightKg);
       if (merged.themeChanged) applyThemeAndAccent();
-      saveLocalCache();
+      saveLocalCache(false);
 
       if (merged.failedUploads > 0) {
         setSyncStatus('offline', `${merged.failedUploads} en attente`);
       } else {
-        setSyncStatus('online', currentUsername ? currentUsername : 'D1 OK');
+        setSyncStatus('online', currentUsername ? `${remoteHasPin ? '🔒 ' : ''}${currentUsername}` : 'D1 OK');
       }
 
       if (merged.uploadedCount > 0 || merged.downloadedCount > 0) {
@@ -371,25 +432,39 @@ import {
       renderAll();
     } catch (err) {
       console.warn('D1 sync unavailable:', err);
-      setSyncStatus('offline', 'Hors-ligne');
-      if (!silent) showToast('Mode hors-ligne (données locales conservées)');
+      if (err?.pinRequired || err?.status === 401) {
+        setSyncStatus('offline', '🔒 PIN requis');
+        if (!silent) showToast('Code PIN requis : ouvrez Compte pour déverrouiller D1');
+      } else {
+        setSyncStatus('offline', 'Hors-ligne');
+        if (!silent) showToast('Mode hors-ligne (données locales conservées)');
+      }
     } finally {
       isSyncing = false;
     }
   }
 
-  async function pushPlanConfigToCloud() {
+  async function pushPlanConfigToCloud(pinOptions = null) {
     markPlanDirty();
     const uid = getEffectiveUserId(currentUsername);
     setSyncStatus('syncing', 'Envoi...');
     try {
-      await postPlanConfigPayload(uid, { plans, theme, accent, deletedTombstones, planUpdatedAt });
+      await postPlanConfigPayload(
+        uid,
+        { plans, theme, accent, bodyweightKg, longevityTests, bureauPauses, deletedTombstones, planUpdatedAt },
+        currentPinHash,
+        pinOptions
+      );
+      if (pinOptions?.pinAction === 'set') remoteHasPin = true;
+      if (pinOptions?.pinAction === 'clear') remoteHasPin = false;
       planDirty = false;
-      saveLocalCache();
-      setSyncStatus('online', currentUsername ? currentUsername : 'D1 OK');
+      saveLocalCache(false);
+      setSyncStatus('online', currentUsername ? `${remoteHasPin ? '🔒 ' : ''}${currentUsername}` : 'D1 OK');
+      return true;
     } catch (err) {
       console.warn('Plan config D1 sync skipped:', err);
-      setSyncStatus('offline', 'En attente');
+      setSyncStatus('offline', err?.pinRequired ? '🔒 PIN requis' : 'En attente');
+      return false;
     }
   }
 
@@ -397,12 +472,12 @@ import {
     const uid = getEffectiveUserId(currentUsername);
     setSyncStatus('syncing', 'Sauvegarde...');
     try {
-      await postSessionPayload(uid, session, sets);
-      setSyncStatus('online', currentUsername ? currentUsername : 'D1 OK');
+      await postSessionPayload(uid, session, sets, currentPinHash);
+      setSyncStatus('online', currentUsername ? `${remoteHasPin ? '🔒 ' : ''}${currentUsername}` : 'D1 OK');
       return true;
     } catch (err) {
       console.warn('Session D1 push failed:', err);
-      setSyncStatus('offline', 'En attente');
+      setSyncStatus('offline', err?.pinRequired ? '🔒 PIN requis' : 'En attente');
       return false;
     }
   }
@@ -508,6 +583,14 @@ import {
     renderIdleAlert('gymRecoveryAlertBox', computeCrossSessionRecoveryAlert(overloadCtx, 'gym'));
     renderIdleAlert('maisonRecoveryAlertBox', computeCrossSessionRecoveryAlert(overloadCtx, 'maison'));
 
+    const bureauBadge = $('bureauPauseBadge');
+    if (bureauBadge) {
+      const weekCut = getPeriodCutoff('week')?.getTime() || 0;
+      const weekPauses = (bureauPauses || []).filter((p) => new Date(p.date).getTime() >= weekCut).length;
+      bureauBadge.textContent = `${weekPauses} pause${weekPauses > 1 ? 's' : ''} / sem.`;
+      bureauBadge.className = 'og-badge tabular ' + (weekPauses >= 3 ? 'og-badge-ok' : '');
+    }
+
     const lastCard = $('lastSessionCard');
     if (!lastSess) {
       lastCard.innerHTML = `
@@ -593,6 +676,8 @@ import {
         isBand: Boolean(ex.isBand),
         isBodyweight: Boolean(ex.isBodyweight),
         hasWeight: Boolean(ex.hasWeight),
+        fixedWeight: Boolean(ex.fixedWeight),
+        noProgress: Boolean(ex.noProgress),
         perSide: Boolean(activeVar?.perSide !== undefined ? activeVar.perSide : ex.perSide),
         phases: Array.isArray(ex.phases) ? JSON.parse(JSON.stringify(ex.phases)) : null,
         altPair: ex.altPair ? JSON.parse(JSON.stringify(ex.altPair)) : null,
@@ -601,6 +686,7 @@ import {
         variants: hasVariants ? JSON.parse(JSON.stringify(ex.variants)) : null,
         advice: prev.advice,
         feel: 'clean',
+        sym: 'eq',
         progressionApplied: false,
         cueOpen: false,
         skipped: rushMode && ex.priority === 'Option',
@@ -871,6 +957,9 @@ import {
       `;
     }
 
+    // Unified Coach Strip: render ONLY the single highest-priority contextual banner per card
+    const coachStripHtml = overloadAlertHtml || cardioNudgeHtml || altPartnerHintHtml || progressNudgeHtml;
+
     let quickWeightHtml = '';
     if (ex.isBand) {
       const targetSetsForBand = ex.sets.filter((s) => !s.warmup && !s.done);
@@ -886,7 +975,7 @@ import {
           `).join('')}
         </div>
       `;
-    } else if (!isBw && (!ex.isTimed || ex.hasWeight)) {
+    } else if (!isBw && !ex.fixedWeight && (!ex.isTimed || ex.hasWeight)) {
       quickWeightHtml = `
         <div class="quick-weight-bar" aria-label="Ajustement rapide de la charge">
           <button type="button" class="qw-btn neg" data-quick-weight="${exIdx}:-5">-5</button>
@@ -1019,10 +1108,27 @@ import {
         </div>`
       : '';
 
-    const showFeelPill = activeWorkout?.planKey !== 'M' && !ex.isMinutes && !ex.noProgress;
+    const isMaisonPlan = activeWorkout?.planKey === 'M';
+    const isMonitoredMaisonMobility = ex.exerciseId === 'm_e2_moulin'
+      || ex.exerciseId === 'm_17_elephant_walk'
+      || ex.exerciseId === 'm_18_thoracic_ext';
+    const showFeelPill = !ex.isMinutes && (!ex.noProgress || isMonitoredMaisonMobility);
     const curFeel = ex.feel || 'clean';
     const feelLabel = curFeel === 'pain' ? '⚠️ Gêne' : (curFeel === 'hard' ? '⚡ Limite' : '✓ Propre');
     const feelCls = curFeel === 'pain' ? 'feel-pain' : (curFeel === 'hard' ? 'feel-hard' : '');
+
+    const showSymPill = Boolean(ex.perSide && !ex.isMinutes && !ex.noProgress);
+    const curSym = ex.sym || 'eq';
+    const symLabel = curSym === 'r_weak' ? '⇄ D < G' : (curSym === 'l_weak' ? '⇄ G < D' : '⇄ G = D');
+    const symCls = curSym !== 'eq' ? 'sym-asym' : '';
+
+    const noteBlockHtml = isMaisonPlan
+      ? (ex.note ? `<div class="note-readonly-line">${escapeHtml(ex.note)}</div>` : '')
+      : `<div class="note-inline-wrap">
+          <span class="og-label-sm">Réglage :</span>
+          <input type="text" class="note-inline-input" data-ex-note="${exIdx}"
+            value="${escapeHtml(ex.note)}" placeholder="Siège, dossier, repère...">
+        </div>`;
 
     const innerHtml = `
       <div class="og-card-header" style="margin-bottom:6px;">
@@ -1037,17 +1143,10 @@ import {
         ${singleTopActions}
       </div>
 
-      ${cardioNudgeHtml}
-      ${overloadAlertHtml}
-      ${altPartnerHintHtml}
-      ${progressNudgeHtml}
+      ${coachStripHtml}
       ${ex.cue && ex.cueOpen ? `<div class="cue-box">${escapeHtml(ex.cue)}</div>` : ''}
 
-      <div class="note-inline-wrap">
-        <span class="og-label-sm">Réglage :</span>
-        <input type="text" class="note-inline-input" data-ex-note="${exIdx}"
-          value="${escapeHtml(ex.note)}" placeholder="Siège, dossier, repère...">
-      </div>
+      ${noteBlockHtml}
 
       ${quickWeightHtml}
 
@@ -1062,10 +1161,11 @@ import {
 
       <div class="flex-between flex-wrap" style="margin-top:6px;gap:6px;">
         <div class="flex-row flex-wrap" style="gap:4px;">
-          ${!ex.isTimed && !ex.isBand && !isBw ? `<button type="button" class="og-btn og-btn-xs" data-add-warmup="${exIdx}" title="Ajouter une série d’échauffement ~50 %">+ Échauff.</button>` : ''}
+          ${!ex.isTimed && !ex.isBand && !isBw && !ex.fixedWeight ? `<button type="button" class="og-btn og-btn-xs" data-add-warmup="${exIdx}" title="Ajouter une série d’échauffement ~50 %">+ Échauff.</button>` : ''}
           <button type="button" class="og-btn og-btn-xs" data-add-set="${exIdx}">+ Série</button>
           <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-del-set="${exIdx}">- Série</button>
           ${showFeelPill ? `<button type="button" class="feel-pill-btn ${feelCls}" data-cycle-feel="${exIdx}" title="Ressenti articulaire / effort (gèle la hausse si Limite ou Gêne)">${feelLabel}</button>` : ''}
+          ${showSymPill ? `<button type="button" class="sym-pill-btn ${symCls}" data-cycle-sym="${exIdx}" title="Symétrie Gauche / Droite (suivi dans Santé &amp; Corps)">${symLabel}</button>` : ''}
         </div>
         ${hasRest ? `<button type="button" class="og-btn og-btn-xs" data-start-rest="${ex.restSec}">Chrono ${escapeHtml(restStr)}</button>` : ''}
       </div>
@@ -1416,6 +1516,7 @@ import {
     const now = Date.now();
 
     activeTimedSet = {
+      standalone: null,
       exIdx,
       sIdx,
       name: ex.name,
@@ -1426,7 +1527,7 @@ import {
       phaseEndTime: now + firstStep.sec * 1000,
       paused: false,
       pausedRemainingMs: 0,
-      lastTickSec: null
+      lastTickSec: firstStep.sec <= 3 ? firstStep.sec : null
     };
 
     const banner = $('timedBanner');
@@ -1437,10 +1538,76 @@ import {
 
     triggerStepFeedback(firstStep, ttsEnabled);
     renderActiveWorkout();
-    if (options.autoChain === 'next-exo') {
+    if (options.autoChain === 'next-exo' || options.scrollToCard) {
       const cardEl = document.querySelector(`[data-exo-idx="${exIdx}"]`);
       if (cardEl) cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+    renderTimedBanner();
+    timedInterval = setInterval(tickTimedSet, 150);
+  }
+
+  function startStandaloneTimedRoutine(mode) {
+    unlockAudioAndSpeech();
+    stopRestTimer();
+    clearInterval(timedInterval);
+
+    let name = '';
+    let steps = [];
+    if (mode === 'bureau') {
+      name = BUREAU_PAUSE_ROUTINE.name;
+      steps = JSON.parse(JSON.stringify(BUREAU_PAUSE_ROUTINE.steps));
+    } else if (mode === 'vo2max') {
+      name = 'VO2max Z5 (4 × 3 min)';
+      steps = [
+        { kind: 'prep', badge: 'PRÊT', sub: 'Échauffement rapide terminé — préparez la résistance...', sec: 5, speech: 'Protocole VO2max 4 fois 3 minutes. En place !', sound: 'prep' }
+      ];
+      for (let i = 1; i <= 4; i++) {
+        steps.push({
+          kind: 'hold',
+          badge: `EFFORT ${i}/4`,
+          sub: 'Allure soutenue sans impact (RPE 8–9) — respirez fort, posture haute',
+          sec: 180,
+          speech: `Intervalle ${i} sur 4, c’est parti pour 3 minutes !`,
+          sound: 'go'
+        });
+        if (i < 4) {
+          steps.push({
+            kind: 'rest',
+            badge: `RÉCUP ${i}/3`,
+            sub: 'Récupération active très facile pendant 2 minutes',
+            sec: 120,
+            speech: `Intervalle ${i} terminé ! 2 minutes de récupération douce.`,
+            sound: 'complete'
+          });
+        }
+      }
+    }
+    if (!steps.length) return;
+
+    const now = Date.now();
+    const firstStep = steps[0];
+    activeTimedSet = {
+      standalone: mode,
+      exIdx: -1,
+      sIdx: 0,
+      name,
+      totalSets: 1,
+      steps,
+      stepIndex: 0,
+      phaseStartTime: now,
+      phaseEndTime: now + firstStep.sec * 1000,
+      paused: false,
+      pausedRemainingMs: 0,
+      lastTickSec: firstStep.sec <= 3 ? firstStep.sec : null
+    };
+
+    const banner = $('timedBanner');
+    banner.classList.remove('hidden', 'is-paused');
+    document.body.classList.add('has-timed-banner');
+    const pauseBtn = $('btnTimedPause');
+    if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
+
+    triggerStepFeedback(firstStep, ttsEnabled);
     renderTimedBanner();
     timedInterval = setInterval(tickTimedSet, 150);
   }
@@ -1472,6 +1639,28 @@ import {
 
   function completeCurrentTimedSet() {
     if (!activeTimedSet) return;
+    if (activeTimedSet.standalone === 'bureau') {
+      stopTimedSet(false);
+      playExerciseCompleteChime();
+      speakText('Pause bureau terminée ! Bien joué.', ttsEnabled, 800);
+      bureauPauses.push({ id: generateUid('bp'), date: new Date().toISOString(), durationSec: 240 });
+      bureauPauses = bureauPauses.slice(-200);
+      saveLocalCache(true);
+      renderWorkoutIdle();
+      pushPlanConfigToCloud();
+      showToast('💻 Pause Bureau 4 min validée !');
+      return;
+    }
+    if (activeTimedSet.standalone === 'vo2max') {
+      stopTimedSet(false);
+      playExerciseCompleteChime();
+      speakText('Protocole VO2max terminé ! Notez vos watts et votre BPM.', ttsEnabled, 850);
+      selectedCardioLibreId = 'cardio_libre_vo2_z5';
+      openCardioLibreModal();
+      showToast('🔥 VO2max 4×3 min terminé — enregistrez vos données !');
+      return;
+    }
+
     const { exIdx, sIdx } = activeTimedSet;
     const ex = activeWorkout?.exercises[exIdx];
     const s = ex?.sets[sIdx];
@@ -1581,16 +1770,23 @@ import {
 
     const nextEl = $('timedNextLabel');
     if (nextEl) {
-      const nextInfo = getNextChainInfo(t.exIdx, t.sIdx);
       let nextTxt = '';
-      if (nextInfo.type === 'same-exo-set') {
-        nextTxt = `🔁 Suite auto : Série ${nextInfo.sIdx + 1}/${t.totalSets} (repos ${nextInfo.restSec}s)`;
-      } else if (nextInfo.type === 'next-timed-exo') {
-        nextTxt = `🔁 Suite auto : ${nextInfo.ex.name}`;
-      } else if (nextInfo.type === 'next-manual-exo') {
-        nextTxt = `⏭ Ensuite : ${nextInfo.ex.name}`;
-      } else if (nextInfo.type === 'workout-done') {
-        nextTxt = '🏁 Dernier exercice de la séance';
+      if (t.standalone) {
+        const nextStep = t.steps[t.stepIndex + 1];
+        nextTxt = nextStep
+          ? `🔁 Étape suivante : ${nextStep.badge} (${nextStep.sec}s)`
+          : '🏁 Dernière étape de la routine';
+      } else {
+        const nextInfo = getNextChainInfo(t.exIdx, t.sIdx);
+        if (nextInfo.type === 'same-exo-set') {
+          nextTxt = `🔁 Suite auto : Série ${nextInfo.sIdx + 1}/${t.totalSets} (repos ${nextInfo.restSec}s)`;
+        } else if (nextInfo.type === 'next-timed-exo') {
+          nextTxt = `🔁 Suite auto : ${nextInfo.ex.name}`;
+        } else if (nextInfo.type === 'next-manual-exo') {
+          nextTxt = `⏭ Ensuite : ${nextInfo.ex.name}`;
+        } else if (nextInfo.type === 'workout-done') {
+          nextTxt = '🏁 Dernier exercice de la séance';
+        }
       }
       nextEl.textContent = nextTxt;
       nextEl.classList.toggle('hidden', !nextTxt);
@@ -1675,6 +1871,7 @@ import {
     const setsToSave = [];
     const cardioBpmMap = {};
     const exoFeelMap = {};
+    const exoSymMap = {};
     activeWorkout.exercises.forEach((ex) => {
       let num = 1;
       let anyDone = false;
@@ -1701,6 +1898,9 @@ import {
       if (anyDone && ex.feel && ex.feel !== 'clean') {
         exoFeelMap[ex.exerciseId] = ex.feel;
       }
+      if (anyDone && ex.perSide && ex.sym) {
+        exoSymMap[ex.exerciseId] = ex.sym;
+      }
     });
 
     if (setsToSave.length === 0) {
@@ -1723,6 +1923,9 @@ import {
     }
     if (Object.keys(exoFeelMap).length > 0) {
       metaPayload.exoFeel = exoFeelMap;
+    }
+    if (Object.keys(exoSymMap).length > 0) {
+      metaPayload.exoSym = exoSymMap;
     }
 
     const newSession = {
@@ -1941,6 +2144,14 @@ import {
   }
 
   function renderStatsView() {
+    document.querySelectorAll('#statsSubTabBar .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.statsSub === statsSubTab);
+    });
+    $('statsSubOverview')?.classList.toggle('hidden', statsSubTab !== 'overview');
+    $('statsSubCharges')?.classList.toggle('hidden', statsSubTab !== 'charges');
+    $('statsSubLongevity')?.classList.toggle('hidden', statsSubTab !== 'longevity');
+    $('statsPeriodBar')?.classList.toggle('hidden', statsSubTab === 'charges');
+
     document.querySelectorAll('#statsScopeBar .seg-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.scope === statsScope);
     });
@@ -1961,7 +2172,9 @@ import {
       year: 'Année en cours',
       all: 'Tout l’historique'
     };
-    $('statsPeriodCaption').textContent = `${scopeLabels[statsScope] || ''} • ${periodLabels[statsPeriod] || ''}`;
+    $('statsPeriodCaption').textContent = statsSubTab === 'charges'
+      ? `${scopeLabels[statsScope] || ''} • Historique complet`
+      : `${scopeLabels[statsScope] || ''} • ${periodLabels[statsPeriod] || ''}`;
 
     const filteredIds = new Set(filteredSessions.map((s) => s.id));
     const filteredSets = allSets.filter((st) => filteredIds.has(st.session_id) && !st.is_warmup);
@@ -1982,6 +2195,7 @@ import {
     filteredSets.forEach((st) => {
       const ex = findPlanExercise(plans, st.exercise_id);
       totalVolume += getSetTonnage(st, ex);
+      if (ex?.noProgress) return; // Exclude passive stretches/decompression from muscular balance radar & ratio
       const c = ex?.chain || 'poussee';
       if (chainSets[c] !== undefined) chainSets[c]++;
       if (c === 'tirage' || st.exercise_id === 'a_face_pull' || st.exercise_id === 'b_reverse_pec') {
@@ -2064,7 +2278,203 @@ import {
 
     renderExerciseProgression(selectedStatsExoId);
     renderPrSummaryTable(allExos);
+    renderLongevityCard();
+    renderSymmetryCard();
     renderHeatmap();
+  }
+
+  function renderLongevityCard() {
+    const bodyEl = $('statsLongevityBody');
+    const subEl = $('statsLongevitySub');
+    if (!bodyEl) return;
+
+    const latest = longevityTests.length ? longevityTests[longevityTests.length - 1] : null;
+    const snap = evaluateLongevitySnapshot(latest, bodyweightKg);
+
+    if (subEl) {
+      subEl.textContent = snap.date
+        ? `Dernier bilan : ${formatDateFr(snap.date)} • ${snap.greenCount}/${snap.totalCount} cibles atteintes (PDC ${bodyweightKg} kg)`
+        : `Bilan trimestriel (PDC ${bodyweightKg} kg) — 6 marqueurs de longévité`;
+    }
+
+    bodyEl.innerHTML = `
+      <div class="longevity-grid">
+        ${snap.items.map((it) => {
+          const lvlCls = it.level === 'gold' ? 'lvl-gold' : (it.level === 'green' ? 'lvl-green' : '');
+          const icon = it.level === 'gold' ? '🏆 ' : (it.level === 'green' ? '✓ ' : '');
+          const valStr = it.value !== null ? `${String(it.value).replace('.', ',')} ${it.unit}` : '—';
+          return `
+            <div class="longevity-tile ${lvlCls}">
+              <div class="og-label-sm">${escapeHtml(it.pillar)}</div>
+              <div style="font-size:12px;font-weight:700;margin-top:1px;">${escapeHtml(it.title)}</div>
+              <div class="longevity-val">${icon}${escapeHtml(valStr)}</div>
+              <div class="og-label-sm" style="margin-top:2px;font-size:10px;">${escapeHtml(it.targetText)}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function renderSymmetryCard() {
+    const bodyEl = $('statsSymmetryBody');
+    const badgeEl = $('statsSymmetryBadge');
+    if (!bodyEl) return;
+
+    const sym = computeSymmetrySummary(sessions, plans, 90);
+    if (badgeEl) {
+      if (sym.totalTagged === 0) {
+        badgeEl.textContent = 'Aucune donnée';
+        badgeEl.className = 'og-badge';
+      } else {
+        badgeEl.textContent = `${sym.balancedPct} % équilibré`;
+        badgeEl.className = 'og-badge ' + (sym.balancedPct >= 75 ? 'og-badge-ok' : 'og-badge-warn');
+      }
+    }
+
+    if (sym.totalTagged === 0) {
+      bodyEl.innerHTML = `<div class="og-muted" style="font-size:12px;">Touchez la pastille <strong>⇄ G = D</strong> sur vos exercices unilatéraux en séance pour suivre les asymétries Gauche/Droite.</div>`;
+      return;
+    }
+
+    bodyEl.innerHTML = sym.exercises.slice(0, 6).map((item) => {
+      const statusBadge = item.latest === 'r_weak'
+        ? '<span class="og-badge og-badge-warn">Droite &lt; Gauche</span>'
+        : (item.latest === 'l_weak'
+            ? '<span class="og-badge og-badge-warn">Gauche &lt; Droite</span>'
+            : '<span class="og-badge og-badge-ok">✓ Équilibré</span>');
+      return `
+        <div class="sym-row">
+          <div style="min-width:0;">
+            <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.name)}</div>
+            <div class="og-label-sm">${item.eq}× G=D • ${item.r_weak}× D&lt;G • ${item.l_weak}× G&lt;D</div>
+          </div>
+          ${statusBadge}
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openCardioLibreModal() {
+    const presetsEl = $('cardioLibrePresets');
+    if (presetsEl) {
+      presetsEl.innerHTML = CARDIO_LIBRE_CATALOG.map((c) => `
+        <button type="button" class="cardio-preset-btn ${c.id === selectedCardioLibreId ? 'active' : ''}" data-cardio-preset="${escapeHtml(c.id)}">
+          ${escapeHtml(c.label)}
+        </button>
+      `).join('');
+    }
+    const cur = CARDIO_LIBRE_CATALOG.find((c) => c.id === selectedCardioLibreId) || CARDIO_LIBRE_CATALOG[0];
+    if ($('cardioLibreCue')) $('cardioLibreCue').textContent = cur.cue;
+    if ($('cardioVo2ActionWrap')) $('cardioVo2ActionWrap').classList.toggle('hidden', cur.mode !== 'z5');
+    if ($('cardioLibreMin')) $('cardioLibreMin').value = String(cur.defaultMin);
+    if ($('cardioLibreWatts')) $('cardioLibreWatts').value = '';
+    if ($('cardioLibreBpm')) $('cardioLibreBpm').value = '';
+    if ($('cardioLibreNote')) $('cardioLibreNote').value = '';
+    $('modalCardioLibre')?.classList.remove('hidden');
+  }
+
+  async function saveCardioLibreSession() {
+    const cur = CARDIO_LIBRE_CATALOG.find((c) => c.id === selectedCardioLibreId) || CARDIO_LIBRE_CATALOG[0];
+    const mins = Math.max(5, parseInt($('cardioLibreMin')?.value, 10) || cur.defaultMin);
+    const watts = Math.max(0, parseInt($('cardioLibreWatts')?.value, 10) || 0);
+    const bpm = Math.max(0, parseInt($('cardioLibreBpm')?.value, 10) || 0);
+    const noteText = ($('cardioLibreNote')?.value || '').trim();
+
+    const nowIso = new Date().toISOString();
+    const sessId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    const metaPayload = {
+      plan: 'C',
+      sauna: false,
+      options: false,
+      text: noteText,
+      updatedAt: Date.now()
+    };
+    if (bpm > 0) metaPayload.cardioBpm = { [`${cur.id}:1`]: bpm };
+
+    const newSess = normalizeSessionRecord({
+      id: sessId,
+      name: cur.name,
+      started_at: new Date(Date.now() - mins * 60000).toISOString(),
+      ended_at: nowIso,
+      duration_seconds: mins * 60,
+      notes: JSON.stringify(metaPayload),
+      created_at: nowIso
+    });
+    const newSet = normalizeSetRecord({
+      id: generateUid('set'),
+      session_id: sessId,
+      exercise_id: cur.id,
+      set_number: 1,
+      weight_kg: watts,
+      reps: mins,
+      is_failure: 0,
+      is_warmup: 0,
+      created_at: nowIso
+    });
+
+    sessions.unshift(newSess);
+    allSets.push(newSet);
+    if (!pendingUpserts.includes(sessId)) pendingUpserts.push(sessId);
+    normalizeStoreRecords();
+    saveLocalCache(true);
+
+    $('modalCardioLibre')?.classList.add('hidden');
+    renderAll();
+
+    const ok = await pushSessionToCloud(newSess, [newSet]);
+    if (ok) {
+      pendingUpserts = pendingUpserts.filter((id) => id !== sessId);
+      saveLocalCache(false);
+    }
+    showToast(ok ? `❤️ ${cur.name} enregistré (${mins} min)` : `❤️ ${cur.name} enregistré localement`);
+  }
+
+  function openLongevityModal() {
+    const wrap = $('longevityFormFields');
+    if (!wrap) return;
+    const latestVals = longevityTests.length ? (longevityTests[longevityTests.length - 1].values || {}) : {};
+    wrap.innerHTML = LONGEVITY_TESTS_CATALOG.map((t) => `
+      <div class="field-group" style="margin-bottom:9px;">
+        <label class="field-label" for="long_${escapeHtml(t.id)}">${escapeHtml(t.title)} (${escapeHtml(t.unit)})</label>
+        <input type="number" step="0.5" min="0" id="long_${escapeHtml(t.id)}" data-long-id="${escapeHtml(t.id)}" class="og-input tabular"
+          value="${latestVals[t.id] !== undefined && latestVals[t.id] !== null ? escapeHtml(latestVals[t.id]) : ''}"
+          placeholder="${escapeHtml(t.targetText)}">
+        <div class="og-label-sm" style="margin-top:2px;font-size:10.5px;">${escapeHtml(t.hint)}</div>
+      </div>
+    `).join('');
+    $('modalLongevityTest')?.classList.remove('hidden');
+  }
+
+  async function saveLongevityTest() {
+    const values = {};
+    let filled = 0;
+    LONGEVITY_TESTS_CATALOG.forEach((t) => {
+      const el = $('long_' + t.id);
+      if (el && el.value.trim() !== '') {
+        const num = parseFloat(el.value);
+        if (!Number.isNaN(num) && num >= 0) {
+          values[t.id] = num;
+          filled++;
+        }
+      }
+    });
+    if (filled === 0) {
+      showToast('Renseignez au moins un test avant d’enregistrer.');
+      return;
+    }
+    longevityTests.push({
+      id: generateUid('long'),
+      date: new Date().toISOString(),
+      bodyweightKg,
+      values
+    });
+    longevityTests = longevityTests.slice(-60);
+    saveLocalCache(true);
+    $('modalLongevityTest')?.classList.add('hidden');
+    renderLongevityCard();
+    await pushPlanConfigToCloud();
+    showToast('🌿 Bilan Longévité enregistré et synchronisé');
   }
 
   function formatCompactTonnage(kg) {
@@ -3252,6 +3662,9 @@ import {
     if (origMeta.exoFeel && Object.keys(origMeta.exoFeel).length > 0) {
       metaPayload.exoFeel = origMeta.exoFeel;
     }
+    if (origMeta.exoSym && Object.keys(origMeta.exoSym).length > 0) {
+      metaPayload.exoSym = origMeta.exoSym;
+    }
     if (Object.keys(cardioBpmMap).length > 0) {
       metaPayload.cardioBpm = cardioBpmMap;
     }
@@ -3293,6 +3706,7 @@ import {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
     renderAll();
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   function renderAll() {
@@ -3315,6 +3729,34 @@ import {
     $('btnStartB').addEventListener('click', () => startWorkout('B'));
     $('btnStartM').addEventListener('click', () => startWorkout('M', { rush: false }));
     $('btnStartMRush').addEventListener('click', () => startWorkout('M', { rush: true }));
+    $('btnStartBureauPause')?.addEventListener('click', () => startStandaloneTimedRoutine('bureau'));
+    $('btnOpenCardioLibre')?.addEventListener('click', openCardioLibreModal);
+    $('cardioLibrePresets')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cardio-preset]');
+      if (!btn) return;
+      selectedCardioLibreId = btn.dataset.cardioPreset;
+      openCardioLibreModal();
+    });
+    $('btnStartVo2Timer')?.addEventListener('click', () => {
+      $('modalCardioLibre')?.classList.add('hidden');
+      startStandaloneTimedRoutine('vo2max');
+    });
+    $('btnSaveCardioLibre')?.addEventListener('click', saveCardioLibreSession);
+    $('btnAddLongevityTest')?.addEventListener('click', openLongevityModal);
+    $('btnSaveLongevityTest')?.addEventListener('click', saveLongevityTest);
+    $('btnSaveBodyweight')?.addEventListener('click', async () => {
+      const val = parseFloat($('inputBodyweightKg')?.value);
+      if (Number.isNaN(val) || val < 40 || val > 200) {
+        showToast('Saisissez un poids valide (40–200 kg)');
+        return;
+      }
+      bodyweightKg = Math.round(val * 10) / 10;
+      setUserBodyweightKg(bodyweightKg);
+      saveLocalCache(true);
+      renderAll();
+      await pushPlanConfigToCloud();
+      showToast(`Poids de corps repère : ${bodyweightKg} kg`);
+    });
 
     $('btnTtsToggle').addEventListener('click', () => {
       if (audioMode === 'full') audioMode = 'beeps';
@@ -3432,7 +3874,7 @@ import {
       const stageBtn = e.target.closest('[data-start-stage-timed]');
       if (stageBtn) {
         const [exIdx, sIdx] = stageBtn.dataset.startStageTimed.split(':').map(Number);
-        startTimedSet(exIdx, sIdx);
+        startTimedSet(exIdx, sIdx, { scrollToCard: true });
         return;
       }
 
@@ -3652,6 +4094,21 @@ import {
         return;
       }
 
+      const symBtn = e.target.closest('[data-cycle-sym]');
+      if (symBtn) {
+        const ex = activeWorkout.exercises[Number(symBtn.dataset.cycleSym)];
+        if (!ex) return;
+        const cur = ex.sym || 'eq';
+        ex.sym = cur === 'eq' ? 'r_weak' : (cur === 'r_weak' ? 'l_weak' : 'eq');
+        saveActiveWorkout();
+        renderActiveWorkout();
+        const msg = ex.sym === 'r_weak'
+          ? '⇄ Symétrie : côté droit plus faible noté'
+          : (ex.sym === 'l_weak' ? '⇄ Symétrie : côté gauche plus faible noté' : '⇄ Symétrie : Gauche = Droite');
+        showToast(msg);
+        return;
+      }
+
       const cueBtn = e.target.closest('[data-toggle-cue]');
       if (cueBtn) {
         const ex = activeWorkout.exercises[Number(cueBtn.dataset.toggleCue)];
@@ -3830,11 +4287,15 @@ import {
     });
     window.addEventListener('online', () => syncWithCloud(true));
 
-    // Finish Modal
-    $('finishSaunaRow').addEventListener('click', () => {
+    // Finish Modal (mouse + keyboard Space/Enter a11y)
+    const toggleFinishSauna = () => {
       finishModalState.sauna = !finishModalState.sauna;
       $('switchFinishSauna').classList.toggle('on', finishModalState.sauna);
       $('switchFinishSauna').setAttribute('aria-checked', String(finishModalState.sauna));
+    };
+    $('finishSaunaRow').addEventListener('click', toggleFinishSauna);
+    $('switchFinishSauna').addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleFinishSauna(); }
     });
     $('btnConfirmFinish').addEventListener('click', confirmFinishWorkout);
 
@@ -4122,6 +4583,12 @@ import {
     });
 
     // Stats Tab
+    document.querySelectorAll('#statsSubTabBar .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        statsSubTab = btn.dataset.statsSub;
+        renderStatsView();
+      });
+    });
     document.querySelectorAll('#statsScopeBar .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         statsScope = btn.dataset.scope;
@@ -4161,13 +4628,14 @@ import {
       const btn = e.target.closest('[data-monthly-exo]');
       if (!btn) return;
       const exId = btn.dataset.monthlyExo;
+      statsSubTab = 'charges';
       const sel = $('statsExoSelect');
       if (sel && !Array.from(sel.options).some((o) => o.value === exId)) {
         statsScope = 'all';
-        renderStatsView();
       }
       selectedStatsExoId = exId;
       selectedChartPointIdx = null;
+      renderStatsView();
       if ($('statsExoSelect')) $('statsExoSelect').value = exId;
       renderExerciseProgression(exId);
       $('statsExoSelect')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -4298,9 +4766,9 @@ import {
       saveLocalCache();
       renderHistoryView();
       try {
-        await deleteSessionRemote(getEffectiveUserId(currentUsername), sid);
+        await deleteSessionRemote(getEffectiveUserId(currentUsername), sid, currentPinHash);
         pendingDeletes = pendingDeletes.filter((id) => id !== sid);
-        saveLocalCache();
+        saveLocalCache(true);
         await pushPlanConfigToCloud();
         showToast('Séance supprimée');
       } catch (_) {
@@ -4308,12 +4776,16 @@ import {
       }
     });
 
-    // Edit Past Session Modal Events
-    $('editSessSaunaRow').addEventListener('click', () => {
+    // Edit Past Session Modal Events (mouse + keyboard Space/Enter a11y)
+    const toggleEditSauna = () => {
       if (!editSessionState) return;
       editSessionState.sauna = !editSessionState.sauna;
       $('switchEditSessSauna').classList.toggle('on', editSessionState.sauna);
       $('switchEditSessSauna').setAttribute('aria-checked', String(editSessionState.sauna));
+    };
+    $('editSessSaunaRow').addEventListener('click', toggleEditSauna);
+    $('switchEditSessSauna').addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleEditSauna(); }
     });
     $('editSessSetsList').addEventListener('input', (e) => {
       if (!editSessionState) return;
@@ -4350,7 +4822,7 @@ import {
     });
     $('btnSaveEditSession').addEventListener('click', saveEditedSession);
 
-    // Account Switcher (with scoped cache isolation & explicit transfer toggle)
+    // Account Switcher (scoped cache, optional PIN auth & quick sync link)
     const updateAccountPreview = (val) => {
       const prev = $('accountIdPreview');
       if (prev) prev.textContent = `Clé D1 normalisée : ${getEffectiveUserId(val)}`;
@@ -4359,6 +4831,13 @@ import {
     const openAcct = () => {
       $('inputUsername').value = currentUsername;
       updateAccountPreview(currentUsername);
+      if ($('inputAccountPin')) $('inputAccountPin').value = '';
+      if ($('btnClearAccountPin')) $('btnClearAccountPin').classList.toggle('hidden', !remoteHasPin && !currentPinHash);
+      if ($('pinStatusHint')) {
+        $('pinStatusHint').textContent = (remoteHasPin || currentPinHash)
+          ? '🔒 PIN actif sur ce compte. Saisissez un nouveau PIN pour le changer, ou laissez vide pour le conserver.'
+          : 'Optionnel : ajoutez un code PIN pour protéger votre accès API Cloudflare D1 (haché SHA-256).';
+      }
       const hasLocalData = sessions.length > 0 || allSets.length > 0;
       const wrap = $('accountTransferWrap');
       wrap.classList.toggle('hidden', !hasLocalData);
@@ -4367,23 +4846,76 @@ import {
     };
     $('btnSyncStatus').addEventListener('click', openAcct);
     $('btnOpenAccount').addEventListener('click', openAcct);
-    $('btnSaveAccount').addEventListener('click', () => {
+    $('btnClearAccountPin')?.addEventListener('click', async () => {
+      if (!confirm('Retirer la protection par code PIN sur ce compte ?')) return;
+      const ok = await pushPlanConfigToCloud({ pinAction: 'clear' });
+      if (ok) {
+        currentPinHash = '';
+        saveUserPinHash(currentUsername, '');
+        $('btnClearAccountPin').classList.add('hidden');
+        showToast('Code PIN retiré');
+      } else {
+        showToast('Impossible de retirer le PIN (vérifiez le PIN actuel)');
+      }
+    });
+    $('btnCopySyncLink')?.addEventListener('click', async () => {
+      const user = ($('inputUsername')?.value || currentUsername).trim();
+      if (!user) {
+        showToast('Saisissez d’abord un identifiant (ex: florian)');
+        return;
+      }
+      const rawPin = ($('inputAccountPin')?.value || '').trim();
+      const pinH = rawPin ? await hashWorkoutPin(rawPin) : currentPinHash;
+      const hashPart = pinH ? `#sync=${encodeURIComponent(user)}:${pinH}` : `#sync=${encodeURIComponent(user)}`;
+      const link = `${window.location.origin}${window.location.pathname}${hashPart}`;
+      try {
+        await navigator.clipboard.writeText(link);
+        showToast('🔗 Lien de connexion rapide copié');
+      } catch (_) {
+        showToast('Impossible de copier le lien');
+      }
+    });
+    $('btnSaveAccount').addEventListener('click', async () => {
       const nextUser = $('inputUsername').value.trim();
       const prevUser = currentUsername;
       const transferLocal = Boolean($('checkTransferLocal').checked);
+      const rawPin = ($('inputAccountPin')?.value || '').trim();
+      const enteredPinHash = rawPin ? await hashWorkoutPin(rawPin) : '';
 
       if (nextUser !== prevUser) {
-        saveLocalCache();
+        saveLocalCache(false);
+        if (!transferLocal) {
+          clearInterval(workoutClockInterval);
+          stopRestTimer();
+          stopTimedSet(true);
+          releaseWakeLock();
+        }
         currentUsername = nextUser;
         localStorage.setItem(KEYS.ACTIVE_USER, currentUsername);
         if (!transferLocal) {
           loadLocalCache(currentUsername);
         } else {
           markPlanDirty();
-          saveLocalCache();
+          saveLocalCache(true);
+        }
+        if (enteredPinHash) {
+          currentPinHash = enteredPinHash;
+          saveUserPinHash(currentUsername, currentPinHash);
         }
         applyThemeAndAccent();
         renderAll();
+      } else if (enteredPinHash) {
+        if (!remoteHasPin) {
+          const ok = await pushPlanConfigToCloud({ pinAction: 'set', newPinHash: enteredPinHash });
+          if (ok) {
+            currentPinHash = enteredPinHash;
+            saveUserPinHash(currentUsername, currentPinHash);
+            showToast('🔒 Code PIN activé sur Cloudflare D1');
+          }
+        } else {
+          currentPinHash = enteredPinHash;
+          saveUserPinHash(currentUsername, currentPinHash);
+        }
       }
       $('modalAccount').classList.add('hidden');
       syncWithCloud(false);
@@ -4441,10 +4973,16 @@ import {
           }
           if (Array.isArray(data.sessions)) {
             const map = new Map(sessions.map((s) => [s.id, s]));
+            const importedIds = new Set();
             data.sessions.forEach((s) => {
-              if (s && s.id && !map.has(s.id)) map.set(s.id, s);
+              if (s && s.id) {
+                importedIds.add(s.id);
+                if (!map.has(s.id)) map.set(s.id, s);
+              }
             });
             sessions = Array.from(map.values());
+            deletedTombstones = deletedTombstones.filter((id) => !importedIds.has(id));
+            pendingDeletes = pendingDeletes.filter((id) => !importedIds.has(id));
           }
           if (Array.isArray(data.allSets)) {
             const setIds = new Set(allSets.map((st) => st.id));
@@ -4512,6 +5050,23 @@ import {
      11. BOOTSTRAP
      ═══════════════════════════════════════════════ */
   function init() {
+    // Support 1-tap quick sync link (#sync=user or #sync=user:pinHash) and immediately scrub URL hash
+    if (window.location.hash && window.location.hash.startsWith('#sync=')) {
+      try {
+        const raw = window.location.hash.slice('#sync='.length);
+        const [uPart, pPart] = raw.split(':');
+        const nextUser = decodeURIComponent(uPart || '').trim();
+        if (nextUser) {
+          currentUsername = nextUser;
+          localStorage.setItem(KEYS.ACTIVE_USER, currentUsername);
+          if (pPart && /^[a-f0-9]{64}$/i.test(pPart)) {
+            saveUserPinHash(currentUsername, pPart.toLowerCase());
+          }
+        }
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch (_) {}
+    }
+
     loadLocalCache(currentUsername);
     applyThemeAndAccent();
     bindEvents();

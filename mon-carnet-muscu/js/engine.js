@@ -7,8 +7,35 @@ import {
   formatBandLabel,
   formatCardioSummary,
   getCardioSetBpm,
-  parseSessionMeta
+  parseSessionMeta,
+  LONGEVITY_TESTS_CATALOG
 } from './plans.js';
+
+let userBodyweightKg = 90;
+
+export function setUserBodyweightKg(kg) {
+  const v = Number(kg);
+  if (!Number.isNaN(v) && v >= 35 && v <= 220) {
+    userBodyweightKg = Math.round(v * 10) / 10;
+  }
+}
+
+export function getUserBodyweightKg() {
+  return userBodyweightKg;
+}
+
+/**
+ * Local calendar day difference (fixes "yesterday at 20:00 still shows today at 18:00"
+ * and avoids 24h-slice / DST drift).
+ */
+export function getLocalCalendarDaysBetween(fromVal, toMs = Date.now()) {
+  const a = new Date(fromVal);
+  const b = new Date(toMs);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 0;
+  const aDay = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+  const bDay = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.max(0, Math.round((bDay - aDay) / 86400000));
+}
 
 export function estimate1RM(weight, reps) {
   const w = Number(weight) || 0;
@@ -159,7 +186,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
   const lastFeel = latestMeta.exoFeel?.[exerciseId]
     || latestMeta.exoFeel?.[getCanonicalExerciseKey(exerciseId)]
     || 'clean';
-  const daysSinceLast = Math.floor((Date.now() - new Date(latest.session.started_at).getTime()) / 86400000);
+  const daysSinceLast = getLocalCalendarDaysBetween(latest.session.started_at, Date.now());
   const daysSinceLastGym = getDaysSinceLastGymSession(sessions);
   const isTrueBreak = daysSinceLast >= 21 || (daysSinceLast >= 14 && (daysSinceLastGym === null || daysSinceLastGym >= 14));
   const step = detectExerciseStep(hist, ex);
@@ -220,8 +247,25 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repMin = ex.repMin || 30;
     const repMax = ex.repMax || 40;
     const refWeight = Math.max(...lastSets.map((s) => Number(s.weight_kg) || 0));
-    const allHitMax = lastSets.length >= targetSets && lastSets.every((s) => Number(s.reps) >= repMax);
+    const allHitMax = lastSets.length >= targetSets && lastSets.every((s) => Number(s.reps) >= repMax && Number(s.weight_kg) >= refWeight);
     const summaryStr = lastSets.map((s) => (Number(s.weight_kg) > 0 ? `${s.weight_kg}kg×${s.reps}s` : `${s.reps}s`)).join(' / ');
+
+    if (lastFeel === 'pain') {
+      const safeW = refWeight > 0 ? Math.max(0, roundToStep(refWeight * 0.9, step)) : 0;
+      return {
+        status: 'Vigilance',
+        badgeType: 'warn',
+        showBanner: true,
+        title: 'Gêne signalée la dernière fois',
+        reason: 'Allégez la charge et raccourcissez la tenue pour protéger L5-S1 / épaules.',
+        actionLabel: safeW > 0 ? `Alléger ${safeW} kg × ${repMin}s` : `Viser ${repMin}s`,
+        suggestedWeight: safeW,
+        suggestedReps: repMin,
+        stepKg: step,
+        trendPerMonth,
+        daysSinceLast
+      };
+    }
 
     if (isTrueBreak && refWeight > 0) {
       let repriseWeight = roundToStep(refWeight * 0.9, step);
@@ -234,6 +278,22 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
         reason: `Charge allégée conseillée (${repriseWeight} kg × ${repMin}s).`,
         actionLabel: `Appliquer ${repriseWeight} kg × ${repMin}s`,
         suggestedWeight: repriseWeight,
+        suggestedReps: repMin,
+        stepKg: step,
+        trendPerMonth,
+        daysSinceLast
+      };
+    }
+
+    if (lastFeel === 'hard') {
+      return {
+        status: 'Consolidation',
+        badgeType: 'accent',
+        showBanner: false,
+        title: '',
+        reason: `Dernière séance ressentie limite (${summaryStr}) — consolidez avant d'augmenter.`,
+        actionLabel: '',
+        suggestedWeight: refWeight || null,
         suggestedReps: repMin,
         stepKg: step,
         trendPerMonth,
@@ -391,7 +451,23 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repsSummary = repsList.join('/');
     const allHitMax = lastSets.length >= targetSets && repsList.every((r) => r >= repMax);
 
-    if (allHitMax) {
+    if (lastFeel === 'pain') {
+      return {
+        status: 'Vigilance',
+        badgeType: 'warn',
+        showBanner: true,
+        title: 'Gêne signalée la dernière fois',
+        reason: 'Amplitude douce et contrôlée aujourd’hui, sans forcer le nombre de répétitions.',
+        actionLabel: `Viser ${repMin} reps`,
+        suggestedWeight: 0,
+        suggestedReps: repMin,
+        stepKg: 0,
+        trendPerMonth,
+        daysSinceLast
+      };
+    }
+
+    if (allHitMax && lastFeel === 'clean') {
       return {
         status: 'Maîtrisé',
         badgeType: 'ok',
@@ -433,6 +509,23 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const bandName = formatBandLabel(lastLvl);
     const allHitMaxBand = lastSets.length >= targetSets && repsListBand.every((r) => r >= repMax);
 
+    if (lastFeel === 'pain') {
+      const safeLvl = Math.max(1, lastLvl - 1);
+      const safeBandName = formatBandLabel(safeLvl);
+      return {
+        status: 'Vigilance',
+        badgeType: 'warn',
+        showBanner: true,
+        title: 'Gêne signalée la dernière fois',
+        reason: `Élastique ${safeBandName} conseillé et amplitude réduite pour protéger l’épaule.`,
+        actionLabel: `Passer en ${safeBandName}`,
+        suggestedWeight: safeLvl,
+        suggestedReps: repMin,
+        stepKg: 1,
+        trendPerMonth,
+        daysSinceLast
+      };
+    }
     if (isTrueBreak && lastLvl > 1) {
       const prevBandName = formatBandLabel(lastLvl - 1);
       return {
@@ -443,6 +536,21 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
         reason: `Élastique ${prevBandName} conseillé pour reprendre en douceur.`,
         actionLabel: `Passer en ${prevBandName}`,
         suggestedWeight: lastLvl - 1,
+        suggestedReps: repMin,
+        stepKg: 1,
+        trendPerMonth,
+        daysSinceLast
+      };
+    }
+    if (lastFeel === 'hard') {
+      return {
+        status: 'Consolidation',
+        badgeType: 'accent',
+        showBanner: false,
+        title: '',
+        reason: `Ressenti limite en ${bandName} (${repsSummaryBand}) — consolidez avant de changer d'élastique.`,
+        actionLabel: '',
+        suggestedWeight: lastLvl || 1,
         suggestedReps: repMin,
         stepKg: 1,
         trendPerMonth,
@@ -503,6 +611,21 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repMax = ex.repMax || 8;
     const repsList = lastSets.map((s) => Number(s.reps) || 0);
     const allHitMax = lastSets.length >= targetSets && repsList.every((r) => r >= repMax);
+    if (lastFeel === 'pain') {
+      return {
+        status: 'Vigilance',
+        badgeType: 'warn',
+        showBanner: true,
+        title: 'Gêne signalée la dernière fois',
+        reason: 'Amplitude strictement contrôlée et volume réduit aujourd’hui.',
+        actionLabel: `Viser ${repMin} reps`,
+        suggestedWeight: ex.defaultWeight || Number(lastSets[0]?.weight_kg) || 6,
+        suggestedReps: repMin,
+        stepKg: 0,
+        trendPerMonth,
+        daysSinceLast
+      };
+    }
     return {
       status: allHitMax ? 'Maîtrisé' : 'Consolidation',
       badgeType: allHitMax ? 'ok' : 'accent',
@@ -647,8 +770,8 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
 
   if (hist.length >= 3 && trendPerMonth !== null && trendPerMonth <= 0) {
     const last3 = trendSamples.slice(-3);
-    const baseVal = ex.isAssisted ? (90 + last3[0].value) : last3[0].value;
-    const endVal = ex.isAssisted ? (90 + last3[last3.length - 1].value) : last3[last3.length - 1].value;
+    const baseVal = ex.isAssisted ? (userBodyweightKg + last3[0].value) : last3[0].value;
+    const endVal = ex.isAssisted ? (userBodyweightKg + last3[last3.length - 1].value) : last3[last3.length - 1].value;
     const dropPct = baseVal > 0 ? ((endVal - baseVal) / baseVal) * 100 : 0;
     if (dropPct <= -5 && (ex.isAssisted || refWeight > step)) {
       const deloadW = ex.isAssisted
@@ -755,7 +878,7 @@ export function computeExerciseUnitPerf(ex, sets) {
   }
   if (ex?.isAssisted) {
     return Math.max(...sets.map((s) => {
-      const eff = Math.max(5, DEFAULT_USER_BW_KG - (Number(s.weight_kg) || 0));
+      const eff = Math.max(5, userBodyweightKg - (Number(s.weight_kg) || 0));
       return estimate1RM(eff, s.reps);
     }));
   }
@@ -1130,9 +1253,9 @@ export function computeCardioStatus(sessions, allSets, plans, nowMs = Date.now()
   });
 
   const hasSessions = (sessions || []).length > 0;
-  const weekCutoff = getPeriodCutoff('week');
+  const weekStartMs = getMondayStart(new Date(nowMs)).getTime();
   const doneThisWeek = Boolean(
-    latestQualifying && weekCutoff && latestQualifying.ts >= weekCutoff.getTime()
+    latestQualifying && latestQualifying.ts >= weekStartMs
   );
 
   if (!latestQualifying) {
@@ -1148,7 +1271,7 @@ export function computeCardioStatus(sessions, allSets, plans, nowMs = Date.now()
   }
 
   const elapsedDays = (nowMs - latestQualifying.ts) / 86400000;
-  const daysSinceCardio = Math.max(0, Math.floor(elapsedDays));
+  const daysSinceCardio = getLocalCalendarDaysBetween(latestQualifying.iso, nowMs);
   const isDue = elapsedDays > 10;
   const status = isDue ? 'overdue' : (daysSinceCardio <= 7 ? 'ok' : 'approaching');
 
@@ -1186,7 +1309,9 @@ export function computeWeeklyGoals(sessions, allSets, plans, nowMs = Date.now())
   const nowDate = new Date(nowMs);
   const mondayStart = getMondayStart(nowDate);
   const mondayMs = mondayStart.getTime();
-  const nextMondayMs = mondayMs + 7 * 86400000;
+  const nextMonday = new Date(mondayStart);
+  nextMonday.setDate(nextMonday.getDate() + 7);
+  const nextMondayMs = nextMonday.getTime();
 
   let gymCount = 0;
   let maisonCount = 0;
@@ -1405,6 +1530,7 @@ export function computeWeekdayDistribution(sessions, scope = 'all') {
    ═══════════════════════════════════════════════ */
 const SHOULDER_HIGH_IDS = new Set([
   'b_assisted_dip',
+  'b_neutral_chest_press',
   'a_incline_press',
   'a_flat_press',
   'b_shoulder_press',
@@ -1415,10 +1541,14 @@ const SHOULDER_HIGH_IDS = new Set([
 ]);
 const SHOULDER_PAIN_WATCH_IDS = new Set([
   ...SHOULDER_HIGH_IDS,
-  'b_neutral_chest_press',
   'b_ext_rot_opt',
   'b_reverse_pec',
   'a_face_pull',
+  'a_dead_hang',
+  'b_dead_hang',
+  'dead_hang_shared',
+  'b_assisted_pullup',
+  'm_05_kb_halo',
   'm_e2_moulin',
   'm_02_band_dislocates'
 ]);
@@ -1439,7 +1569,9 @@ const L5S1_PAIN_WATCH_IDS = new Set([
   'a_side_plank',
   'a_pallof_press',
   'b_leg_ext',
-  'm_09b_glute_bridge'
+  'm_09b_glute_bridge',
+  'm_12b_pseudo_planche_lean',
+  'm_17_elephant_walk'
 ]);
 const WRIST_HEAVY_IDS = new Set([
   'm_11_knuckle_raises',
@@ -1514,25 +1646,9 @@ export function buildOverloadContext(sessions, allSets, plans, nowMs = Date.now(
       if (ctx.lastMaisonHours === null) ctx.lastMaisonHours = item.hoursAgo;
       if (item.hoursAgo <= 168) ctx.maisonCount7d++;
     }
-
-    // Check recent joint pain flags (last 10 days)
-    const exoFeel = item.meta.exoFeel || {};
-    Object.entries(exoFeel).forEach(([exId, feel]) => {
-      if (feel !== 'pain') return;
-      const canon = getCanonicalExerciseKey(exId);
-      const exObj = findPlanExercise(plans, exId);
-      const exName = exObj?.name || exId;
-      const daysAgo = Math.max(0, Math.floor(item.hoursAgo / 24));
-      if ((SHOULDER_PAIN_WATCH_IDS.has(exId) || SHOULDER_PAIN_WATCH_IDS.has(canon)) && !ctx.shoulderHigh.recentPain) {
-        ctx.shoulderHigh.recentPain = { daysAgo, exoName: exName, exId };
-      }
-      if ((L5S1_PAIN_WATCH_IDS.has(exId) || L5S1_PAIN_WATCH_IDS.has(canon)) && !ctx.l5s1Heavy.recentPain) {
-        ctx.l5s1Heavy.recentPain = { daysAgo, exoName: exName, exId };
-      }
-    });
   });
 
-  // Group non-warmup sets per recent session
+  // Group non-warmup sets per recent session FIRST so we know which exercises were executed cleanly more recently
   const setsBySession = new Map();
   (allSets || []).forEach((st) => {
     if (st.is_warmup) return;
@@ -1541,10 +1657,41 @@ export function buildOverloadContext(sessions, allSets, plans, nowMs = Date.now(
     setsBySession.get(st.session_id).push(st);
   });
 
+  // Track exercises performed cleanly in newer sessions so an older pain flag auto-clears!
+  const clearedPainCanons = new Set();
+
   recentSessions.forEach((item) => {
     const sessSets = setsBySession.get(item.s.id) || [];
+    const exoFeel = item.meta.exoFeel || {};
+    const doneCanonsInSess = new Set(sessSets.map((st) => getCanonicalExerciseKey(st.exercise_id)));
+
+    // Check pain flags on this session (sorted most-recent first)
+    Object.entries(exoFeel).forEach(([exId, feel]) => {
+      if (feel !== 'pain') return;
+      const canon = getCanonicalExerciseKey(exId);
+      if (clearedPainCanons.has(canon)) return; // Already performed cleanly in a newer session!
+      const exObj = findPlanExercise(plans, exId);
+      const exName = exObj?.name || exId;
+      const daysAgo = getLocalCalendarDaysBetween(item.s.ended_at || item.s.started_at, nowMs);
+      if ((SHOULDER_PAIN_WATCH_IDS.has(exId) || SHOULDER_PAIN_WATCH_IDS.has(canon)) && !ctx.shoulderHigh.recentPain) {
+        ctx.shoulderHigh.recentPain = { daysAgo, exoName: exName, exId };
+      }
+      if ((L5S1_PAIN_WATCH_IDS.has(exId) || L5S1_PAIN_WATCH_IDS.has(canon)) && !ctx.l5s1Heavy.recentPain) {
+        ctx.l5s1Heavy.recentPain = { daysAgo, exoName: exName, exId };
+      }
+    });
+
+    // Any exercise performed in this session WITHOUT pain clears older pain alerts for that exercise
+    doneCanonsInSess.forEach((canon) => {
+      const hadPainHere = Object.entries(exoFeel).some(
+        ([k, v]) => v === 'pain' && getCanonicalExerciseKey(k) === canon
+      );
+      if (!hadPainHere) clearedPainCanons.add(canon);
+    });
+
     if (!sessSets.length) return;
     const within7d = item.hoursAgo <= 168;
+    const isMaisonSess = item.meta.plan === 'M';
     const seenCanonInSess = new Set();
     let hitShoulder = false;
     let hitL5S1 = false;
@@ -1557,7 +1704,9 @@ export function buildOverloadContext(sessions, allSets, plans, nowMs = Date.now(
       const exObj = findPlanExercise(plans, exId);
       const exName = exObj?.name || exId;
 
-      if (within7d && exObj?.chain && !exObj?.noProgress && exObj.chain !== 'cardio') {
+      // Only count gym/loaded sets in weekly muscle-chain volume overload (avoid Maison mobility/bands noise)
+      const isMaisonEx = isMaisonSess || String(exId).startsWith('m_');
+      if (within7d && !isMaisonEx && exObj?.chain && !exObj?.noProgress && exObj.chain !== 'cardio') {
         ctx.byChainSets7d.set(exObj.chain, (ctx.byChainSets7d.get(exObj.chain) || 0) + 1);
       }
 
@@ -2085,7 +2234,7 @@ export function computeMonthlyReport(sessions, allSets, plans, year, monthIndex,
       if (ex.isTimed) return `${Math.max(...entry.sets.map((s) => Number(s.reps) || 0))}s`;
       if (ex.isBand) return formatBandLabel(Math.max(...entry.sets.map((s) => Number(s.weight_kg) || 0)), true);
       if (ex.isBodyweight) return `${Math.max(...entry.sets.map((s) => Number(s.reps) || 0))} reps`;
-      if (ex.isAssisted) return `${Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0))} kg`;
+      if (ex.isAssisted) return `${Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0))} kg contrepoids`;
       const topW = Math.max(...entry.sets.map((s) => Number(s.weight_kg) || 0));
       const topR = Math.max(...entry.sets.filter((s) => Number(s.weight_kg) === topW).map((s) => Number(s.reps) || 0));
       return `${topW} kg×${topR}`;
@@ -2206,4 +2355,94 @@ export function formatMonthlyReportText(rep) {
     lines.push('• Cap : ' + rep.tips.join(' '));
   }
   return lines.join('\n');
+}
+
+/* ═══════════════════════════════════════════════
+   LONGEVITY PASSPORT & LEFT/RIGHT SYMMETRY RADAR
+   ═══════════════════════════════════════════════ */
+export function evaluateLongevitySnapshot(latestEntry, bodyweightKg = userBodyweightKg) {
+  const vals = latestEntry?.values || {};
+  let greenCount = 0;
+  let goldCount = 0;
+  let measuredCount = 0;
+
+  const items = LONGEVITY_TESTS_CATALOG.map((spec) => {
+    const raw = vals[spec.id];
+    const num = (raw !== undefined && raw !== null && raw !== '') ? Number(raw) : null;
+    let level = 'empty'; // 'empty' | 'progress' | 'green' | 'gold'
+    if (num !== null && !Number.isNaN(num)) {
+      measuredCount++;
+      if (num >= spec.gold) { level = 'gold'; goldCount++; greenCount++; }
+      else if (num >= spec.green) { level = 'green'; greenCount++; }
+      else { level = 'progress'; }
+    }
+    return { ...spec, value: num, level };
+  });
+
+  return {
+    items,
+    measuredCount,
+    totalCount: LONGEVITY_TESTS_CATALOG.length,
+    greenCount,
+    goldCount,
+    bodyweightKg,
+    date: latestEntry?.date || null
+  };
+}
+
+/**
+ * Aggregates Left/Right symmetry tags (`meta.exoSym`: 'eq' | 'r_weak' | 'l_weak')
+ * logged on unilateral (`perSide`) exercises over the last `windowDays`.
+ */
+export function computeSymmetrySummary(sessions, plans, windowDays = 90, nowMs = Date.now()) {
+  const cutoff = nowMs - windowDays * 86400000;
+  const byExo = new Map();
+  let totalTagged = 0;
+  let balancedCount = 0;
+  let rightWeakCount = 0;
+  let leftWeakCount = 0;
+
+  (sessions || [])
+    .filter((s) => {
+      const ts = new Date(s.started_at).getTime();
+      return !Number.isNaN(ts) && ts >= cutoff;
+    })
+    .sort((a, b) => new Date(b.started_at) - new Date(a.started_at))
+    .forEach((s) => {
+      const symMap = parseSessionMeta(s).exoSym || {};
+      Object.entries(symMap).forEach(([exId, tag]) => {
+        if (tag !== 'eq' && tag !== 'r_weak' && tag !== 'l_weak') return;
+        totalTagged++;
+        if (tag === 'eq') balancedCount++;
+        else if (tag === 'r_weak') rightWeakCount++;
+        else leftWeakCount++;
+
+        const canon = getCanonicalExerciseKey(exId);
+        const exObj = findPlanExercise(plans, exId);
+        const cur = byExo.get(canon) || {
+          exerciseId: exId,
+          name: exObj?.name || exId,
+          latest: tag,
+          eq: 0,
+          r_weak: 0,
+          l_weak: 0,
+          total: 0
+        };
+        cur[tag]++;
+        cur.total++;
+        byExo.set(canon, cur);
+      });
+    });
+
+  const exercises = Array.from(byExo.values())
+    .sort((a, b) => (b.r_weak + b.l_weak) - (a.r_weak + a.l_weak) || b.total - a.total);
+
+  return {
+    totalTagged,
+    balancedCount,
+    rightWeakCount,
+    leftWeakCount,
+    balancedPct: totalTagged > 0 ? Math.round((balancedCount / totalTagged) * 100) : null,
+    exercises
+  };
 }

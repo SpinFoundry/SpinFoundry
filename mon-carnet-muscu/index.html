@@ -126,6 +126,28 @@
           </div>
         </div>
 
+        <!-- Compagnon Longévité : Pause Bureau 4 min & Cardio Libre / VO2max -->
+        <div class="og-card longevity-launch-card">
+          <div class="og-card-header" style="margin-bottom:8px;">
+            <div>
+              <span class="og-badge og-badge-ok">🌿 Longévité &amp; Cardio</span>
+              <h2 class="og-h2" style="margin-top:6px;">Pause Bureau &amp; Cardio Libre</h2>
+              <p class="og-muted" style="margin:3px 0 0;font-size:12px;">
+                Dérouillage 4 min anti-écran • Sorties Zone 2 ou VO2max 4×3 min sans impact
+              </p>
+            </div>
+            <span class="og-badge tabular" id="bureauPauseBadge">0 pause / sem.</span>
+          </div>
+          <div class="grid-2" style="margin-top:8px;">
+            <button type="button" class="og-btn" id="btnStartBureauPause" style="padding:10px;">
+              <span>💻 Pause Bureau (4m)</span>
+            </button>
+            <button type="button" class="og-btn" id="btnOpenCardioLibre" style="padding:10px;">
+              <span>❤️ Cardio / VO2max</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Quick Last Session Summary -->
         <div class="og-card" id="lastSessionCard"></div>
 
@@ -242,19 +264,30 @@
         </div>
       </div>
 
-      <div class="seg-bar cols-3" id="statsScopeBar">
-        <button type="button" class="seg-btn active" data-scope="gym">🏋️ Salle (A/B)</button>
-        <button type="button" class="seg-btn" data-scope="M">🏠 Maison</button>
-        <button type="button" class="seg-btn" data-scope="all">Tout</button>
+      <!-- 3-View Sub-Navigation for Clean Stats Hierarchy -->
+      <div class="seg-bar cols-3" id="statsSubTabBar" style="margin-bottom:10px;">
+        <button type="button" class="seg-btn active" data-stats-sub="overview">Synthèse</button>
+        <button type="button" class="seg-btn" data-stats-sub="charges">Charges &amp; PR</button>
+        <button type="button" class="seg-btn" data-stats-sub="longevity">Santé &amp; Corps</button>
       </div>
 
-      <div class="seg-bar" id="statsPeriodBar">
-        <button type="button" class="seg-btn" data-period="week">Semaine</button>
-        <button type="button" class="seg-btn active" data-period="month">Mois</button>
-        <button type="button" class="seg-btn" data-period="year">Année</button>
-        <button type="button" class="seg-btn" data-period="all">Tout</button>
+      <div id="statsFiltersWrap">
+        <div class="seg-bar cols-3" id="statsScopeBar">
+          <button type="button" class="seg-btn active" data-scope="gym">🏋️ Salle (A/B)</button>
+          <button type="button" class="seg-btn" data-scope="M">🏠 Maison</button>
+          <button type="button" class="seg-btn" data-scope="all">Tout</button>
+        </div>
+
+        <div class="seg-bar" id="statsPeriodBar">
+          <button type="button" class="seg-btn" data-period="week">Semaine</button>
+          <button type="button" class="seg-btn active" data-period="month">Mois</button>
+          <button type="button" class="seg-btn" data-period="year">Année</button>
+          <button type="button" class="seg-btn" data-period="all">Tout</button>
+        </div>
       </div>
 
+      <!-- SUB-VIEW 1 : SYNTHÈSE -->
+      <div id="statsSubOverview">
       <!-- KPI Grid -->
       <div class="grid-2" id="statsKpiGrid" style="margin-bottom:12px;"></div>
 
@@ -336,7 +369,10 @@
           <div id="statsWeekdayWrap"></div>
         </div>
       </div>
+      </div><!-- /statsSubOverview -->
 
+      <!-- SUB-VIEW 2 : CHARGES & PR -->
+      <div id="statsSubCharges" class="hidden">
       <!-- Exercise Progression Chart -->
       <div class="og-card">
         <div class="og-card-header">
@@ -375,6 +411,33 @@
         </div>
         <div id="statsPrTableWrap" class="pr-table-wrap"></div>
       </div>
+      </div><!-- /statsSubCharges -->
+
+      <!-- SUB-VIEW 3 : SANTÉ & LONGÉVITÉ -->
+      <div id="statsSubLongevity" class="hidden">
+      <!-- Passeport Longévité (6 Tests Trimestriels) -->
+      <div class="og-card" id="statsLongevityCard">
+        <div class="og-card-header" style="margin-bottom:8px;">
+          <div>
+            <h2 class="og-h2">Passeport Longévité (6 tests)</h2>
+            <div class="og-label-sm" id="statsLongevitySub">Bilan trimestriel calibré à votre poids corporel</div>
+          </div>
+          <button type="button" class="og-btn og-btn-xs og-btn-primary" id="btnAddLongevityTest">+ Bilan</button>
+        </div>
+        <div id="statsLongevityBody"></div>
+      </div>
+
+      <!-- Radar de Symétrie G/D -->
+      <div class="og-card" id="statsSymmetryCard">
+        <div class="og-card-header" style="margin-bottom:8px;">
+          <div>
+            <h2 class="og-h2">Symétrie Gauche / Droite</h2>
+            <div class="og-label-sm">Exercices unilatéraux sur 90 jours (épaule D, hanches)</div>
+          </div>
+          <span class="og-badge" id="statsSymmetryBadge">—</span>
+        </div>
+        <div id="statsSymmetryBody"></div>
+      </div>
 
       <!-- Volume by Chain + Pull/Push Ratio + Muscle Radar -->
       <div class="og-card" id="statsChainCard">
@@ -401,6 +464,7 @@
         <div id="statsHeatmapInfo" class="chart-point-info hidden"></div>
         <div id="statsHeatmap"></div>
       </div>
+      </div><!-- /statsSubLongevity -->
     </section>
 
     <!-- ═══════════════════════════════════════════════
@@ -446,6 +510,16 @@
         <div>
           <div class="og-label-sm" style="margin-bottom:8px;">Couleur d'accent</div>
           <div class="swatch-row" id="accentSwatches"></div>
+        </div>
+        <div class="flex-between" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);gap:10px;">
+          <div>
+            <div style="font-size:13px;font-weight:600;">Poids de corps (repère)</div>
+            <div class="og-label-sm">Utilisé pour Tractions/Dips assistés &amp; Suitcase Carry (% PDC)</div>
+          </div>
+          <div class="flex-row" style="gap:6px;flex-shrink:0;">
+            <input type="number" id="inputBodyweightKg" class="og-input tabular" min="40" max="200" step="0.5" value="90" style="width:74px;text-align:center;padding:6px;">
+            <button type="button" class="og-btn og-btn-sm" id="btnSaveBodyweight">OK</button>
+          </div>
         </div>
         <div class="flex-between" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);gap:10px;">
           <div>
@@ -824,16 +898,89 @@
         <input type="text" id="inputUsername" class="og-input" placeholder="ex: florian (vide = anonyme)">
         <div class="og-label-sm mono" id="accountIdPreview" style="margin-top:4px;"></div>
       </div>
+      <div class="field-group">
+        <label class="field-label" for="inputAccountPin">Code PIN de protection (optionnel)</label>
+        <div class="flex-row" style="gap:6px;">
+          <input type="password" id="inputAccountPin" class="og-input" inputmode="numeric" autocomplete="off" placeholder="Laisser vide si aucun PIN">
+          <button type="button" class="og-btn og-btn-xs og-btn-danger hidden" id="btnClearAccountPin" style="flex-shrink:0;">Retirer PIN</button>
+        </div>
+        <div class="og-label-sm" id="pinStatusHint" style="margin-top:4px;">Protège l'accès API Cloudflare D1 de votre compte (haché en SHA-256).</div>
+      </div>
       <div id="accountTransferWrap" class="hidden" style="margin-bottom:10px;padding:8px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;">
         <label class="flex-row" style="font-size:12px;cursor:pointer;">
           <input type="checkbox" id="checkTransferLocal"> Transférer mes séances locales actuelles vers ce compte
         </label>
         <div class="og-label-sm" style="margin-top:3px;">Décochez pour changer de compte sans mélanger les historiques.</div>
       </div>
-      <div class="grid-2" style="margin-top:14px;">
+      <button type="button" class="og-btn og-btn-sm" id="btnCopySyncLink" style="width:100%;margin-bottom:10px;">🔗 Copier un lien de connexion rapide (autre appareil)</button>
+      <div class="grid-2" style="margin-top:6px;">
         <button type="button" class="og-btn" data-close-modal="modalAccount">Annuler</button>
         <button type="button" class="og-btn og-btn-primary" id="btnSaveAccount">Valider &amp; Synchroniser</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       MODAL : CARDIO LIBRE & VO2MAX Z5
+       ═══════════════════════════════════════════════ -->
+  <div class="og-modal-backdrop hidden" id="modalCardioLibre" role="dialog" aria-modal="true" aria-label="Cardio Libre et VO2max">
+    <div class="og-modal">
+      <div class="flex-between" style="margin-bottom:10px;">
+        <h2 class="og-h2">❤️ Cardio Libre &amp; VO2max</h2>
+        <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-close-modal="modalCardioLibre">Fermer</button>
+      </div>
+      <p class="og-muted" style="margin:0 0 10px;font-size:12px;">
+        Enregistrez une sortie Zone 2 hors salle ou lancez un protocole VO2max sans impact (4 × 3 min / 2 min récup) guidé à la voix.
+      </p>
+      <div class="cardio-preset-grid" id="cardioLibrePresets"></div>
+      <div class="cue-box" id="cardioLibreCue" style="margin-bottom:10px;"></div>
+      <div id="cardioVo2ActionWrap" class="hidden" style="margin-bottom:10px;">
+        <button type="button" class="og-btn og-btn-primary" id="btnStartVo2Timer" style="width:100%;">▶ Lancer chrono guidé VO2max (4 × 3m / 2m)</button>
+      </div>
+      <div class="grid-3" style="gap:8px;margin-bottom:10px;">
+        <div class="field-group" style="margin-bottom:0;">
+          <label class="field-label" for="cardioLibreMin">Durée (min)</label>
+          <input type="number" id="cardioLibreMin" class="og-input tabular" min="5" max="240" value="35">
+        </div>
+        <div class="field-group" style="margin-bottom:0;">
+          <label class="field-label" for="cardioLibreWatts">Watts (opt.)</label>
+          <input type="number" id="cardioLibreWatts" class="og-input tabular" min="0" max="600" placeholder="ex: 150">
+        </div>
+        <div class="field-group" style="margin-bottom:0;">
+          <label class="field-label" for="cardioLibreBpm">BPM moy.</label>
+          <input type="number" id="cardioLibreBpm" class="og-input tabular" min="0" max="230" placeholder="ex: 132">
+        </div>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="cardioLibreNote">Note (optionnel)</label>
+        <input type="text" id="cardioLibreNote" class="og-input" placeholder="Sensations, dénivelé, parcours...">
+      </div>
+      <div class="grid-2" style="margin-top:12px;">
+        <button type="button" class="og-btn" data-close-modal="modalCardioLibre">Annuler</button>
+        <button type="button" class="og-btn og-btn-ok" id="btnSaveCardioLibre">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+       MODAL : PASSEPORT LONGÉVITÉ (6 TESTS TRIMESTRIELS)
+       ═══════════════════════════════════════════════ -->
+  <div class="og-modal-backdrop hidden" id="modalLongevityTest" role="dialog" aria-modal="true" aria-label="Bilan Passeport Longévité">
+    <div class="og-modal">
+      <div class="flex-between" style="margin-bottom:10px;">
+        <h2 class="og-h2">🌿 Bilan Longévité (6 tests)</h2>
+        <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-close-modal="modalLongevityTest">Fermer</button>
+      </div>
+      <p class="og-muted" style="margin:0 0 12px;font-size:12px;">
+        Remplissez les tests que vous venez de faire (laissez vide ce qui n'est pas mesuré aujourd'hui). Synchronisé sur D1.
+      </p>
+      <form id="formLongevityTest">
+        <div id="longevityFormFields"></div>
+        <div class="grid-2" style="margin-top:14px;">
+          <button type="button" class="og-btn" data-close-modal="modalLongevityTest">Annuler</button>
+          <button type="button" class="og-btn og-btn-primary" id="btnSaveLongevityTest">Enregistrer le bilan</button>
+        </div>
+      </form>
     </div>
   </div>
 

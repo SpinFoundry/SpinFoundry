@@ -23,6 +23,44 @@ export function getCacheKeyForUser(username) {
   return `${KEYS.CACHE}__${getEffectiveUserId(username)}`;
 }
 
+export async function hashWorkoutPin(pin) {
+  const clean = String(pin || '').trim();
+  if (!clean) return '';
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const data = new TextEncoder().encode('mcm_pin_v1:' + clean);
+    const buf = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return '';
+}
+
+export function getPinKeyForUser(username) {
+  return `spinfoundry_mcm_pin__${getEffectiveUserId(username)}`;
+}
+
+export function loadUserPinHash(username) {
+  try {
+    return localStorage.getItem(getPinKeyForUser(username)) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+export function saveUserPinHash(username, pinHash) {
+  try {
+    const key = getPinKeyForUser(username);
+    if (pinHash) localStorage.setItem(key, pinHash);
+    else localStorage.removeItem(key);
+  } catch (_) {}
+}
+
+function buildAuthHeaders(uid, pinHash = '', withJson = false) {
+  const h = { 'X-User-Id': uid };
+  if (withJson) h['Content-Type'] = 'application/json';
+  if (pinHash) h['X-Workout-Pin'] = pinHash;
+  return h;
+}
+
 export function saveUserLocalCache(username, state) {
   try {
     const key = getCacheKeyForUser(username);
@@ -36,7 +74,10 @@ export function saveUserLocalCache(username, state) {
       planUpdatedAt: state.planUpdatedAt,
       planDirty: state.planDirty,
       theme: state.theme,
-      accent: state.accent
+      accent: state.accent,
+      bodyweightKg: state.bodyweightKg ?? 90,
+      longevityTests: state.longevityTests || [],
+      bureauPauses: state.bureauPauses || []
     }));
   } catch (err) {
     console.warn('Cache write failed', err);
@@ -54,7 +95,10 @@ export function loadUserLocalCache(username) {
     planUpdatedAt: 0,
     planDirty: false,
     theme: localStorage.getItem(KEYS.THEME) || 'dark',
-    accent: localStorage.getItem(KEYS.ACCENT) || '#3b82f6'
+    accent: localStorage.getItem(KEYS.ACCENT) || '#3b82f6',
+    bodyweightKg: 90,
+    longevityTests: [],
+    bureauPauses: []
   };
 
   try {
@@ -87,6 +131,11 @@ export function loadUserLocalCache(username) {
       if (typeof parsed.planDirty === 'boolean') result.planDirty = parsed.planDirty;
       if (parsed.theme) result.theme = parsed.theme;
       if (parsed.accent) result.accent = parsed.accent;
+      if (typeof parsed.bodyweightKg === 'number' && parsed.bodyweightKg >= 35 && parsed.bodyweightKg <= 220) {
+        result.bodyweightKg = parsed.bodyweightKg;
+      }
+      if (Array.isArray(parsed.longevityTests)) result.longevityTests = parsed.longevityTests;
+      if (Array.isArray(parsed.bureauPauses)) result.bureauPauses = parsed.bureauPauses;
     }
   } catch (err) {
     console.warn('Cache read failed', err);
@@ -121,59 +170,89 @@ export function loadActiveWorkoutStorage(username = '') {
 }
 
 export function saveActiveWorkoutStorage(activeWorkout, username = '') {
-  const scopedKey = getActiveWorkoutKeyForUser(username);
-  if (activeWorkout) {
-    localStorage.setItem(scopedKey, JSON.stringify(activeWorkout));
-  } else {
-    localStorage.removeItem(scopedKey);
+  try {
+    const scopedKey = getActiveWorkoutKeyForUser(username);
+    if (activeWorkout) {
+      localStorage.setItem(scopedKey, JSON.stringify(activeWorkout));
+    } else {
+      localStorage.removeItem(scopedKey);
+    }
+  } catch (err) {
+    console.warn('Active workout storage write failed', err);
   }
 }
 
-export async function postSessionPayload(uid, session, sets) {
+export async function postSessionPayload(uid, session, sets, pinHash = '') {
   const res = await fetch('/api/workouts', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
+    headers: buildAuthHeaders(uid, pinHash, true),
     body: JSON.stringify({ session, sets })
   });
   if (!res.ok) {
-    let detail = '';
-    try { detail = await res.text(); } catch (_) {}
-    throw new Error(`HTTP ${res.status}${detail ? ': ' + detail : ''}`);
+    const err = new Error(`HTTP ${res.status}`);
+    err.status = res.status;
+    try {
+      const j = await res.json();
+      if (j?.pinRequired) err.pinRequired = true;
+      if (j?.error) err.message = `HTTP ${res.status}: ${j.error}`;
+    } catch (_) {}
+    throw err;
   }
 }
 
-export async function postPlanConfigPayload(uid, config) {
+export async function postPlanConfigPayload(uid, config, pinHash = '', pinOptions = null) {
+  const payload = {
+    planConfig: {
+      plans: config.plans,
+      theme: config.theme,
+      accent: config.accent,
+      bodyweightKg: config.bodyweightKg ?? 90,
+      longevityTests: (config.longevityTests || []).slice(-60),
+      bureauPauses: (config.bureauPauses || []).slice(-200),
+      deletedTombstones: (config.deletedTombstones || []).slice(-200),
+      updatedAt: config.planUpdatedAt || Date.now()
+    }
+  };
+  if (pinOptions?.pinAction) {
+    payload.pinAction = pinOptions.pinAction;
+    if (pinOptions.newPinHash) payload.newPinHash = pinOptions.newPinHash;
+  }
   const res = await fetch('/api/workouts', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-User-Id': uid },
-    body: JSON.stringify({
-      planConfig: {
-        plans: config.plans,
-        theme: config.theme,
-        accent: config.accent,
-        deletedTombstones: (config.deletedTombstones || []).slice(-200),
-        updatedAt: config.planUpdatedAt || Date.now()
-      }
-    })
+    headers: buildAuthHeaders(uid, pinHash, true),
+    body: JSON.stringify(payload)
   });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
+  if (!res.ok) {
+    const err = new Error('HTTP ' + res.status);
+    err.status = res.status;
+    try {
+      const j = await res.json();
+      if (j?.pinRequired) err.pinRequired = true;
+    } catch (_) {}
+    throw err;
+  }
 }
 
-export async function deleteSessionRemote(uid, sessionId) {
+export async function deleteSessionRemote(uid, sessionId, pinHash = '') {
   const res = await fetch(`/api/workouts?session_id=${encodeURIComponent(sessionId)}`, {
     method: 'DELETE',
-    headers: { 'X-User-Id': uid }
+    headers: buildAuthHeaders(uid, pinHash, false)
   });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
+  if (!res.ok) {
+    const err = new Error('HTTP ' + res.status);
+    err.status = res.status;
+    throw err;
+  }
 }
 
 /**
  * Bidirectional non-destructive D1 sync with:
- * - Offline edit queue (`pendingUpserts`) + Last-Write-Wins via `meta.updatedAt`
- * - Cross-device deletion tombstones (`deletedTombstones` in `planConfig`) so deleted sessions never resurrect
- * - Non-destructive union of sessions & sets
+ * - Offline edit queue (`pendingUpserts`) + strict Last-Write-Wins via `meta.updatedAt`
+ * - Cross-device deletion tombstones (Set-diffed so cap 200 never loses new deletions)
+ * - Safe merge of plans, longevityTests & bureauPauses without clobbering newer remote edits
  */
 export async function syncCloudState(uid, state) {
+  const pinHash = state.pinHash || '';
   let pendingDeletes = [...(state.pendingDeletes || [])];
   let pendingUpserts = [...(state.pendingUpserts || [])];
   const localTombstones = Array.isArray(state.deletedTombstones) ? state.deletedTombstones : [];
@@ -183,7 +262,7 @@ export async function syncCloudState(uid, state) {
     const stillPending = [];
     for (const delId of pendingDeletes) {
       try {
-        await deleteSessionRemote(uid, delId);
+        await deleteSessionRemote(uid, delId, pinHash);
       } catch (_) {
         stillPending.push(delId);
       }
@@ -193,39 +272,65 @@ export async function syncCloudState(uid, state) {
 
   // 2. Fetch remote state
   const res = await fetch('/api/workouts', {
-    headers: { 'X-User-Id': uid }
+    headers: buildAuthHeaders(uid, pinHash, false)
   });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
+  if (!res.ok) {
+    const err = new Error('HTTP ' + res.status);
+    err.status = res.status;
+    try {
+      const j = await res.json();
+      if (j?.pinRequired) err.pinRequired = true;
+      if (j?.error) err.message = j.error;
+    } catch (_) {}
+    throw err;
+  }
   const data = await res.json();
 
   const remoteCfg = data.planConfig;
+  const remoteHasPin = Boolean(remoteCfg?.hasPin);
   const remoteTombstones = Array.isArray(remoteCfg?.deletedTombstones) ? remoteCfg.deletedTombstones : [];
+  const remoteTombstoneSet = new Set(remoteTombstones);
   const tombstoneSet = new Set([...localTombstones, ...remoteTombstones, ...pendingDeletes]);
   const deletedTombstones = Array.from(tombstoneSet).slice(-200);
-  const tombstonesChangedRemotely = deletedTombstones.length > remoteTombstones.length;
+  const tombstonesChangedRemotely = deletedTombstones.some((id) => !remoteTombstoneSet.has(id));
 
   const remoteSessions = Array.isArray(data.sessions) ? data.sessions : [];
   const remoteSets = Array.isArray(data.sets) ? data.sets : [];
   const remoteSessionMap = new Map(remoteSessions.map((s) => [s.id, normalizeSessionRecord(s)]));
   const upsertSet = new Set(pendingUpserts);
 
-  // 3. Upload local-only OR locally edited (`pendingUpserts`) sessions (skipping tombstoned ones)
+  // 3. Upload local-only OR locally newer edited (`pendingUpserts`) sessions (never clobbering newer remote LWW)
   let uploadedCount = 0;
   let failedUploads = 0;
   const remainingUpserts = [];
   for (const localSess of state.sessions) {
     if (tombstoneSet.has(localSess.id)) continue;
-    const isRemote = remoteSessionMap.has(localSess.id);
+    const remoteSess = remoteSessionMap.get(localSess.id);
+    const isRemote = Boolean(remoteSess);
     const needsUpsert = upsertSet.has(localSess.id);
-    if (!isRemote || needsUpsert) {
+    if (!isRemote) {
       const localSessSets = state.allSets.filter((st) => st.session_id === localSess.id);
       try {
-        await postSessionPayload(uid, localSess, localSessSets);
+        await postSessionPayload(uid, localSess, localSessSets, pinHash);
         uploadedCount++;
       } catch (_) {
         failedUploads++;
         if (needsUpsert) remainingUpserts.push(localSess.id);
       }
+    } else if (needsUpsert) {
+      const locUpd = parseSessionMeta(localSess).updatedAt || 0;
+      const remUpd = parseSessionMeta(remoteSess).updatedAt || 0;
+      if (locUpd >= remUpd) {
+        const localSessSets = state.allSets.filter((st) => st.session_id === localSess.id);
+        try {
+          await postSessionPayload(uid, localSess, localSessSets, pinHash);
+          uploadedCount++;
+        } catch (_) {
+          failedUploads++;
+          remainingUpserts.push(localSess.id);
+        }
+      }
+      // If remUpd > locUpd, remote wins cleanly in step 4 without clobbering D1!
     }
   }
   pendingUpserts = remainingUpserts;
@@ -273,29 +378,59 @@ export async function syncCloudState(uid, state) {
   }
   allSets.sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || (a.set_number - b.set_number));
 
-  // 5. Bidirectional planConfig sync (also persists merged tombstones)
+  // 5. Bidirectional planConfig sync (union longevityTests & bureauPauses, never clobber newer remote plans when only tombstones changed)
   let plans = state.plans;
   let theme = state.theme;
   let accent = state.accent;
+  let bodyweightKg = state.bodyweightKg ?? 90;
   let planUpdatedAt = state.planUpdatedAt;
   let planDirty = state.planDirty;
   let themeChanged = false;
 
+  const mergeById = (a = [], b = [], cap = 200) => {
+    const map = new Map();
+    [...a, ...b].forEach((item) => {
+      if (item && item.id) map.set(item.id, item);
+    });
+    return Array.from(map.values())
+      .sort((x, y) => new Date(x.date || x.created_at || 0) - new Date(y.date || y.created_at || 0))
+      .slice(-cap);
+  };
+
+  const remoteLongevity = Array.isArray(remoteCfg?.longevityTests) ? remoteCfg.longevityTests : [];
+  const remoteBureau = Array.isArray(remoteCfg?.bureauPauses) ? remoteCfg.bureauPauses : [];
+  const longevityTests = mergeById(state.longevityTests || [], remoteLongevity, 60);
+  const bureauPauses = mergeById(state.bureauPauses || [], remoteBureau, 200);
+  const extrasChangedRemotely = longevityTests.length > remoteLongevity.length || bureauPauses.length > remoteBureau.length;
+
   const remotePlansValid = Boolean(remoteCfg?.plans?.A && remoteCfg?.plans?.B);
   const remoteUpdatedAt = Number(remoteCfg?.updatedAt || 0);
 
-  if (planDirty || tombstonesChangedRemotely || !remotePlansValid || (planUpdatedAt > 0 && remoteUpdatedAt === 0)) {
-    if (!planUpdatedAt) planUpdatedAt = Date.now();
-    await postPlanConfigPayload(uid, { plans, theme, accent, deletedTombstones, planUpdatedAt });
-    planDirty = false;
-  } else if (remotePlansValid && (planUpdatedAt === 0 || remoteUpdatedAt > planUpdatedAt)) {
+  // Adopt newer remote plans FIRST if local plans aren't dirty
+  if (remotePlansValid && !planDirty && (planUpdatedAt === 0 || remoteUpdatedAt > planUpdatedAt)) {
     plans = remoteCfg.plans;
     hydratePlanDefaults(plans);
     if (remoteCfg.theme) theme = remoteCfg.theme;
     if (remoteCfg.accent) accent = remoteCfg.accent;
+    if (typeof remoteCfg.bodyweightKg === 'number') bodyweightKg = remoteCfg.bodyweightKg;
     planUpdatedAt = remoteUpdatedAt || Date.now();
-    planDirty = false;
     themeChanged = true;
+  }
+
+  const shouldPushConfig = planDirty
+    || tombstonesChangedRemotely
+    || extrasChangedRemotely
+    || !remotePlansValid
+    || (planUpdatedAt > remoteUpdatedAt);
+
+  if (shouldPushConfig) {
+    if (!planUpdatedAt) planUpdatedAt = Date.now();
+    await postPlanConfigPayload(
+      uid,
+      { plans, theme, accent, bodyweightKg, longevityTests, bureauPauses, deletedTombstones, planUpdatedAt },
+      pinHash
+    );
+    planDirty = false;
   }
 
   return {
@@ -307,6 +442,10 @@ export async function syncCloudState(uid, state) {
     deletedTombstones,
     theme,
     accent,
+    bodyweightKg,
+    longevityTests,
+    bureauPauses,
+    remoteHasPin,
     planUpdatedAt,
     planDirty,
     themeChanged,

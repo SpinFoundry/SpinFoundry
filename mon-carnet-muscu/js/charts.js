@@ -16,13 +16,16 @@ export function buildRingTileHtml(label, sub, valText, ratio, strokeColor, doneF
   const circ = 2 * Math.PI * r;
   const clamped = Math.max(0, Math.min(1, ratio));
   const offset = (circ * (1 - clamped)).toFixed(1);
+  const progressCircle = clamped > 0
+    ? `<circle cx="33" cy="33" r="${r}" fill="none" stroke="${strokeColor}" stroke-width="6"
+            stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset}" />`
+    : '';
   return `
     <div class="ring-tile">
       <div class="ring-svg-wrap">
         <svg viewBox="0 0 66 66">
           <circle cx="33" cy="33" r="${r}" fill="none" stroke="var(--border-strong)" stroke-width="6" />
-          <circle cx="33" cy="33" r="${r}" fill="none" stroke="${strokeColor}" stroke-width="6"
-            stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset}" />
+          ${progressCircle}
         </svg>
         <div class="ring-center">
           <span class="ring-val" style="color:${doneFlag ? 'var(--ok)' : 'var(--text)'};">${esc(valText)}</span>

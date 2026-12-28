@@ -25,7 +25,7 @@ function jsonResponse(data, status = 200, request = null) {
       'Access-Control-Allow-Origin': getAllowedOrigin(request),
       'Vary': 'Origin',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
+      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id, X-Workout-Pin',
       'Cache-Control': 'no-cache'
     }
   });
@@ -47,6 +47,41 @@ function toIsoUtc(val, fallbackIso = null) {
   return parsed.toISOString();
 }
 
+function getRequestPinHash(request) {
+  return String(request?.headers?.get('X-Workout-Pin') || '').trim().toLowerCase();
+}
+
+function parseStoredPlanConfig(raw) {
+  if (!raw || typeof raw !== 'string' || !raw.startsWith('{"v":2')) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return null;
+  }
+}
+
+async function verifyOptionalPin(db, userId, request) {
+  const row = await db
+    .prepare("SELECT custom_gemini_key FROM workout_user_settings WHERE user_id = ?")
+    .bind(userId)
+    .first();
+  const cfg = parseStoredPlanConfig(row?.custom_gemini_key);
+  const storedHash = (typeof cfg?.pinHash === 'string' && /^[a-f0-9]{64}$/i.test(cfg.pinHash))
+    ? cfg.pinHash.toLowerCase()
+    : null;
+  if (!storedHash) return { ok: true, storedHash: null, cfg };
+  const provided = getRequestPinHash(request);
+  if (provided && provided === storedHash) {
+    return { ok: true, storedHash, cfg };
+  }
+  return {
+    ok: false,
+    storedHash,
+    cfg,
+    error: provided ? 'Code PIN incorrect.' : 'Code PIN requis pour accéder à ce compte.'
+  };
+}
+
 export async function onRequestOptions(context) {
   return jsonResponse({ ok: true }, 200, context?.request);
 }
@@ -59,6 +94,11 @@ export async function onRequestGet(context) {
 
   const userId = getUserId(context.request);
   try {
+    const auth = await verifyOptionalPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
+    }
+
     // 1. Fetch workout sessions (up to 2000 = ~10 years at 4 sessions/week)
     const { results: sessions } = await db
       .prepare("SELECT * FROM workout_sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT 2000")
@@ -82,13 +122,11 @@ export async function onRequestGet(context) {
       .bind(userId)
       .first();
 
-    let planConfig = null;
-    if (userSettings?.custom_gemini_key && userSettings.custom_gemini_key.startsWith('{"v":2')) {
-      try {
-        planConfig = JSON.parse(userSettings.custom_gemini_key);
-      } catch (_) {
-        planConfig = null;
-      }
+    let planConfig = parseStoredPlanConfig(userSettings?.custom_gemini_key);
+    if (planConfig) {
+      const hasPin = Boolean(typeof planConfig.pinHash === 'string' && /^[a-f0-9]{64}$/i.test(planConfig.pinHash));
+      const { pinHash: _redacted, ...safeCfg } = planConfig;
+      planConfig = { ...safeCfg, hasPin };
     }
 
     const normSessions = (sessions || []).map((s) => ({
@@ -136,6 +174,11 @@ export async function onRequestPost(context) {
 
   const userId = getUserId(context.request);
   try {
+    const auth = await verifyOptionalPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
+    }
+
     const body = await context.request.json();
     const statements = [];
 
@@ -223,17 +266,28 @@ export async function onRequestPost(context) {
         for (const set of body.sets) {
           const exId = String(set.exercise_id || '').trim().slice(0, 120);
           if (!exId) continue;
+          const rawSetId = (typeof set.id === 'string' && set.id.trim() && set.id.length <= 120) ? set.id.trim() : makeSetFallbackId();
           statements.push(
             db.prepare(`
               INSERT INTO workout_sets (id, session_id, user_id, exercise_id, set_number, weight_kg, reps, is_failure, is_warmup, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET
+                session_id = excluded.session_id,
+                exercise_id = excluded.exercise_id,
+                set_number = excluded.set_number,
+                weight_kg = excluded.weight_kg,
+                reps = excluded.reps,
+                is_failure = excluded.is_failure,
+                is_warmup = excluded.is_warmup,
+                created_at = excluded.created_at
+              WHERE workout_sets.user_id = excluded.user_id OR workout_sets.user_id = 'anonymous_default'
             `).bind(
-              (typeof set.id === 'string' && set.id.trim() && set.id.length <= 120) ? set.id.trim() : makeSetFallbackId(),
+              rawSetId,
               s.id,
               userId,
               exId,
               Math.max(1, parseInt(set.set_number, 10) || 1),
-              parseFloat(set.weight_kg) || 0,
+              Math.max(0, parseFloat(set.weight_kg) || 0),
               Math.max(0, parseInt(set.reps, 10) || 0),
               set.is_failure ? 1 : 0,
               set.is_warmup ? 1 : 0,
@@ -246,8 +300,21 @@ export async function onRequestPost(context) {
 
     // Case 2: Save custom Plan A/B/M & UI preferences inside custom_gemini_key column
     if (body.planConfig && typeof body.planConfig === 'object') {
-      const serializedConfig = JSON.stringify({ v: 2, ...body.planConfig });
-      if (serializedConfig.length > 131072) {
+      const nextCfg = { v: 2, ...body.planConfig };
+      // Preserve existing pinHash unless explicitly setting/clearing via body.pinAction
+      if (body.pinAction === 'set' && typeof body.newPinHash === 'string' && /^[a-f0-9]{64}$/i.test(body.newPinHash)) {
+        nextCfg.pinHash = body.newPinHash.toLowerCase();
+      } else if (body.pinAction === 'clear') {
+        delete nextCfg.pinHash;
+      } else if (auth.storedHash) {
+        nextCfg.pinHash = auth.storedHash;
+      } else {
+        delete nextCfg.pinHash;
+      }
+      delete nextCfg.hasPin;
+      const serializedConfig = JSON.stringify(nextCfg);
+      const byteLen = new TextEncoder().encode(serializedConfig).length;
+      if (byteLen > 131072) {
         return jsonResponse({ error: 'planConfig payload too large' }, 413, context.request);
       }
       statements.push(
@@ -280,23 +347,19 @@ export async function onRequestDelete(context) {
   const userId = getUserId(context.request);
   const url = new URL(context.request.url);
   const sessionId = url.searchParams.get('session_id');
-  const deleteAll = url.searchParams.get('all') === 'true';
 
   try {
+    const auth = await verifyOptionalPin(db, userId, context.request);
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
+    }
+
     if (sessionId) {
       await db.batch([
         db.prepare("DELETE FROM workout_sets WHERE session_id = ? AND user_id = ?").bind(sessionId, userId),
         db.prepare("DELETE FROM workout_sessions WHERE id = ? AND user_id = ?").bind(sessionId, userId)
       ]);
       return jsonResponse({ success: true, deletedSessionId: sessionId }, 200, context.request);
-    }
-
-    if (deleteAll) {
-      await db.batch([
-        db.prepare("DELETE FROM workout_sets WHERE user_id = ?").bind(userId),
-        db.prepare("DELETE FROM workout_sessions WHERE user_id = ?").bind(userId)
-      ]);
-      return jsonResponse({ success: true, allReset: true }, 200, context.request);
     }
 
     return jsonResponse({ error: 'Missing session_id parameter' }, 400, context.request);

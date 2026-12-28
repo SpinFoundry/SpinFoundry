@@ -1,4 +1,5 @@
-const CACHE_NAME = 'mon-carnet-muscu-v27';
+const CACHE_NAME = 'mon-carnet-muscu-v28';
+const SHELL_FETCH_TIMEOUT_MS = 2500;
 const SHELL_ASSETS = [
   '/mon-carnet-muscu/',
   '/mon-carnet-muscu/index.html',
@@ -50,23 +51,29 @@ self.addEventListener('fetch', (event) => {
     || url.pathname.endsWith('/mon-carnet-muscu/app.css');
 
   if (isAppShell) {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            event.waitUntil(
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {})
-            );
-          }
+    event.respondWith((async () => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), SHELL_FETCH_TIMEOUT_MS) : null;
+      try {
+        const response = await fetch(event.request, controller ? { signal: controller.signal } : undefined);
+        if (timer) clearTimeout(timer);
+        if (response && response.ok) {
+          const copy = response.clone();
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {})
+          );
           return response;
-        })
-        .catch(() => caches.match(event.request).then((c) => {
-          if (c) return c;
-          if (event.request.mode === 'navigate') return caches.match('/mon-carnet-muscu/');
-          return Response.error();
-        }))
-    );
+        }
+        const fallback = await caches.match(event.request);
+        return fallback || response;
+      } catch (_) {
+        if (timer) clearTimeout(timer);
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') return caches.match('/mon-carnet-muscu/');
+        return Response.error();
+      }
+    })());
     return;
   }
 

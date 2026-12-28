@@ -45,7 +45,7 @@ export function getSharedAudioContext() {
     sharedAudioCtx = new Ctx();
     sharedAudioMaster = null;
   }
-  if (sharedAudioCtx.state === 'suspended') {
+  if (sharedAudioCtx.state === 'suspended' || sharedAudioCtx.state === 'interrupted') {
     sharedAudioCtx.resume().catch(() => {});
   }
   return sharedAudioCtx;
@@ -56,47 +56,66 @@ export function getSharedAudioContext() {
  * dynamics compressor so cues stay loud and clear in noisy gym environments.
  * Each tuple: [freqHz, offsetSec, durSec, optionalWave, optionalVolume]
  */
-export function playToneSequence(notes, volume = 0.42, type = 'triangle') {
-  if (soundMuted) return;
+export function playToneSequence(notes, volume = 0.42, type = 'triangle', forceAudible = false) {
+  if (soundMuted && !forceAudible) return;
   try {
     const ctx = getSharedAudioContext();
     if (!ctx) return;
-    const dest = ensureAudioGraph(ctx) || ctx.destination;
-    const now = ctx.currentTime;
-    notes.forEach(([freq, offsetSec, durSec, waveOverride, volOverride]) => {
-      const startAt = now + offsetSec;
-      const dur = Math.max(0.03, durSec);
-      const peak = Math.min(0.95, Math.max(0.05, volOverride ?? volume));
-      const wave = waveOverride || type;
+    const schedule = () => {
+      try {
+        const dest = ensureAudioGraph(ctx) || ctx.destination;
+        const now = ctx.currentTime;
+        notes.forEach(([freq, offsetSec, durSec, waveOverride, volOverride]) => {
+          const startAt = now + offsetSec;
+          const dur = Math.max(0.03, durSec);
+          const peak = Math.min(0.95, Math.max(0.05, volOverride ?? volume));
+          const wave = waveOverride || type;
 
-      const osc = ctx.createOscillator();
-      const harmonic = ctx.createOscillator();
-      const env = ctx.createGain();
-      const harmGain = ctx.createGain();
+          const osc = ctx.createOscillator();
+          const harmonic = ctx.createOscillator();
+          const env = ctx.createGain();
+          const harmGain = ctx.createGain();
 
-      osc.type = wave;
-      osc.frequency.setValueAtTime(freq, startAt);
+          osc.type = wave;
+          osc.frequency.setValueAtTime(freq, startAt);
 
-      // Subtle upper harmonic makes tiny phone speakers cut through ambient noise
-      harmonic.type = 'sine';
-      harmonic.frequency.setValueAtTime(freq * 2, startAt);
-      harmGain.gain.setValueAtTime(0.32, startAt);
+          // Subtle upper harmonic makes tiny phone speakers cut through ambient noise
+          harmonic.type = 'sine';
+          harmonic.frequency.setValueAtTime(freq * 2, startAt);
+          harmGain.gain.setValueAtTime(0.32, startAt);
 
-      env.gain.setValueAtTime(0.001, startAt);
-      env.gain.linearRampToValueAtTime(peak, startAt + 0.008);
-      env.gain.setValueAtTime(peak * 0.9, startAt + dur * 0.55);
-      env.gain.exponentialRampToValueAtTime(0.001, startAt + dur);
+          env.gain.setValueAtTime(0.001, startAt);
+          env.gain.linearRampToValueAtTime(peak, startAt + 0.008);
+          env.gain.setValueAtTime(peak * 0.9, startAt + dur * 0.55);
+          env.gain.exponentialRampToValueAtTime(0.001, startAt + dur);
 
-      osc.connect(env);
-      harmonic.connect(harmGain);
-      harmGain.connect(env);
-      env.connect(dest);
+          osc.connect(env);
+          harmonic.connect(harmGain);
+          harmGain.connect(env);
+          env.connect(dest);
 
-      osc.start(startAt);
-      harmonic.start(startAt);
-      osc.stop(startAt + dur + 0.02);
-      harmonic.stop(startAt + dur + 0.02);
-    });
+          osc.onended = () => {
+            try {
+              osc.disconnect();
+              harmonic.disconnect();
+              harmGain.disconnect();
+              env.disconnect();
+            } catch (_) {}
+          };
+
+          osc.start(startAt);
+          harmonic.start(startAt);
+          osc.stop(startAt + dur + 0.02);
+          harmonic.stop(startAt + dur + 0.02);
+        });
+      } catch (_) {}
+    };
+
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+      ctx.resume().then(schedule).catch(schedule);
+    } else {
+      schedule();
+    }
   } catch (_) {}
 }
 
@@ -105,14 +124,14 @@ export function playShortCueBeep(freq = 880) {
   playToneSequence([[freq, 0, 0.14, 'triangle', 0.42]], 0.42, 'triangle');
 }
 
-export function playCountdownTick(secLeft = 3) {
+export function playCountdownTick(secLeft = 3, forceAudible = false) {
   try { if (navigator.vibrate) navigator.vibrate(secLeft === 1 ? 95 : 65); } catch (_) {}
   const freq = secLeft === 1 ? 1318.51 : (secLeft === 2 ? 1046.5 : 880);
   const dur = secLeft === 1 ? 0.18 : 0.14;
   playToneSequence([
     [freq, 0, dur, 'square', 0.34],
     [freq, 0, dur + 0.02, 'triangle', 0.48]
-  ], 0.48, 'triangle');
+  ], 0.48, 'triangle', forceAudible);
 }
 
 export function playGoBeep() {
@@ -145,7 +164,7 @@ export function playExerciseCompleteChime() {
   ], 0.62, 'triangle');
 }
 
-export function playTimerDoneFeedback() {
+export function playTimerDoneFeedback(forceAudible = false) {
   try {
     if (navigator.vibrate) navigator.vibrate([220, 80, 220, 80, 340]);
   } catch (_) {}
@@ -157,17 +176,17 @@ export function playTimerDoneFeedback() {
     [1318.51, 0.22, 0.14, 'square', 0.26],
     [1567.98, 0.44, 0.60, 'triangle', 0.68],
     [2093.00, 0.44, 0.56, 'sine', 0.44]
-  ], 0.64, 'triangle');
+  ], 0.64, 'triangle', forceAudible);
 }
 
 export function playTestTimerSequence() {
   testSeqTimers.forEach((id) => clearTimeout(id));
   testSeqTimers = [];
   unlockAudioAndSpeech();
-  testSeqTimers.push(setTimeout(() => playCountdownTick(3), 0));
-  testSeqTimers.push(setTimeout(() => playCountdownTick(2), 650));
-  testSeqTimers.push(setTimeout(() => playCountdownTick(1), 1300));
-  testSeqTimers.push(setTimeout(() => playTimerDoneFeedback(), 1950));
+  testSeqTimers.push(setTimeout(() => playCountdownTick(3, true), 0));
+  testSeqTimers.push(setTimeout(() => playCountdownTick(2, true), 650));
+  testSeqTimers.push(setTimeout(() => playCountdownTick(1, true), 1300));
+  testSeqTimers.push(setTimeout(() => playTimerDoneFeedback(true), 1950));
 }
 
 export function cleanSpeechName(raw) {
@@ -233,14 +252,20 @@ export function speakText(text, ttsEnabled, delayMs = 0) {
     try {
       const synth = window.speechSynthesis;
       synth.cancel();
-      const utter = new SpeechSynthesisUtterance(String(text));
-      utter.lang = 'fr-FR';
-      const voice = pickFrenchVoice();
-      if (voice) utter.voice = voice;
-      utter.rate = 1.04;
-      utter.pitch = 1.0;
-      utter.volume = 1.0;
-      synth.speak(utter);
+      // Small 45ms gap prevents Chrome Android / Safari from silently dropping utterances after cancel()
+      pendingSpeechTimer = setTimeout(() => {
+        pendingSpeechTimer = null;
+        try {
+          const utter = new SpeechSynthesisUtterance(String(text));
+          utter.lang = 'fr-FR';
+          const voice = pickFrenchVoice();
+          if (voice) utter.voice = voice;
+          utter.rate = 1.04;
+          utter.pitch = 1.0;
+          utter.volume = 1.0;
+          synth.speak(utter);
+        } catch (_) {}
+      }, 45);
     } catch (_) {}
   };
   if (delayMs > 0) {

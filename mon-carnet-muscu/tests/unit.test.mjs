@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 import {
   DEFAULT_PLANS,
+  BUREAU_PAUSE_ROUTINE,
+  CARDIO_LIBRE_CATALOG,
+  LONGEVITY_TESTS_CATALOG,
   cloneDefaultPlans,
   hydratePlanDefaults,
   findPlanExercise,
@@ -25,7 +28,10 @@ import {
   computeExerciseOverloadAlert,
   computeCrossSessionRecoveryAlert,
   computeMonthlyReport,
-  formatMonthlyReportText
+  formatMonthlyReportText,
+  getLocalCalendarDaysBetween,
+  evaluateLongevitySnapshot,
+  computeSymmetrySummary
 } from '../js/engine.js';
 
 import {
@@ -46,7 +52,9 @@ import {
 } from '../js/sync.js';
 
 import {
+  onRequestGet,
   onRequestPost,
+  onRequestDelete,
   onRequestOptions
 } from '../../functions/api/workouts.js';
 
@@ -82,10 +90,16 @@ test('plans.js — Hip Thrust ordered before Leg Ext/Curl, Ext Rot in Socle, Dip
   assert.equal(resolvedNeutral.isAssisted, false);
 });
 
-test('plans.js — hydratePlanDefaults respects user deletions once migrationVersion >= 1', () => {
+test('plans.js — hydratePlanDefaults respects user deletions once migrationVersion >= 2 & promotes #18 thoracic', () => {
   const plans = cloneDefaultPlans();
   hydratePlanDefaults(plans);
-  assert.equal(plans.migrationVersion, 1);
+  assert.equal(plans.migrationVersion, 2);
+
+  const thor = plans.M.exercises.find((e) => e.id === 'm_18_thoracic_ext');
+  assert.equal(thor.priority, 'Socle');
+  assert.ok(BUREAU_PAUSE_ROUTINE.steps.length >= 10);
+  assert.ok(CARDIO_LIBRE_CATALOG.some((c) => c.id === 'cardio_libre_vo2_z5'));
+  assert.equal(LONGEVITY_TESTS_CATALOG.length, 6);
 
   // User deletes Hip Thrust and Pont fessier deliberately
   plans.B.exercises = plans.B.exercises.filter((e) => e.id !== 'b_hip_thrust_opt');
@@ -125,13 +139,13 @@ test('engine.js — normalized session deltaPct ignores skipped options & Single
     { id: '2', session_id: 's1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sessions[0].started_at },
     { id: '3', session_id: 's1', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sessions[0].started_at },
     { id: '4', session_id: 's1', exercise_id: 'a_leg_press', set_number: 1, weight_kg: 120, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
-    { id: '5', session_id: 's1', exercise_id: 'a_preacher_curl_opt', set_number: 1, weight_kg: 25, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
-    { id: '6', session_id: 's1', exercise_id: 'a_preacher_curl_opt', set_number: 2, weight_kg: 25, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
-    // Session 2: Incline Press improved to 52.5x10 (x3), switched to Single Leg Press 60x12, skipped Preacher Curl
+    { id: '5', session_id: 's1', exercise_id: 'a_leg_curl_opt', set_number: 1, weight_kg: 45, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
+    { id: '6', session_id: 's1', exercise_id: 'a_leg_curl_opt', set_number: 2, weight_kg: 45, reps: 12, is_warmup: 0, created_at: sessions[0].started_at },
+    // Session 2: Incline Press improved to 52.5x10 (x3), switched to Single Leg Press 60x12, skipped Leg Curl Option
     { id: '7', session_id: 's2', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 52.5, reps: 10, is_warmup: 0, created_at: sessions[1].started_at },
     { id: '8', session_id: 's2', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 52.5, reps: 10, is_warmup: 0, created_at: sessions[1].started_at },
     { id: '9', session_id: 's2', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 52.5, reps: 10, is_warmup: 0, created_at: sessions[1].started_at },
-    { id: '10', session_id: 's2', exercise_id: 'a_single_leg_press', set_number: 1, weight_kg: 60, reps: 12, is_warmup: 0, created_at: sessions[1].started_at }
+    { id: '10', session_id: 's2', exercise_id: 'a_leg_press_single', set_number: 1, weight_kg: 60, reps: 12, is_warmup: 0, created_at: sessions[1].started_at }
   ];
 
   const { insights } = computeChronologicalSessionInsights(plans, sessions, sets);
@@ -154,7 +168,7 @@ test('engine.js — 14-day A↔B cadence does NOT trigger reprise when B was don
   ];
 
   const advice = analyzeExerciseProgression(sessions, sets, plans, 'a_incline_press');
-  assert.notEqual(advice.status, 'Reprise', 'Normal 1x/week A/B alternation must not trigger reprise');
+  assert.notEqual(advice.status, 'Reprise douce', 'Normal 1x/week A/B alternation must not trigger reprise');
   assert.equal(advice.status, 'Prêt à monter');
   assert.equal(advice.suggestedReps, 10, 'Reps should reset to repMin when weight increases');
   assert.ok(advice.suggestedWeight > 50, 'Weight should increase above 50 kg');
@@ -272,7 +286,7 @@ test('engine.js — weekly goals calibrated for 1-2x/wk & cardio status & bucket
   assert.equal(cardio.status, 'ok');
   assert.equal(cardio.lastCardioMin, 12);
 
-  const buckets = computeTimeSeriesBuckets([s1, s2], sets, plans, { granularity: 'week', scope: 'all', now });
+  const buckets = computeTimeSeriesBuckets([s1, s2], sets, plans, { granularity: 'week', scope: 'all', nowMs: now.getTime() });
   assert.equal(buckets.length, 12);
   assert.equal(buckets[buckets.length - 1].sessions, 2);
 
@@ -403,6 +417,64 @@ test('engine.js — computeMonthlyReport aggregates attendance, top progressions
   assert.ok(txt.includes('Décembre 2026') && txt.includes('1 W/bpm'));
 });
 
+test('engine.js — Chantier A & C: pain auto-clear, band/carry feel, local calendar days, Longevity & Symmetry', () => {
+  const plans = cloneDefaultPlans();
+  const now = new Date('2026-12-27T18:00:00Z').getTime();
+
+  // Yesterday 20:00 -> today 18:00 must be 1 local calendar day (not 0)
+  const yestEvening = new Date(2026, 11, 26, 20, 0, 0).toISOString();
+  const todayAfternoon = new Date(2026, 11, 27, 18, 0, 0).getTime();
+  assert.equal(getLocalCalendarDaysBetween(yestEvening, todayAfternoon), 1);
+
+  // Pain 6 days ago on a_incline_press followed by clean session 2 days ago -> recentPain auto-clears!
+  const sOldPain = {
+    id: 'p_old', name: 'Séance A', started_at: new Date(now - 6 * 86400e3).toISOString(), ended_at: new Date(now - 6 * 86400e3).toISOString(),
+    duration_seconds: 3000, notes: JSON.stringify({ plan: 'A', exoFeel: { a_incline_press: 'pain' } })
+  };
+  const sNewClean = {
+    id: 'p_clean', name: 'Séance A', started_at: new Date(now - 2 * 86400e3).toISOString(), ended_at: new Date(now - 2 * 86400e3).toISOString(),
+    duration_seconds: 3000, notes: JSON.stringify({ plan: 'A' })
+  };
+  const setsClear = [
+    { id: 'pc1', session_id: 'p_old', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sOldPain.ended_at },
+    { id: 'pc2', session_id: 'p_clean', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sNewClean.ended_at }
+  ];
+  const ctxClear = buildOverloadContext([sOldPain, sNewClean], setsClear, plans, now);
+  assert.equal(ctxClear.shoulderHigh.recentPain, null, 'Pain alert must clear after a newer clean session');
+
+  // Band pain on b_ext_rot_opt freezes progression
+  const sBandPain = {
+    id: 'bp_1', name: 'Séance B', started_at: new Date(now - 3 * 86400e3).toISOString(),
+    duration_seconds: 3000, notes: JSON.stringify({ plan: 'B', exoFeel: { b_ext_rot_opt: 'pain' } })
+  };
+  const bpSets = [
+    { id: 'b1', session_id: 'bp_1', exercise_id: 'b_ext_rot_opt', set_number: 1, weight_kg: 2, reps: 15, is_warmup: 0, created_at: sBandPain.started_at },
+    { id: 'b2', session_id: 'bp_1', exercise_id: 'b_ext_rot_opt', set_number: 2, weight_kg: 2, reps: 15, is_warmup: 0, created_at: sBandPain.started_at }
+  ];
+  const bandAdvice = analyzeExerciseProgression([sBandPain], bpSets, plans, 'b_ext_rot_opt');
+  assert.equal(bandAdvice.status, 'Vigilance');
+  assert.equal(bandAdvice.suggestedWeight, 1);
+
+  // Longevity Passport evaluation
+  const snap = evaluateLongevitySnapshot({
+    date: '2026-12-27T10:00:00Z',
+    values: { dead_hang_sec: 62, carry_pct_bw: 30, srt_score: 7 }
+  }, 90);
+  assert.equal(snap.measuredCount, 3);
+  assert.equal(snap.greenCount, 2);
+  assert.equal(snap.goldCount, 1);
+
+  // L/R Symmetry summary
+  const sym = computeSymmetrySummary([
+    { id: 'sy1', started_at: new Date(now - 5 * 86400e3).toISOString(), notes: JSON.stringify({ plan: 'A', exoSym: { a_side_plank: 'r_weak', a_pallof_press: 'eq' } }) },
+    { id: 'sy2', started_at: new Date(now - 1 * 86400e3).toISOString(), notes: JSON.stringify({ plan: 'A', exoSym: { a_side_plank: 'eq' } }) }
+  ], plans, 90, now);
+  assert.equal(sym.totalTagged, 3);
+  assert.equal(sym.balancedCount, 2);
+  assert.equal(sym.rightWeakCount, 1);
+  assert.equal(sym.balancedPct, 67);
+});
+
 /* ═══════════════════════════════════════════════
    3. AUDIO & TIMED SEQUENCES
    ═══════════════════════════════════════════════ */
@@ -516,7 +588,7 @@ test('sync.js — syncCloudState pushes offline edits, merges newer remote edits
         { id: 'st_rw_old', session_id: 'sess_remote_win', exercise_id: 'b_leg_curl', set_number: 1, weight_kg: 40, reps: 10, is_warmup: 0, created_at: '2026-12-02T10:15:00Z' }
       ],
       pendingDeletes: [],
-      pendingUpserts: ['sess_edit'],
+      pendingUpserts: ['sess_edit', 'sess_remote_win'],
       deletedTombstones: [],
       theme: 'dark',
       accent: '#3b82f6',
@@ -524,7 +596,8 @@ test('sync.js — syncCloudState pushes offline edits, merges newer remote edits
       planDirty: false
     });
 
-    assert.equal(posted.some((p) => p.session?.id === 'sess_edit'), true, 'Offline edited session must be uploaded');
+    assert.equal(posted.some((p) => p.session?.id === 'sess_edit'), true, 'Newer offline edit must be uploaded');
+    assert.equal(posted.some((p) => p.session?.id === 'sess_remote_win'), false, 'Stale offline edit in pendingUpserts must NOT overwrite newer remote D1 session');
     assert.deepEqual(merged.pendingUpserts, []);
     assert.equal(merged.sessions.some((s) => s.id === 'sess_deleted'), false, 'Tombstoned session must not resurrect');
     const rw = merged.sessions.find((s) => s.id === 'sess_remote_win');
@@ -539,7 +612,7 @@ test('sync.js — syncCloudState pushes offline edits, merges newer remote edits
 /* ═══════════════════════════════════════════════
    6. CLOUDFLARE PAGES FUNCTION API HARDENING
    ═══════════════════════════════════════════════ */
-function makeMockD1(existingOwnerById = {}) {
+function makeMockD1(existingOwnerById = {}, storedSettingsByUser = {}) {
   const executed = [];
   return {
     executed,
@@ -555,6 +628,9 @@ function makeMockD1(existingOwnerById = {}) {
           if (sql.includes('SELECT user_id FROM workout_sessions')) {
             const owner = existingOwnerById[this.args[0]];
             return owner ? { user_id: owner } : null;
+          }
+          if (sql.includes('FROM workout_user_settings')) {
+            return storedSettingsByUser[this.args[0]] || null;
           }
           return null;
         },
@@ -623,6 +699,44 @@ test('workouts.js API — validation, anonymous transfer, 409 isolation, CORS', 
     })
   });
   assert.equal(conflictRes.status, 409);
+
+  // Optional PIN auth: 401 without PIN, 200 with valid X-Workout-Pin, pinHash redacted from GET
+  const fakeHash = 'a'.repeat(64);
+  const dbPin = makeMockD1({}, {
+    usr_florian: {
+      default_rest_seconds: 90,
+      custom_gemini_key: JSON.stringify({ v: 2, pinHash: fakeHash, theme: 'dark' }),
+      updated_at: '2026-12-27'
+    }
+  });
+  const unauthRes = await onRequestGet({
+    env: { DB: dbPin },
+    request: new Request('https://spinfoundry.pages.dev/api/workouts', {
+      headers: { 'X-User-Id': 'usr_florian' }
+    })
+  });
+  assert.equal(unauthRes.status, 401);
+
+  const authRes = await onRequestGet({
+    env: { DB: dbPin },
+    request: new Request('https://spinfoundry.pages.dev/api/workouts', {
+      headers: { 'X-User-Id': 'usr_florian', 'X-Workout-Pin': fakeHash }
+    })
+  });
+  assert.equal(authRes.status, 200);
+  const authJson = await authRes.json();
+  assert.equal(authJson.planConfig.hasPin, true);
+  assert.equal(authJson.planConfig.pinHash, undefined, 'pinHash must never leak in GET response');
+
+  // Mass-delete ?all=true removed -> returns 400
+  const delAllRes = await onRequestDelete({
+    env: { DB: dbPin },
+    request: new Request('https://spinfoundry.pages.dev/api/workouts?all=true', {
+      method: 'DELETE',
+      headers: { 'X-User-Id': 'usr_florian', 'X-Workout-Pin': fakeHash }
+    })
+  });
+  assert.equal(delAllRes.status, 400);
 });
 
 /* ═══════════════════════════════════════════════

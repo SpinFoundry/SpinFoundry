@@ -60,15 +60,190 @@ export const MINUTES_EXERCISE_IDS = new Set([
   'a_cardio_z2_opt',
   'b_cardio_z2_opt',
   'a_cardio_stairs_opt',
-  'b_cardio_stairs_opt'
+  'b_cardio_stairs_opt',
+  'cardio_libre_bike',
+  'cardio_libre_rower',
+  'cardio_libre_walk',
+  'cardio_libre_stairs',
+  'cardio_libre_swim',
+  'cardio_libre_vo2_z5'
 ]);
 
 export const CARDIO_EXERCISE_IDS = new Set([
   'a_cardio_z2_opt',
   'b_cardio_z2_opt',
   'a_cardio_stairs_opt',
-  'b_cardio_stairs_opt'
+  'b_cardio_stairs_opt',
+  'cardio_libre_bike',
+  'cardio_libre_rower',
+  'cardio_libre_walk',
+  'cardio_libre_stairs',
+  'cardio_libre_swim',
+  'cardio_libre_vo2_z5'
 ]);
+
+export const BUREAU_PAUSE_ROUTINE = {
+  id: 'bureau_pause_4m',
+  name: 'Pause Bureau (4 min)',
+  steps: [
+    { kind: 'prep', badge: 'PRÊT', sub: 'Levez-vous loin de l’écran, épaules basses...', sec: 4, speech: 'Pause bureau 4 minutes. Levez-vous, en place !', sound: 'prep' },
+    { kind: 'hold', badge: '1/4 · THORAX', sub: 'Mains sur dossier/bureau : extension thoracique douce, fessiers serrés', sec: 45, speech: 'Extension thoracique sur le bureau, 45 secondes. Respirez ample.', sound: 'go' },
+    { kind: 'switch', badge: 'SUIVANT', sub: 'Debout, grandissez la nuque...', sec: 5, speech: 'Suivant : rétractions cervicales.', sound: 'switch' },
+    { kind: 'hold', badge: '2/4 · NUQUE', sub: 'Chin tucks lents : rentrez le menton sans baisser la tête (auto-grandissement)', sec: 40, speech: 'Rétractions cervicales lentes, 40 secondes.', sound: 'go' },
+    { kind: 'switch', badge: 'SUIVANT', sub: 'Face au mur, pied avant à 10 cm...', sec: 5, speech: 'Suivant : mobilité chevilles.', sound: 'switch' },
+    { kind: 'hold', badge: '3/4 · CHEVILLE G', sub: 'Genou gauche vers le mur en gardant le talon plaqué au sol', sec: 30, speech: 'Cheville gauche, 30 secondes.', sound: 'go' },
+    { kind: 'switch', badge: 'CHANGER', sub: 'Changez de pied...', sec: 4, speech: 'Changez de cheville.', sound: 'switch' },
+    { kind: 'hold', badge: '3/4 · CHEVILLE D', sub: 'Genou droit vers le mur, talon collé au sol', sec: 30, speech: 'Cheville droite, 30 secondes.', sound: 'go' },
+    { kind: 'switch', badge: 'SUIVANT', sub: 'Fente debout douce, bassin en rétroversion...', sec: 5, speech: 'Dernier : ouverture des hanches.', sound: 'switch' },
+    { kind: 'hold', badge: '4/4 · HANCHE G', sub: 'Fessier gauche serré, bassin neutre sans creuser L5-S1', sec: 30, speech: 'Ouverture hanche gauche, 30 secondes.', sound: 'go' },
+    { kind: 'switch', badge: 'CHANGER', sub: 'Changez de côté...', sec: 4, speech: 'Changez de jambe.', sound: 'switch' },
+    { kind: 'hold', badge: '4/4 · HANCHE D', sub: 'Fessier droit serré, étirement doux du psoas', sec: 30, speech: 'Ouverture hanche droite, 30 secondes.', sound: 'go' }
+  ]
+};
+
+export const CARDIO_LIBRE_CATALOG = [
+  {
+    id: 'cardio_libre_bike',
+    name: 'Vélo / Ergocycle Zone 2',
+    label: '🚴 Vélo Z2',
+    mode: 'z2',
+    defaultMin: 35,
+    chain: 'cardio',
+    isCardio: true,
+    isMinutes: true,
+    isTimed: true,
+    cue: 'Allure conversationnelle (Zone 2, ~65–75 % FCmax), cadence fluide 75–90 rpm.'
+  },
+  {
+    id: 'cardio_libre_walk',
+    name: 'Marche inclinée / Rapide Zone 2',
+    label: '🚶 Marche Z2',
+    mode: 'z2',
+    defaultMin: 40,
+    chain: 'cardio',
+    isCardio: true,
+    isMinutes: true,
+    isTimed: true,
+    cue: 'Marche active ou tapis incliné 6–10 %, zéro impact L5-S1, respiration nasale possible.'
+  },
+  {
+    id: 'cardio_libre_rower',
+    name: 'Rameur Zone 2',
+    label: '🚣 Rameur Z2',
+    mode: 'z2',
+    defaultMin: 25,
+    chain: 'cardio',
+    isCardio: true,
+    isMinutes: true,
+    isTimed: true,
+    cue: 'Dos neutre gainé, poussée jambes d’abord, amplitude contrôlée sur l’épaule droite.'
+  },
+  {
+    id: 'cardio_libre_stairs',
+    name: 'Machine Escalier Zone 2',
+    label: '🪜 Escalier Z2',
+    mode: 'z2',
+    defaultMin: 20,
+    chain: 'cardio',
+    isCardio: true,
+    isMinutes: true,
+    isTimed: true,
+    cue: 'Buste droit, appui léger sur les mains, cadence régulière.'
+  },
+  {
+    id: 'cardio_libre_swim',
+    name: 'Natation / Cardio doux',
+    label: '🏊 Natation',
+    mode: 'z2',
+    defaultMin: 30,
+    chain: 'cardio',
+    isCardio: true,
+    isMinutes: true,
+    isTimed: true,
+    cue: 'Décompression axiale idéale L5-S1 ; dosez l’amplitude arrière sur l’épaule droite.'
+  },
+  {
+    id: 'cardio_libre_vo2_z5',
+    name: 'VO2max Z5 (4 × 3 min sans impact)',
+    label: '🔥 VO2max 4×3m',
+    mode: 'z5',
+    defaultMin: 20,
+    chain: 'cardio',
+    isCardio: true,
+    isMinutes: true,
+    isTimed: true,
+    cue: 'Protocole norvégien adapté sans impact (vélo/rameur/escalier) : 4 × 3 min soutenues (RPE 8–9) / 2 min récup facile. 1× toutes les 1–2 sem.'
+  }
+];
+
+export const LONGEVITY_TESTS_CATALOG = [
+  {
+    id: 'dead_hang_sec',
+    title: 'Dead Hang actif',
+    pillar: 'Grip & Épaules',
+    unit: 's',
+    targetText: 'Cible : ≥ 45 s (or ≥ 60 s)',
+    green: 45,
+    gold: 60,
+    higherIsBetter: true,
+    hint: 'Suspension propre épaules engagées (sans pincement épaule droite).'
+  },
+  {
+    id: 'carry_pct_bw',
+    title: 'Suitcase Carry (40 s / côté)',
+    pillar: 'Grip & L5-S1',
+    unit: '% PDC',
+    targetText: 'Cible : ≥ 25 % PDC (or ≥ 35 %)',
+    green: 25,
+    gold: 35,
+    higherIsBetter: true,
+    hint: 'Charge tenue 40 s proprement par main ÷ votre poids corporel (ex. 24 kg à 90 kg ≈ 27 %).'
+  },
+  {
+    id: 'balance_eyes_closed_sec',
+    title: 'Équilibre unipodal yeux fermés',
+    pillar: 'Proprioception',
+    unit: 's',
+    targetText: 'Cible : ≥ 20 s (or ≥ 35 s)',
+    green: 20,
+    gold: 35,
+    higherIsBetter: true,
+    hint: 'Notez le moins bon des deux côtés (G ou D), pieds nus, yeux fermés.'
+  },
+  {
+    id: 'srt_score',
+    title: 'Sitting-Rising Test (SRT)',
+    pillar: 'Mobilité globale',
+    unit: '/10',
+    targetText: 'Cible : ≥ 8/10 (or 9–10/10)',
+    green: 8,
+    gold: 9,
+    higherIsBetter: true,
+    hint: 'S’asseoir au sol puis se relever (-1 pt par main/genou posé, -0,5 pt par perte d’équilibre).'
+  },
+  {
+    id: 'ankle_ktw_cm',
+    title: 'Knee-to-Wall (Cheville min G/D)',
+    pillar: 'Chevilles',
+    unit: 'cm',
+    targetText: 'Cible : ≥ 9 cm (or ≥ 11 cm)',
+    green: 9,
+    gold: 11,
+    higherIsBetter: true,
+    hint: 'Distance gros orteil–mur genou touchant le mur, talon collé (notez le côté le plus raide).'
+  },
+  {
+    id: 'side_plank_sym_pct',
+    title: 'Symétrie Planche latérale G/D',
+    pillar: 'Bouclier L5-S1',
+    unit: '%',
+    targetText: 'Cible : ≥ 90 % (écart < 10 %)',
+    green: 90,
+    gold: 95,
+    higherIsBetter: true,
+    hint: 'Ratio côté faible / côté fort × 100 (ex. 40 s / 42 s = 95 %).'
+  }
+];
 
 export const NO_PROGRESS_EXERCISE_IDS = new Set([
   'm_e1_hop',
@@ -94,7 +269,7 @@ export const MAX_SEC_BY_EXERCISE_ID = {
   m_12b_pseudo_planche_lean: 30
 };
 
-export const CURRENT_PLAN_MIGRATION_VERSION = 1;
+export const CURRENT_PLAN_MIGRATION_VERSION = 2;
 
 export const DEFAULT_PLANS = {
   A: {
@@ -771,7 +946,7 @@ export const DEFAULT_PLANS = {
         name: 'Extension thoracique',
         block: '#18',
         stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10,5–12 min complet / ~7–8 min rush)',
-        priority: 'Option',
+        priority: 'Socle',
         chain: 'epaules',
         sets: 2, repMin: 6, repMax: 8, restSec: 20, noProgress: true,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: true,
@@ -891,6 +1066,16 @@ export function hydratePlanDefaults(plans) {
   // Versioned one-time structural migrations so user deletions/customizations are never overwritten later!
   const currentVer = Number(plans.migrationVersion) || 0;
   if (currentVer >= CURRENT_PLAN_MIGRATION_VERSION) {
+    return;
+  }
+
+  // Migration v1 -> v2 (non-destructive): promote #18 Extension thoracique to Socle if present
+  if (currentVer === 1) {
+    const curThoracic = (plans.M?.exercises || []).find((e) => e.id === 'm_18_thoracic_ext');
+    if (curThoracic && curThoracic.priority === 'Option') {
+      curThoracic.priority = 'Socle';
+    }
+    plans.migrationVersion = CURRENT_PLAN_MIGRATION_VERSION;
     return;
   }
 
@@ -1163,7 +1348,7 @@ export function inferPlanFromName(name) {
 }
 
 export function parseSessionMeta(session) {
-  if (!session) return { plan: null, sauna: false, options: false, text: '', cardioBpm: {}, exoFeel: {}, updatedAt: 0 };
+  if (!session) return { plan: null, sauna: false, options: false, text: '', cardioBpm: {}, exoFeel: {}, exoSym: {}, updatedAt: 0 };
   const raw = session.notes || '';
   if (raw.startsWith('{')) {
     try {
@@ -1174,6 +1359,9 @@ export function parseSessionMeta(session) {
       const exoFeel = (parsed.exoFeel && typeof parsed.exoFeel === 'object' && !Array.isArray(parsed.exoFeel))
         ? parsed.exoFeel
         : {};
+      const exoSym = (parsed.exoSym && typeof parsed.exoSym === 'object' && !Array.isArray(parsed.exoSym))
+        ? parsed.exoSym
+        : {};
       return {
         plan: parsed.plan || inferPlanFromName(session.name),
         sauna: Boolean(parsed.sauna),
@@ -1181,6 +1369,7 @@ export function parseSessionMeta(session) {
         text: parsed.text || '',
         cardioBpm,
         exoFeel,
+        exoSym,
         updatedAt: Number(parsed.updatedAt) || 0
       };
     } catch (_) { /* fallback below */ }
@@ -1192,6 +1381,7 @@ export function parseSessionMeta(session) {
     text: raw,
     cardioBpm: {},
     exoFeel: {},
+    exoSym: {},
     updatedAt: 0
   };
 }
@@ -1310,6 +1500,8 @@ export function formatRest(sec) {
 }
 
 export function findPlanExercise(plans, exerciseId) {
+  const libreCardio = CARDIO_LIBRE_CATALOG.find((c) => c.id === exerciseId);
+  if (libreCardio) return libreCardio;
   for (const pKey of ['A', 'B', 'M']) {
     const list = plans?.[pKey]?.exercises || [];
     for (const ex of list) {
