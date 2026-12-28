@@ -90,10 +90,15 @@ test('plans.js — Hip Thrust ordered before Leg Ext/Curl, Ext Rot in Socle, Dip
   assert.equal(resolvedNeutral.isAssisted, false);
 });
 
-test('plans.js — hydratePlanDefaults respects user deletions once migrationVersion >= 2 & promotes #18 thoracic', () => {
+test('plans.js — hydratePlanDefaults respects user deletions once migrationVersion >= 3 & promotes #18 thoracic + calf raise B', () => {
   const plans = cloneDefaultPlans();
   hydratePlanDefaults(plans);
-  assert.equal(plans.migrationVersion, 2);
+  assert.equal(plans.migrationVersion, 3);
+
+  const calf = plans.B.exercises.find((e) => e.id === 'b_calf_raise_opt');
+  assert.ok(calf, 'Machine mollets must exist in Séance B');
+  assert.equal(calf.priority, 'Option');
+  assert.equal(calf.chain, 'jambes');
 
   const thor = plans.M.exercises.find((e) => e.id === 'm_18_thoracic_ext');
   assert.equal(thor.priority, 'Socle');
@@ -101,12 +106,13 @@ test('plans.js — hydratePlanDefaults respects user deletions once migrationVer
   assert.ok(CARDIO_LIBRE_CATALOG.some((c) => c.id === 'cardio_libre_vo2_z5'));
   assert.equal(LONGEVITY_TESTS_CATALOG.length, 6);
 
-  // User deletes Hip Thrust and Pont fessier deliberately
-  plans.B.exercises = plans.B.exercises.filter((e) => e.id !== 'b_hip_thrust_opt');
+  // User deletes Hip Thrust, Machine mollets and Pont fessier deliberately
+  plans.B.exercises = plans.B.exercises.filter((e) => e.id !== 'b_hip_thrust_opt' && e.id !== 'b_calf_raise_opt');
   plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge');
 
   hydratePlanDefaults(plans);
   assert.equal(plans.B.exercises.some((e) => e.id === 'b_hip_thrust_opt'), false);
+  assert.equal(plans.B.exercises.some((e) => e.id === 'b_calf_raise_opt'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_09b_glute_bridge'), false);
 });
 

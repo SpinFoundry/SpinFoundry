@@ -269,7 +269,7 @@ export const MAX_SEC_BY_EXERCISE_ID = {
   m_12b_pseudo_planche_lean: 30
 };
 
-export const CURRENT_PLAN_MIGRATION_VERSION = 2;
+export const CURRENT_PLAN_MIGRATION_VERSION = 3;
 
 export const DEFAULT_PLANS = {
   A: {
@@ -544,6 +544,18 @@ export const DEFAULT_PLANS = {
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Garder les hanches calées sans cambrer le bas du dos sur les dernières reps.',
         note: 'Coussin : '
+      },
+      {
+        id: 'b_calf_raise_opt',
+        name: 'Machine mollets',
+        block: 'OPTION (+4 min)',
+        stage: 'ÉTAPE 1 — SALLE MACHINES',
+        priority: 'Option',
+        chain: 'jambes',
+        sets: 3, repMin: 12, repMax: 15, restSec: 60,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Amplitude complète (bon étirement en bas, pause 1 s en bas et 1 s en haut, zéro rebond) — renforce mollets/soléaire et mobilité de cheville.',
+        note: 'Optionnel · Siège : '
       },
       {
         id: 'b_uni_row',
@@ -1069,11 +1081,29 @@ export function hydratePlanDefaults(plans) {
     return;
   }
 
-  // Migration v1 -> v2 (non-destructive): promote #18 Extension thoracique to Socle if present
-  if (currentVer === 1) {
-    const curThoracic = (plans.M?.exercises || []).find((e) => e.id === 'm_18_thoracic_ext');
-    if (curThoracic && curThoracic.priority === 'Option') {
-      curThoracic.priority = 'Socle';
+  const insertCalfRaiseB = () => {
+    const listBRef = plans.B?.exercises;
+    if (!Array.isArray(listBRef) || listBRef.some((e) => e.id === 'b_calf_raise_opt')) return;
+    const defCalf = DEFAULT_PLANS.B.exercises.find((e) => e.id === 'b_calf_raise_opt');
+    if (!defCalf) return;
+    const legCurlIdx = listBRef.findIndex((e) => e.id === 'b_leg_curl');
+    const stage2Idx = listBRef.findIndex((e) => (e.stage || '').includes('ÉTAPE 2'));
+    const copy = JSON.parse(JSON.stringify(defCalf));
+    if (legCurlIdx !== -1) listBRef.splice(legCurlIdx + 1, 0, copy);
+    else if (stage2Idx !== -1) listBRef.splice(stage2Idx, 0, copy);
+    else listBRef.push(copy);
+  };
+
+  // Incremental non-destructive migrations for already-migrated plans (v1/v2 -> v3)
+  if (currentVer >= 1) {
+    if (currentVer < 2) {
+      const curThoracic = (plans.M?.exercises || []).find((e) => e.id === 'm_18_thoracic_ext');
+      if (curThoracic && curThoracic.priority === 'Option') {
+        curThoracic.priority = 'Socle';
+      }
+    }
+    if (currentVer < 3) {
+      insertCalfRaiseB();
     }
     plans.migrationVersion = CURRENT_PLAN_MIGRATION_VERSION;
     return;
@@ -1173,6 +1203,8 @@ export function hydratePlanDefaults(plans) {
       if (curCardioB.note) curCardioB.variants[0].note = curCardioB.note;
       if (curCardioB.name) curCardioB.variants[0].name = curCardioB.name;
     }
+
+    insertCalfRaiseB();
   }
 
   if (plans.A && typeof plans.A.warmup === 'string' && !plans.A.warmup.toLowerCase().includes('presse')) {
