@@ -98,6 +98,14 @@
       "category": "games",
       "path": "/ma-mediatheque/",
       "dateAdded": "2026-12-22"
+    },
+    {
+      "id": "boite-a-jeux",
+      "title": "La Boîte à Jeux : Éveil & Écho Musical (3 ans)",
+      "description": "Boîte à jeux douce et intuitive pour les tout-petits. Premier jeu : un Jacques a dit musical (tambour grave Boom, tambour moyen Tchak, cloche Ding) à difficulté automatiquement adaptative et animations rigolotes.",
+      "category": "games",
+      "path": "/boite-a-jeux/",
+      "dateAdded": "2026-12-29"
     }
   ]
 }

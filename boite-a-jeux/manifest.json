@@ -1,0 +1,19 @@
+{
+  "name": "La Boîte à Jeux",
+  "short_name": "Boîte à Jeux",
+  "description": "Boîte à jeux douce et intuitive pour les 3 ans : écho musical visuel et sonore (Boom, Tchak, Ding) à difficulté adaptative.",
+  "start_url": "/boite-a-jeux/",
+  "scope": "/boite-a-jeux/",
+  "display": "standalone",
+  "background_color": "#FFF9EE",
+  "theme_color": "#FFF9EE",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/boite-a-jeux/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

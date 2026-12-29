@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>La Boîte à Jeux — Éveil & Jeux pour Tout-Petits</title>
+  <meta name="description" content="Petite boîte à jeux douce et intuitive pour les 3 ans : écho musical visuel et sonore (Boom, Tchak, Ding) à difficulté adaptative et animations rigolotes.">
+  <meta name="theme-color" content="#FFF9EE">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Boîte à Jeux">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+  <link rel="manifest" href="/boite-a-jeux/manifest.json">
+  <link rel="icon" href="/boite-a-jeux/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/boite-a-jeux/icon.svg">
+  <link rel="stylesheet" href="/boite-a-jeux/app.css">
+</head>
+<body>
+  <!-- Full-viewport interactive celebration canvas overlay -->
+  <canvas id="celebrationCanvas" class="celebration-canvas" aria-hidden="true"></canvas>
+
+  <!-- Discreet Parent Gate button (requires 1.2s press & hold so a 3-year-old cannot open it accidentally) -->
+  <button
+    type="button"
+    id="parentGateBtn"
+    class="parent-gate-btn"
+    aria-label="Espace Parents (maintenir appuyé 1 seconde)"
+    title="Maintenir appuyé pour ouvrir l'Espace Parents"
+  >
+    <svg class="parent-ring" viewBox="0 0 48 48" aria-hidden="true">
+      <circle class="parent-ring-bg" cx="24" cy="24" r="20"/>
+      <circle class="parent-ring-fg" id="parentRingFg" cx="24" cy="24" r="20"/>
+    </svg>
+    <span class="parent-icon" aria-hidden="true">⚙️</span>
+  </button>
+
+  <!-- SCREEN 1: TOYBOX HOME -->
+  <main id="homeScreen" class="screen screen-home">
+    <div class="home-inner">
+      <header class="home-header">
+        <div class="home-logo" aria-hidden="true">
+          <svg viewBox="0 0 88 88" width="68" height="68">
+            <rect x="10" y="34" width="68" height="44" rx="14" fill="#F59E0B" stroke="#3D2616" stroke-width="4.5"/>
+            <rect x="6" y="24" width="76" height="16" rx="8" fill="#FBBF24" stroke="#3D2616" stroke-width="4.5"/>
+            <circle cx="44" cy="56" r="10" fill="#FFF9EE" stroke="#3D2616" stroke-width="4"/>
+            <circle cx="44" cy="56" r="4" fill="#F25C43"/>
+            <circle cx="28" cy="14" r="7" fill="#F25C43" stroke="#3D2616" stroke-width="3.5"/>
+            <circle cx="46" cy="10" r="8" fill="#0EA5E9" stroke="#3D2616" stroke-width="3.5"/>
+            <path d="M62 19 L65 10 L71 17 Z" fill="#10B981" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="home-title">La Boîte à Jeux</h1>
+          <div class="home-stars-badge" id="homeStarsBadge">
+            <span aria-hidden="true">⭐</span>
+            <span id="homeStarCount">0</span>
+          </div>
+        </div>
+      </header>
+
+      <section class="toybox-grid" id="toyboxGrid" aria-label="Choisir un jeu">
+        <!-- Populated declaratively by app.js so future games plug right in -->
+      </section>
+
+      <footer class="home-hint">
+        <span>Parents : maintenir ⚙️ pour régler ou revenir au Hub</span>
+      </footer>
+    </div>
+  </main>
+
+  <!-- SCREEN 2: ACTIVE GAME STAGE -->
+  <section id="gameScreen" class="screen screen-game" hidden aria-label="Jeu en cours">
+    <div id="gameMount" class="game-mount"></div>
+  </section>
+
+  <!-- PARENT DRAWER (Gated behind 1.2s hold) -->
+  <div id="parentOverlay" class="parent-overlay" hidden>
+    <div class="parent-sheet" role="dialog" aria-modal="true" aria-labelledby="parentTitle">
+      <div class="parent-head">
+        <div>
+          <h2 id="parentTitle" class="parent-title">Espace Parents</h2>
+          <p class="parent-sub">Réglages discrets pour La Boîte à Jeux</p>
+        </div>
+        <button type="button" id="parentCloseBtn" class="parent-close" aria-label="Fermer">✕</button>
+      </div>
+
+      <div class="parent-body">
+        <!-- Stats summary -->
+        <div class="parent-stats">
+          <div class="stat-box">
+            <span class="stat-label">Étoiles</span>
+            <strong class="stat-value" id="parentStatStars">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Niveau actuel</span>
+            <strong class="stat-value" id="parentStatLevel">1 son</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Record</span>
+            <strong class="stat-value" id="parentStatBest">1 son</strong>
+          </div>
+        </div>
+
+        <!-- Adaptive difficulty toggle -->
+        <div class="parent-card">
+          <div class="parent-row">
+            <div>
+              <div class="parent-row-title">Difficulté automatique</div>
+              <div class="parent-row-desc">Monte après une série réussie, redescend automatiquement s'il galère.</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="autoDiffToggle" checked>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Manual level picker -->
+        <div class="parent-card">
+          <div class="parent-row-title">Longueur de séquence (Écho Musical)</div>
+          <div class="parent-row-desc" id="parentLevelDesc">1 son · Tout doux</div>
+          <div class="level-pills" id="levelPills" role="group" aria-label="Choisir le niveau">
+            <button type="button" class="level-pill" data-level="1">1</button>
+            <button type="button" class="level-pill" data-level="2">2</button>
+            <button type="button" class="level-pill" data-level="3">3</button>
+            <button type="button" class="level-pill" data-level="4">4</button>
+            <button type="button" class="level-pill" data-level="5">5</button>
+          </div>
+        </div>
+
+        <!-- Audio controls -->
+        <div class="parent-card">
+          <div class="parent-row">
+            <div class="parent-row-title">Son des instruments</div>
+            <button type="button" id="muteToggleBtn" class="parent-mini-btn">🔊 Activé</button>
+          </div>
+          <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="85" aria-label="Volume sonore">
+        </div>
+
+        <!-- Actions & SpinFoundry Hub navigation -->
+        <div class="parent-actions">
+          <button type="button" id="resetStarsBtn" class="parent-btn-soft">Réinitialiser les étoiles</button>
+          <a href="/" class="parent-btn-hub">← SpinFoundry Hub</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/boite-a-jeux/app.js"></script>
+</body>
+</html>
