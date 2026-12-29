@@ -12,14 +12,6 @@
   ],
   "tools": [
     {
-      "id": "dough-hydration-calculator",
-      "title": "Baker's Percentage & True Hydration Calculator",
-      "description": "Precise dough formulas by baker's percentage, with true-hydration math for sourdough starters.",
-      "category": "nutrition",
-      "path": "/dough-hydration-calculator/",
-      "dateAdded": "2026-09-08"
-    },
-    {
       "id": "color-acuity-test",
       "title": "Color Vision & Acuity Test",
       "description": "30-level progressive color discrimination test — find the odd tile as the HSL delta shrinks to near-invisible thresholds. Measures your minimum perceptible color difference.",
@@ -57,14 +49,6 @@
       "description": "Shape geometric color masks over an OKLCH color wheel to harmonize paintings and reference images with 100% perceptual luminance (value) preservation.",
       "category": "dev-tools",
       "path": "/gamut-masking-tool/",
-      "dateAdded": "2026-09-09"
-    },
-    {
-      "id": "interval-timer",
-      "title": "Minimalist Interval Timer",
-      "description": "Zero-drift workout timer for HIIT, Tabata, Boxing, and EMOM. Uses inline Web Worker timing, Screen Wake Lock, and high-visibility 3-5m typography.",
-      "category": "conversions",
-      "path": "/interval-timer/",
       "dateAdded": "2026-09-09"
     },
     {

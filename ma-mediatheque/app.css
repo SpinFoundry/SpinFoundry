@@ -1799,7 +1799,7 @@ a.mm-rating-chip:hover {
   .mm-toast { bottom: 24px; }
 }
 
-/* ── Footer & Contextual Resources ────────────────────────────── */
+/* ── Footer ───────────────────────────────────────────────────── */
 .mm-footer {
   max-width: 1240px;
   width: 100%;
@@ -1808,44 +1808,6 @@ a.mm-rating-chip:hover {
   border-top: 1px solid var(--mm-border);
   font-size: 0.76rem;
   color: var(--mm-muted);
-}
-
-.mm-affiliate-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.7rem;
-  margin-bottom: 1.25rem;
-}
-
-@media (min-width: 640px) {
-  .mm-affiliate-grid { grid-template-columns: repeat(3, 1fr); }
-}
-
-.mm-affiliate-card {
-  display: block;
-  padding: 0.75rem 0.9rem;
-  border-radius: var(--mm-radius);
-  background: var(--mm-surface);
-  border: 1px solid var(--mm-border);
-  text-decoration: none;
-  transition: border-color 0.15s;
-}
-
-.mm-affiliate-card:hover {
-  border-color: var(--mm-border-strong);
-}
-
-.mm-affiliate-title {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--mm-ink);
-  margin-bottom: 0.2rem;
-}
-
-.mm-affiliate-desc {
-  font-size: 0.73rem;
-  color: var(--mm-muted);
-  line-height: 1.4;
 }
 
 .mm-footer-bottom {
