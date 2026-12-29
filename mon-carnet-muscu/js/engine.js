@@ -1549,6 +1549,7 @@ const SHOULDER_PAIN_WATCH_IDS = new Set([
   'dead_hang_shared',
   'b_assisted_pullup',
   'm_05_kb_halo',
+  'm_12c_lsit',
   'm_e2_moulin',
   'm_02_band_dislocates'
 ]);
@@ -1571,12 +1572,14 @@ const L5S1_PAIN_WATCH_IDS = new Set([
   'b_leg_ext',
   'm_09b_glute_bridge',
   'm_12b_pseudo_planche_lean',
+  'm_12c_lsit',
   'm_17_elephant_walk'
 ]);
 const WRIST_HEAVY_IDS = new Set([
   'm_11_knuckle_raises',
   'm_11b_crow_pose',
-  'm_12b_pseudo_planche_lean'
+  'm_12b_pseudo_planche_lean',
+  'm_12c_lsit'
 ]);
 const FOREARM_GRIP_IDS = new Set([
   'b_zottman_curl',
@@ -2511,6 +2514,7 @@ const EXERCISE_ANATOMY_MAP = {
   m_11b_crow_pose: { core: 0.9, shoulders: 0.8, triceps: 0.6, forearms: 0.9 },
   m_12_scapular_pushups: { shoulders: 0.7, chest: 0.4, core: 0.4 },
   m_12b_pseudo_planche_lean: { shoulders: 1, chest: 0.7, core: 0.8, forearms: 0.8 },
+  m_12c_lsit: { core: 1, quads: 0.7, triceps: 0.6, shoulders: 0.6, forearms: 0.5 },
   // Presets
   lib_preacher_curl: { biceps: 1, forearms: 0.4 },
   lib_shoulder_press: { shoulders: 1, triceps: 0.6 },

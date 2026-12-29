@@ -266,10 +266,11 @@ export const MAX_SEC_BY_EXERCISE_ID = {
   b_dead_hang: 60,
   m_07_wall_sit: 75,
   m_11b_crow_pose: 45,
-  m_12b_pseudo_planche_lean: 30
+  m_12b_pseudo_planche_lean: 30,
+  m_12c_lsit: 30
 };
 
-export const CURRENT_PLAN_MIGRATION_VERSION = 3;
+export const CURRENT_PLAN_MIGRATION_VERSION = 4;
 
 export const DEFAULT_PLANS = {
   A: {
@@ -889,6 +890,19 @@ export const DEFAULT_PLANS = {
         note: 'Poignées (sol) · 2–3 × 15–20 s · alterne avec #11b'
       },
       {
+        id: 'm_12c_lsit',
+        name: 'L-Sit (sur poignées)',
+        block: '#12c',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Option',
+        chain: 'gainage',
+        sets: 3, repMin: 10, repMax: 15, maxSec: 30, defaultReps: 10, restSec: 45,
+        isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
+        altPair: { id: 'm_12b_pseudo_planche_lean', label: '⇄ Alterne avec #12b', partnerBlock: '#12b' },
+        cue: 'Poignées en prise neutre. Pousse fort vers le bas pour abaisser les épaules loin des oreilles (abaisseurs scapulaires / épaule droite). Commence en Tuck (genoux groupés) ou 1 jambe tendue + 1 pliée pour protéger L5-S1 (zéro enroulement lombaire forcé). Stop dès que les épaules remontent ou que le bas du dos tire.',
+        note: 'Poignées (sol) · 3 × 10–15 s (Tuck → 1 jambe → L-Sit)'
+      },
+      {
         id: 'm_13_chevalier_3t',
         name: 'Chevalier servant en 3 temps',
         block: '#13',
@@ -1094,7 +1108,22 @@ export function hydratePlanDefaults(plans) {
     else listBRef.push(copy);
   };
 
-  // Incremental non-destructive migrations for already-migrated plans (v1/v2 -> v3)
+  const insertLsitM = () => {
+    const listMRef = plans.M?.exercises;
+    if (!Array.isArray(listMRef) || listMRef.some((e) => e.id === 'm_12c_lsit')) return;
+    const defLsit = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_12c_lsit');
+    if (!defLsit) return;
+    const pplIdx = listMRef.findIndex((e) => e.id === 'm_12b_pseudo_planche_lean');
+    const scapIdx = listMRef.findIndex((e) => e.id === 'm_12_scapular_pushups');
+    const chevIdx = listMRef.findIndex((e) => e.id === 'm_13_chevalier_3t');
+    const copy = JSON.parse(JSON.stringify(defLsit));
+    if (pplIdx !== -1) listMRef.splice(pplIdx + 1, 0, copy);
+    else if (scapIdx !== -1) listMRef.splice(scapIdx + 1, 0, copy);
+    else if (chevIdx !== -1) listMRef.splice(chevIdx, 0, copy);
+    else listMRef.push(copy);
+  };
+
+  // Incremental non-destructive migrations for already-migrated plans (v1/v2/v3 -> v4)
   if (currentVer >= 1) {
     if (currentVer < 2) {
       const curThoracic = (plans.M?.exercises || []).find((e) => e.id === 'm_18_thoracic_ext');
@@ -1104,6 +1133,9 @@ export function hydratePlanDefaults(plans) {
     }
     if (currentVer < 3) {
       insertCalfRaiseB();
+    }
+    if (currentVer < 4) {
+      insertLsitM();
     }
     plans.migrationVersion = CURRENT_PLAN_MIGRATION_VERSION;
     return;
@@ -1307,6 +1339,8 @@ export function hydratePlanDefaults(plans) {
         else listM.push(copy);
       }
     }
+
+    insertLsitM();
 
     const defAltMap = new Map();
     DEFAULT_PLANS.M.exercises.forEach((d) => {

@@ -98,15 +98,22 @@ test('plans.js — Hip Thrust ordered before Leg Ext/Curl, Ext Rot in Socle, Dip
   assert.equal(resolvedNeutral.isAssisted, false);
 });
 
-test('plans.js — hydratePlanDefaults respects user deletions once migrationVersion >= 3 & promotes #18 thoracic + calf raise B', () => {
+test('plans.js — hydratePlanDefaults respects user deletions once migrationVersion >= 4 & promotes #18 thoracic + calf raise B + L-Sit M', () => {
   const plans = cloneDefaultPlans();
   hydratePlanDefaults(plans);
-  assert.equal(plans.migrationVersion, 3);
+  assert.equal(plans.migrationVersion, 4);
 
   const calf = plans.B.exercises.find((e) => e.id === 'b_calf_raise_opt');
   assert.ok(calf, 'Machine mollets must exist in Séance B');
   assert.equal(calf.priority, 'Option');
   assert.equal(calf.chain, 'jambes');
+
+  const lsit = plans.M.exercises.find((e) => e.id === 'm_12c_lsit');
+  assert.ok(lsit, 'L-Sit must exist in Séance Maison');
+  assert.equal(lsit.priority, 'Option');
+  assert.equal(lsit.isTimed, true);
+  assert.equal(lsit.maxSec, 30);
+  assert.equal(lsit.chain, 'gainage');
 
   const thor = plans.M.exercises.find((e) => e.id === 'm_18_thoracic_ext');
   assert.equal(thor.priority, 'Socle');
@@ -114,14 +121,15 @@ test('plans.js — hydratePlanDefaults respects user deletions once migrationVer
   assert.ok(CARDIO_LIBRE_CATALOG.some((c) => c.id === 'cardio_libre_vo2_z5'));
   assert.equal(LONGEVITY_TESTS_CATALOG.length, 6);
 
-  // User deletes Hip Thrust, Machine mollets and Pont fessier deliberately
+  // User deletes Hip Thrust, Machine mollets, Pont fessier and L-Sit deliberately
   plans.B.exercises = plans.B.exercises.filter((e) => e.id !== 'b_hip_thrust_opt' && e.id !== 'b_calf_raise_opt');
-  plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge');
+  plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge' && e.id !== 'm_12c_lsit');
 
   hydratePlanDefaults(plans);
   assert.equal(plans.B.exercises.some((e) => e.id === 'b_hip_thrust_opt'), false);
   assert.equal(plans.B.exercises.some((e) => e.id === 'b_calf_raise_opt'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_09b_glute_bridge'), false);
+  assert.equal(plans.M.exercises.some((e) => e.id === 'm_12c_lsit'), false);
 });
 
 test('plans.js — safety guardrails flags (noProgress, fixedWeight, maxSec)', () => {
@@ -548,7 +556,8 @@ test('engine.js + charts.js — computeAnatomyMapData & buildAnatomyBodySvg (vol
   const sets = [
     { id: 'as1', session_id: 'an_1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sRecent.ended_at },
     { id: 'as2', session_id: 'an_1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sRecent.ended_at },
-    { id: 'as3', session_id: 'an_2', exercise_id: 'b_calf_raise_opt', set_number: 1, weight_kg: 40, reps: 15, is_warmup: 0, created_at: sMid.ended_at }
+    { id: 'as3', session_id: 'an_2', exercise_id: 'b_calf_raise_opt', set_number: 1, weight_kg: 40, reps: 15, is_warmup: 0, created_at: sMid.ended_at },
+    { id: 'as4', session_id: 'an_2', exercise_id: 'm_12c_lsit', set_number: 1, weight_kg: 0, reps: 12, is_warmup: 0, created_at: sMid.ended_at }
   ];
 
   const data = computeAnatomyMapData([sRecent, sMid], sets, plans, { period: 'all', scope: 'all', nowMs: now });
@@ -557,7 +566,10 @@ test('engine.js + charts.js — computeAnatomyMapData & buildAnatomyBodySvg (vol
   assert.equal(data.byId.shoulders.freshness, 'fatigued');
   assert.equal(data.byId.calves.volumeSets, 1);
   assert.equal(data.byId.calves.freshness, 'recovering');
-  assert.equal(data.byId.quads.freshness, 'fresh');
+  assert.equal(data.byId.core.volumeSets, 1);
+  assert.equal(data.byId.core.freshness, 'recovering');
+  assert.equal(data.byId.quads.volumeSets, 0.7);
+  assert.equal(data.byId.quads.freshness, 'recovering');
   assert.equal(data.joints.rightShoulder.status, 'fatigued');
 
   const svgVol = buildAnatomyBodySvg(data, 'volume', 'chest');
