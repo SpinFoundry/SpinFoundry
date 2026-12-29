@@ -27,6 +27,9 @@ import {
   formatCardioSummary,
   formatPrevSetText,
   formatRest,
+  VARIANT_OVERRIDE_KEYS,
+  mergeExerciseVariant,
+  pickInitialVariant,
   findPlanExercise,
   getAllConfiguredExercises,
   getLibraryCatalog
@@ -249,9 +252,10 @@ import {
   function hydrateActiveWorkoutFlags(workout) {
     if (!workout || !Array.isArray(workout.exercises)) return;
     workout.exercises.forEach((wEx) => {
-      const pEx = findPlanExercise(plans, wEx.planExerciseId || wEx.exerciseId);
-      if (!wEx.variants && pEx && Array.isArray(pEx.variants)) {
-        wEx.variants = JSON.parse(JSON.stringify(pEx.variants));
+      const parentEx = findPlanExercise(plans, wEx.planExerciseId);
+      const pEx = findPlanExercise(plans, wEx.exerciseId) || parentEx;
+      if (!wEx.variants && parentEx && Array.isArray(parentEx.variants)) {
+        wEx.variants = JSON.parse(JSON.stringify(parentEx.variants));
       }
       if (!wEx.phases && pEx && Array.isArray(pEx.phases)) {
         wEx.phases = JSON.parse(JSON.stringify(pEx.phases));
@@ -263,9 +267,11 @@ import {
       if (wEx.isCardio === undefined && (pEx?.isCardio || pEx?.chain === 'cardio')) wEx.isCardio = true;
       if (wEx.fixedWeight === undefined && pEx?.fixedWeight) wEx.fixedWeight = true;
       if (wEx.noProgress === undefined && pEx?.noProgress) wEx.noProgress = true;
+      if (wEx.maxSec === undefined && pEx?.maxSec) wEx.maxSec = pEx.maxSec;
+      if (wEx.autoRotateVariants === undefined && parentEx?.autoRotateVariants) wEx.autoRotateVariants = true;
       if (wEx.sym === undefined) wEx.sym = 'eq';
-      if (wEx.altPair === undefined && pEx?.altPair) {
-        wEx.altPair = JSON.parse(JSON.stringify(pEx.altPair));
+      if (wEx.altPair === undefined && parentEx?.altPair) {
+        wEx.altPair = JSON.parse(JSON.stringify(parentEx.altPair));
       }
     });
   }
@@ -739,29 +745,31 @@ import {
 
     const workoutExercises = plan.exercises.map((ex) => {
       const hasVariants = Array.isArray(ex.variants) && ex.variants.length > 1;
-      const activeVar = hasVariants ? ex.variants[0] : null;
-      const activeId = activeVar ? activeVar.id : ex.id;
-      const activeName = activeVar ? activeVar.name : ex.name;
-      const activeNote = activeVar ? (activeVar.note ?? ex.note ?? '') : (ex.note || '');
+      const picked = hasVariants ? pickInitialVariant(ex, sessions, allSets) : null;
+      const activeVar = picked?.variant || null;
+      const resolved = activeVar ? mergeExerciseVariant(ex, activeVar) : ex;
+      const activeId = resolved.id;
+      const activeName = resolved.name;
+      const activeNote = resolved.note || '';
       const prev = getPreviousExerciseData(sessions, allSets, plans, activeId);
       const sets = [];
-      const fallbackWeight = (ex.isBodyweight || (ex.isTimed && !ex.hasWeight))
-        ? (ex.isCardio ? '' : '0')
-        : (ex.isBand
-            ? String(ex.defaultWeight || 1)
-            : (ex.defaultWeight !== undefined && ex.defaultWeight !== null ? String(ex.defaultWeight) : ''));
-      const fallbackReps = String(ex.defaultReps || ex.repMin || 10);
-      for (let i = 0; i < (ex.sets || 3); i++) {
+      const fallbackWeight = (resolved.isBodyweight || (resolved.isTimed && !resolved.hasWeight))
+        ? (resolved.isCardio ? '' : '0')
+        : (resolved.isBand
+            ? String(resolved.defaultWeight || 1)
+            : (resolved.defaultWeight !== undefined && resolved.defaultWeight !== null ? String(resolved.defaultWeight) : ''));
+      const fallbackReps = String(resolved.defaultReps || resolved.repMin || 10);
+      for (let i = 0; i < (resolved.sets || 3); i++) {
         const prevSet = prev.lastSets[i] || prev.lastSets[prev.lastSets.length - 1] || null;
         const prevBpm = prev.lastBpms?.[i] || prev.lastBpms?.[prev.lastBpms.length - 1] || 0;
         const initWeight = prevSet
-          ? ((ex.isCardio && !(Number(prevSet.weight_kg) > 0)) ? '' : String(prevSet.weight_kg))
+          ? ((resolved.isCardio && !(Number(prevSet.weight_kg) > 0)) ? '' : String(prevSet.weight_kg))
           : fallbackWeight;
         sets.push({
           weight_kg: initWeight,
           reps: prevSet ? String(prevSet.reps) : fallbackReps,
           bpm: prevBpm > 0 ? String(prevBpm) : '',
-          prevText: formatPrevSetText(ex, prevSet, prevBpm),
+          prevText: formatPrevSetText(resolved, prevSet, prevBpm),
           done: false,
           warmup: false,
           completed_at: null,
@@ -775,23 +783,28 @@ import {
         block: ex.block,
         stage: ex.stage,
         priority: ex.priority,
-        chain: ex.chain,
-        repMin: ex.repMin,
-        repMax: ex.repMax,
-        restSec: ex.restSec,
-        isAssisted: Boolean(activeVar?.isAssisted !== undefined ? activeVar.isAssisted : ex.isAssisted),
-        isTimed: Boolean(ex.isTimed),
-        isMinutes: Boolean(ex.isMinutes),
-        isCardio: Boolean(ex.isCardio || ex.chain === 'cardio'),
-        isBand: Boolean(ex.isBand),
-        isBodyweight: Boolean(ex.isBodyweight),
-        hasWeight: Boolean(ex.hasWeight),
-        fixedWeight: Boolean(ex.fixedWeight),
-        noProgress: Boolean(ex.noProgress),
-        perSide: Boolean(activeVar?.perSide !== undefined ? activeVar.perSide : ex.perSide),
+        chain: resolved.chain,
+        repMin: resolved.repMin,
+        repMax: resolved.repMax,
+        defaultReps: resolved.defaultReps,
+        defaultWeight: resolved.defaultWeight,
+        restSec: resolved.restSec,
+        maxSec: resolved.maxSec,
+        isAssisted: Boolean(resolved.isAssisted),
+        isTimed: Boolean(resolved.isTimed),
+        isMinutes: Boolean(resolved.isMinutes),
+        isCardio: Boolean(resolved.isCardio || resolved.chain === 'cardio'),
+        isBand: Boolean(resolved.isBand),
+        isBodyweight: Boolean(resolved.isBodyweight),
+        hasWeight: Boolean(resolved.hasWeight),
+        fixedWeight: Boolean(resolved.fixedWeight),
+        noProgress: Boolean(resolved.noProgress),
+        perSide: Boolean(resolved.perSide),
         phases: Array.isArray(ex.phases) ? JSON.parse(JSON.stringify(ex.phases)) : null,
         altPair: ex.altPair ? JSON.parse(JSON.stringify(ex.altPair)) : null,
-        cue: activeVar?.cue ?? ex.cue ?? '',
+        autoRotateVariants: Boolean(ex.autoRotateVariants),
+        rotatedFromLabel: picked?.rotatedFromLabel || null,
+        cue: resolved.cue || '',
         note: activeNote,
         variants: hasVariants ? JSON.parse(JSON.stringify(ex.variants)) : null,
         advice: prev.advice,
@@ -1209,6 +1222,7 @@ import {
         ${!inGroup ? `<span class="og-badge og-badge-accent">${escapeHtml(ex.block || 'BLOC')}</span>` : ''}
         <span class="og-badge chain-${escapeHtml(ex.chain)}">${escapeHtml(CHAIN_LABELS[ex.chain] || ex.chain)}</span>
         ${ex.isTimed && activeWorkout?.planKey === 'M' ? '<span class="og-badge og-badge-maison">🔁 Auto</span>' : ''}
+        ${ex.rotatedFromLabel ? `<span class="og-badge og-badge-alt" title="Variante pré-sélectionnée en rotation automatique">🔄 Rotation (préc. ${escapeHtml(ex.rotatedFromLabel)})</span>` : ''}
         ${ex.altPair ? `<span class="og-badge og-badge-alt">${escapeHtml(ex.altPair.label)}</span>` : ''}
         ${isBw ? '<span class="og-badge">Poids du corps</span>' : ''}
         ${optionBadgeHtml}
@@ -1226,7 +1240,7 @@ import {
     ` : '';
 
     const variantSwitchHtml = (Array.isArray(ex.variants) && ex.variants.length > 1)
-      ? `<div class="variant-switch-row" role="group" aria-label="Variante de machine">
+      ? `<div class="variant-switch-row" role="group" aria-label="Variante d’exercice">
           ${ex.variants.map((v) => `
             <button type="button" class="variant-pill ${ex.exerciseId === v.id ? 'active' : ''}"
               data-switch-variant="${exIdx}:${escapeHtml(v.id)}">${escapeHtml(v.label)}</button>
@@ -2144,8 +2158,9 @@ import {
               ${ex.isBodyweight ? '<span class="og-badge">Poids du corps</span>' : ''}
               ${ex.isMinutes ? '<span class="og-badge">Durée (min)</span>' : ''}
               ${ex.hasWeight ? '<span class="og-badge">Charge + durée</span>' : ''}
-              ${ex.altPair ? `<span class="og-badge og-badge-alt">${escapeHtml(ex.altPair.label)}</span>` : ''}
-              ${Array.isArray(ex.variants) && ex.variants.length > 1 ? `<span class="og-badge">${ex.variants.length} variantes</span>` : ''}
+              ${ex.rotatedFromLabel ? `<span class="og-badge og-badge-alt" title="Variante pré-sélectionnée en rotation automatique">🔄 Rotation (préc. ${escapeHtml(ex.rotatedFromLabel)})</span>` : ''}
+        ${ex.altPair ? `<span class="og-badge og-badge-alt">${escapeHtml(ex.altPair.label)}</span>` : ''}
+              ${Array.isArray(ex.variants) && ex.variants.length > 1 ? `<span class="og-badge ${ex.autoRotateVariants ? 'og-badge-alt' : ''}">${ex.autoRotateVariants ? '🔄 ' : ''}${ex.variants.length} variantes : ${escapeHtml(ex.variants.map((v) => v.label).join(' · '))}</span>` : ''}
             </div>
             <div style="font-size:15px;font-weight:700;">${escapeHtml(ex.name)}</div>
             <div class="og-label-sm" style="margin-top:3px;">
@@ -4091,7 +4106,7 @@ import {
         return;
       }
 
-      // Switch Machine Variant
+      // Switch Exercise / Machine Variant
       const varBtn = e.target.closest('[data-switch-variant]');
       if (varBtn) {
         const [exIdxStr, targetVarId] = varBtn.dataset.switchVariant.split(':');
@@ -4104,24 +4119,62 @@ import {
         const nextVar = ex.variants.find((v) => v.id === targetVarId);
         if (!nextVar) return;
 
-        const basePlanExo = (plans[activeWorkout.planKey]?.exercises || []).find(
-          (item) => item.id === (ex.planExerciseId || ex.exerciseId)
-        );
-        ex.exerciseId = nextVar.id;
-        ex.name = nextVar.name;
-        ex.note = nextVar.note ?? '';
-        ex.perSide = nextVar.perSide !== undefined
-          ? Boolean(nextVar.perSide)
-          : Boolean(basePlanExo?.perSide);
-        ex.isAssisted = nextVar.isAssisted !== undefined
-          ? Boolean(nextVar.isAssisted)
-          : Boolean(basePlanExo?.isAssisted);
-        ex.cue = nextVar.cue !== undefined
-          ? nextVar.cue
-          : (basePlanExo?.cue || ex.cue || '');
-        const prevData = getPreviousExerciseData(sessions, allSets, plans, nextVar.id);
+        const planList = plans[activeWorkout.planKey]?.exercises || [];
+        const basePlanExo = planList.find((item) => item.id === (ex.planExerciseId || ex.exerciseId))
+          || planList.find((item) => Array.isArray(item.variants) && item.variants.some((v) => v.id === targetVarId))
+          || null;
+        const resolved = mergeExerciseVariant(basePlanExo || ex, nextVar);
+
+        ex.exerciseId = resolved.id;
+        ex.name = resolved.name;
+        ex.note = resolved.note ?? '';
+        ex.cue = resolved.cue || '';
+        ex.chain = resolved.chain || ex.chain;
+        ex.repMin = resolved.repMin;
+        ex.repMax = resolved.repMax;
+        ex.defaultReps = resolved.defaultReps;
+        ex.defaultWeight = resolved.defaultWeight;
+        ex.restSec = resolved.restSec;
+        ex.maxSec = resolved.maxSec;
+        ex.perSide = Boolean(resolved.perSide);
+        ex.isAssisted = Boolean(resolved.isAssisted);
+        ex.isTimed = Boolean(resolved.isTimed);
+        ex.isMinutes = Boolean(resolved.isMinutes);
+        ex.isCardio = Boolean(resolved.isCardio || resolved.chain === 'cardio');
+        ex.isBand = Boolean(resolved.isBand);
+        ex.isBodyweight = Boolean(resolved.isBodyweight);
+        ex.hasWeight = Boolean(resolved.hasWeight);
+        ex.fixedWeight = Boolean(resolved.fixedWeight);
+        ex.noProgress = Boolean(resolved.noProgress);
+        ex.rotatedFromLabel = null;
+
+        const prevData = getPreviousExerciseData(sessions, allSets, plans, resolved.id);
         ex.advice = prevData.advice;
         ex.progressionApplied = false;
+
+        const targetWorkSets = Math.max(1, Number(resolved.sets) || 3);
+        const curWorkSets = ex.sets.filter((s) => !s.warmup).length;
+        if (!ex.sets.some((s) => s.done) && targetWorkSets !== curWorkSets) {
+          const warmups = ex.sets.filter((s) => s.warmup);
+          const freshWork = Array.from({ length: targetWorkSets }, () => ({
+            weight_kg: '',
+            reps: String(resolved.defaultReps || resolved.repMin || 10),
+            bpm: '',
+            prevText: '—',
+            done: false,
+            warmup: false,
+            completed_at: null,
+            customWeight: false
+          }));
+          ex.sets = [...warmups, ...freshWork];
+        }
+
+        const fallbackWeight = (ex.isBodyweight || (ex.isTimed && !ex.hasWeight))
+          ? (ex.isCardio ? '' : '0')
+          : (ex.isBand
+              ? String(ex.defaultWeight || 1)
+              : (ex.defaultWeight !== undefined && ex.defaultWeight !== null ? String(ex.defaultWeight) : ''));
+        const fallbackReps = String(ex.defaultReps || ex.repMin || 10);
 
         let workIdx = 0;
         ex.sets.forEach((s) => {
@@ -4133,8 +4186,8 @@ import {
           if (!s.done) {
             s.weight_kg = prevSet
               ? ((ex.isCardio && !(Number(prevSet.weight_kg) > 0)) ? '' : String(prevSet.weight_kg))
-              : ((ex.isBodyweight || (ex.isTimed && !ex.hasWeight)) ? (ex.isCardio ? '' : '0') : (ex.isBand ? '1' : ''));
-            s.reps = prevSet ? String(prevSet.reps) : String(ex.repMin || 10);
+              : fallbackWeight;
+            s.reps = prevSet ? String(prevSet.reps) : fallbackReps;
             s.bpm = prevBpm > 0 ? String(prevBpm) : '';
             s.customWeight = false;
           }
@@ -4142,7 +4195,7 @@ import {
 
         saveActiveWorkout();
         renderActiveWorkout();
-        showToast(`Machine sélectionnée : ${nextVar.label}`);
+        showToast(`Variante sélectionnée : ${nextVar.label}`);
         return;
       }
 
@@ -4761,8 +4814,9 @@ import {
             name: (v.name || '').trim() || $('editExoName').value.trim(),
             note: (v.note || '').trim()
           };
-          if (v.perSide !== undefined) item.perSide = Boolean(v.perSide);
-          if (v.isAssisted !== undefined) item.isAssisted = Boolean(v.isAssisted);
+          VARIANT_OVERRIDE_KEYS.forEach((k) => {
+            if (v[k] !== undefined) item[k] = v[k];
+          });
           if (v.cue !== undefined) item.cue = v.cue;
           return item;
         })
@@ -4810,6 +4864,7 @@ import {
           const prev = plan.exercises[idx];
           if (Array.isArray(prev.phases)) obj.phases = prev.phases;
           if (prev.altPair) obj.altPair = prev.altPair;
+          if (prev.autoRotateVariants) obj.autoRotateVariants = true;
           if (prev.isCardio) obj.isCardio = true;
           if (prev.defaultWeight !== undefined) obj.defaultWeight = prev.defaultWeight;
           if (prev.defaultReps !== undefined) obj.defaultReps = prev.defaultReps;

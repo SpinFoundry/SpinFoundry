@@ -301,7 +301,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
       };
     }
 
-    if (allHitMax && refWeight > 0) {
+    if (allHitMax && refWeight > 0 && !ex.fixedWeight) {
       const newW = roundToStep(refWeight + step, step);
       return {
         status: 'Prêt à monter',
@@ -1549,6 +1549,7 @@ const SHOULDER_PAIN_WATCH_IDS = new Set([
   'dead_hang_shared',
   'b_assisted_pullup',
   'm_05_kb_halo',
+  'm_05b_kb_bottoms_up_hold',
   'm_12c_lsit',
   'm_e2_moulin',
   'm_02_band_dislocates'
@@ -2505,6 +2506,7 @@ const EXERCISE_ANATOMY_MAP = {
   m_03_pull_apart_x: { upper_back: 0.8, shoulders: 0.8 },
   m_04_bow_thoracic: { upper_back: 0.7, shoulders: 0.5 },
   m_05_kb_halo: { shoulders: 0.9, core: 0.4 },
+  m_05b_kb_bottoms_up_hold: { shoulders: 1, forearms: 0.7, core: 0.4 },
   m_06_cossack_squat: { quads: 0.8, glutes: 0.8, hamstrings: 0.4 },
   m_07_wall_sit: { quads: 1, glutes: 0.4, calves: 0.3 },
   m_08_tibialis_raises: { calves: 0.9 },

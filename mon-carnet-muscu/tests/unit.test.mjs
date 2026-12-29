@@ -11,6 +11,8 @@ import {
   LONGEVITY_TESTS_CATALOG,
   cloneDefaultPlans,
   hydratePlanDefaults,
+  mergeExerciseVariant,
+  pickInitialVariant,
   findPlanExercise,
   getCanonicalExerciseKey,
   parseSessionMeta
@@ -98,41 +100,86 @@ test('plans.js — Hip Thrust ordered before Leg Ext/Curl, Ext Rot in Socle, Dip
   assert.equal(resolvedNeutral.isAssisted, false);
 });
 
-test('plans.js — hydratePlanDefaults respects user deletions once migrationVersion >= 5 & promotes #18 thoracic + calf raise B + L-Sit M + Dead Bug M', () => {
+test('plans.js — hydratePlanDefaults migrates Maison to v6 (22 cards, 4 auto-rotating slots, KB Bottoms-Up Hold) & respects user deletions', () => {
   const plans = cloneDefaultPlans();
   hydratePlanDefaults(plans);
-  assert.equal(plans.migrationVersion, 5);
+  assert.equal(plans.migrationVersion, 6);
 
   const calf = plans.B.exercises.find((e) => e.id === 'b_calf_raise_opt');
   assert.ok(calf, 'Machine mollets must exist in Séance B');
   assert.equal(calf.priority, 'Option');
   assert.equal(calf.chain, 'jambes');
 
-  const lsit = plans.M.exercises.find((e) => e.id === 'm_12c_lsit');
-  assert.ok(lsit, 'L-Sit must exist in Séance Maison');
-  assert.equal(lsit.priority, 'Option');
-  assert.equal(lsit.isTimed, true);
+  // Rationalized Séance Maison: 22 cards total (2 warmup + 13 active + 7 decompression)
+  assert.equal(plans.M.exercises.length, 22);
+
+  // Slot #1: Band Pull-Apart horizontal <-> diagonale (X)
+  const bandSlot = plans.M.exercises.find((e) => e.id === 'm_01_band_pull_apart');
+  assert.ok(bandSlot && bandSlot.autoRotateVariants === true);
+  assert.deepEqual(bandSlot.variants.map((v) => v.id), ['m_01_band_pull_apart', 'm_03_pull_apart_x']);
+  assert.equal(plans.M.exercises.some((e) => e.id === 'm_03_pull_apart_x'), false);
+
+  // Slot #4: KB Halo <-> KB Bottoms-Up Hold
+  const kbSlot = plans.M.exercises.find((e) => e.id === 'm_05_kb_halo');
+  assert.ok(kbSlot && kbSlot.autoRotateVariants === true);
+  assert.deepEqual(kbSlot.variants.map((v) => v.id), ['m_05_kb_halo', 'm_05b_kb_bottoms_up_hold']);
+  const buh = findPlanExercise(plans, 'm_05b_kb_bottoms_up_hold');
+  assert.equal(buh.isTimed, true);
+  assert.equal(buh.perSide, true);
+  assert.equal(buh.fixedWeight, true);
+  assert.equal(buh.maxSec, 45);
+  assert.equal(buh.defaultWeight, 6);
+  assert.equal(buh.chain, 'epaules');
+
+  // Slot #8: Shin Box 90/90 <-> Fire Hydrant
+  const hipSlot = plans.M.exercises.find((e) => e.id === 'm_09_shin_box');
+  assert.ok(hipSlot && hipSlot.autoRotateVariants === true);
+  assert.deepEqual(hipSlot.variants.map((v) => v.id), ['m_09_shin_box', 'm_10_fire_hydrant']);
+
+  // Slot #13 (Option): Pseudo-Planche <-> L-Sit <-> Corbeau
+  const skillSlot = plans.M.exercises.find((e) => e.id === 'm_12b_pseudo_planche_lean');
+  assert.ok(skillSlot && skillSlot.priority === 'Option' && skillSlot.autoRotateVariants === true);
+  assert.deepEqual(skillSlot.variants.map((v) => v.id), ['m_12b_pseudo_planche_lean', 'm_12c_lsit', 'm_11b_crow_pose']);
+  const lsit = findPlanExercise(plans, 'm_12c_lsit');
+  assert.equal(lsit.sets, 3);
   assert.equal(lsit.maxSec, 30);
   assert.equal(lsit.chain, 'gainage');
 
   const bridgeIdx = plans.M.exercises.findIndex((e) => e.id === 'm_09b_glute_bridge');
   const deadBugIdx = plans.M.exercises.findIndex((e) => e.id === 'm_09c_dead_bug');
-  assert.ok(bridgeIdx >= 0 && deadBugIdx === bridgeIdx + 1, 'Dead Bug must sit right after #9b Pont fessier');
+  assert.ok(bridgeIdx >= 0 && deadBugIdx === bridgeIdx + 1, 'Dead Bug must sit right after #9 Pont fessier');
   const deadBug = plans.M.exercises[deadBugIdx];
   assert.equal(deadBug.priority, 'Socle');
   assert.equal(deadBug.perSide, true);
   assert.equal(deadBug.isBodyweight, true);
   assert.equal(deadBug.chain, 'gainage');
 
-  // Incremental migration from v4 lacking Dead Bug inserts it right after #9b Pont fessier
-  const plansV4 = cloneDefaultPlans();
-  plansV4.migrationVersion = 4;
-  plansV4.M.exercises = plansV4.M.exercises.filter((e) => e.id !== 'm_09c_dead_bug');
-  hydratePlanDefaults(plansV4);
-  assert.equal(plansV4.migrationVersion, 5);
-  const v4BridgeIdx = plansV4.M.exercises.findIndex((e) => e.id === 'm_09b_glute_bridge');
-  const v4DeadBugIdx = plansV4.M.exercises.findIndex((e) => e.id === 'm_09c_dead_bug');
-  assert.ok(v4BridgeIdx >= 0 && v4DeadBugIdx === v4BridgeIdx + 1, 'v4 -> v5 migration must insert Dead Bug right after #9b');
+  // Incremental migration from v5 with old standalone cards & a custom user exercise
+  const plansV5 = cloneDefaultPlans();
+  plansV5.migrationVersion = 5;
+  plansV5.M.exercises = [
+    { id: 'm_e2_moulin', name: 'Moulin tibétain' },
+    { id: 'm_01_band_pull_apart', name: 'Band Pull-Apart' },
+    { id: 'm_03_pull_apart_x', name: 'Pull-Apart X' },
+    { id: 'm_05_kb_halo', name: 'Kettlebell Halo' },
+    { id: 'm_09_shin_box', name: 'Shin Box' },
+    { id: 'm_10_fire_hydrant', name: 'Fire Hydrant' },
+    { id: 'm_09b_glute_bridge', name: 'Pont fessier' },
+    { id: 'm_09c_dead_bug', name: 'Dead Bug' },
+    { id: 'm_11b_crow_pose', name: 'Corbeau' },
+    { id: 'm_12b_pseudo_planche_lean', name: 'Pseudo-Planche Lean' },
+    { id: 'm_12c_lsit', name: 'L-Sit' },
+    { id: 'm_custom_test', name: 'Exo perso Maison', chain: 'gainage', sets: 2, repMin: 10, repMax: 12, restSec: 30 }
+  ];
+  hydratePlanDefaults(plansV5);
+  assert.equal(plansV5.migrationVersion, 6);
+  assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_03_pull_apart_x'), false);
+  assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_10_fire_hydrant'), false);
+  assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_11b_crow_pose'), false);
+  assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_12c_lsit'), false);
+  assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_custom_test'), 'Custom user exercise must be preserved');
+  assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_05_kb_halo' && e.variants.some((v) => v.id === 'm_05b_kb_bottoms_up_hold')));
+  assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_06_cossack_squat'), false, 'Deleted slot must stay omitted');
 
   const thor = plans.M.exercises.find((e) => e.id === 'm_18_thoracic_ext');
   assert.equal(thor.priority, 'Socle');
@@ -140,16 +187,74 @@ test('plans.js — hydratePlanDefaults respects user deletions once migrationVer
   assert.ok(CARDIO_LIBRE_CATALOG.some((c) => c.id === 'cardio_libre_vo2_z5'));
   assert.equal(LONGEVITY_TESTS_CATALOG.length, 6);
 
-  // User deletes Hip Thrust, Machine mollets, Pont fessier, Dead Bug and L-Sit deliberately
+  // User deletes Hip Thrust, Machine mollets, Pont fessier, Dead Bug and Skill slot deliberately at v6
   plans.B.exercises = plans.B.exercises.filter((e) => e.id !== 'b_hip_thrust_opt' && e.id !== 'b_calf_raise_opt');
-  plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge' && e.id !== 'm_09c_dead_bug' && e.id !== 'm_12c_lsit');
+  plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge' && e.id !== 'm_09c_dead_bug' && e.id !== 'm_12b_pseudo_planche_lean');
 
   hydratePlanDefaults(plans);
   assert.equal(plans.B.exercises.some((e) => e.id === 'b_hip_thrust_opt'), false);
   assert.equal(plans.B.exercises.some((e) => e.id === 'b_calf_raise_opt'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_09b_glute_bridge'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_09c_dead_bug'), false);
-  assert.equal(plans.M.exercises.some((e) => e.id === 'm_12c_lsit'), false);
+  assert.equal(plans.M.exercises.some((e) => e.id === 'm_12b_pseudo_planche_lean'), false);
+});
+
+test('plans.js — pickInitialVariant rotates autoRotateVariants slots and leaves gym slots fixed', () => {
+  const plans = cloneDefaultPlans();
+  const kbSlot = plans.M.exercises.find((e) => e.id === 'm_05_kb_halo');
+  const skillSlot = plans.M.exercises.find((e) => e.id === 'm_12b_pseudo_planche_lean');
+  const gymSlot = plans.A.exercises.find((e) => e.id === 'a_incline_press');
+
+  // No history -> variants[0], no rotation label
+  const none = pickInitialVariant(kbSlot, [], []);
+  assert.equal(none.variant.id, 'm_05_kb_halo');
+  assert.equal(none.rotatedFromLabel, null);
+
+  // After Halo -> rotates to Bottoms-Up Hold
+  const s1 = { id: 'r1', started_at: '2026-12-20T10:00:00Z', ended_at: '2026-12-20T10:30:00Z' };
+  const s2 = { id: 'r2', started_at: '2026-12-24T10:00:00Z', ended_at: '2026-12-24T10:30:00Z' };
+  const s3 = { id: 'r3', started_at: '2026-12-27T10:00:00Z', ended_at: '2026-12-27T10:30:00Z' };
+
+  const afterHalo = pickInitialVariant(kbSlot, [s1], [
+    { session_id: 'r1', exercise_id: 'm_05_kb_halo', is_warmup: 0, created_at: s1.ended_at }
+  ]);
+  assert.equal(afterHalo.variant.id, 'm_05b_kb_bottoms_up_hold');
+  assert.equal(afterHalo.rotatedFromLabel, 'Halo 6 kg');
+
+  // After Bottoms-Up Hold -> rotates back to Halo
+  const afterBuh = pickInitialVariant(kbSlot, [s1, s2], [
+    { session_id: 'r1', exercise_id: 'm_05_kb_halo', is_warmup: 0, created_at: s1.ended_at },
+    { session_id: 'r2', exercise_id: 'm_05b_kb_bottoms_up_hold', is_warmup: 0, created_at: s2.ended_at }
+  ]);
+  assert.equal(afterBuh.variant.id, 'm_05_kb_halo');
+  assert.equal(afterBuh.rotatedFromLabel, 'Bottoms-Up Hold');
+
+  // 3-variant rotation on #13: Pseudo-Planche -> L-Sit -> Corbeau -> Pseudo-Planche
+  assert.equal(pickInitialVariant(skillSlot, [s1], [
+    { session_id: 'r1', exercise_id: 'm_12b_pseudo_planche_lean', is_warmup: 0, created_at: s1.ended_at }
+  ]).variant.id, 'm_12c_lsit');
+  assert.equal(pickInitialVariant(skillSlot, [s1, s2], [
+    { session_id: 'r1', exercise_id: 'm_12b_pseudo_planche_lean', is_warmup: 0, created_at: s1.ended_at },
+    { session_id: 'r2', exercise_id: 'm_12c_lsit', is_warmup: 0, created_at: s2.ended_at }
+  ]).variant.id, 'm_11b_crow_pose');
+  assert.equal(pickInitialVariant(skillSlot, [s1, s2, s3], [
+    { session_id: 'r1', exercise_id: 'm_12b_pseudo_planche_lean', is_warmup: 0, created_at: s1.ended_at },
+    { session_id: 'r2', exercise_id: 'm_12c_lsit', is_warmup: 0, created_at: s2.ended_at },
+    { session_id: 'r3', exercise_id: 'm_11b_crow_pose', is_warmup: 0, created_at: s3.ended_at }
+  ]).variant.id, 'm_12b_pseudo_planche_lean');
+
+  // Non-rotating gym slot stays on variants[0]
+  const gymPick = pickInitialVariant(gymSlot, [s1], [
+    { session_id: 'r1', exercise_id: 'a_flat_press', is_warmup: 0, created_at: s1.ended_at }
+  ]);
+  assert.equal(gymPick.variant.id, 'a_incline_press');
+  assert.equal(gymPick.rotatedFromLabel, null);
+
+  // mergeExerciseVariant carries full variant override fields
+  const merged = mergeExerciseVariant(kbSlot, kbSlot.variants[1]);
+  assert.equal(merged.id, 'm_05b_kb_bottoms_up_hold');
+  assert.equal(merged.isTimed, true);
+  assert.equal(merged.maxSec, 45);
 });
 
 test('plans.js — safety guardrails flags (noProgress, fixedWeight, maxSec)', () => {
@@ -578,16 +683,19 @@ test('engine.js + charts.js — computeAnatomyMapData & buildAnatomyBodySvg (vol
     { id: 'as2', session_id: 'an_1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sRecent.ended_at },
     { id: 'as3', session_id: 'an_2', exercise_id: 'b_calf_raise_opt', set_number: 1, weight_kg: 40, reps: 15, is_warmup: 0, created_at: sMid.ended_at },
     { id: 'as4', session_id: 'an_2', exercise_id: 'm_12c_lsit', set_number: 1, weight_kg: 0, reps: 12, is_warmup: 0, created_at: sMid.ended_at },
-    { id: 'as5', session_id: 'an_2', exercise_id: 'm_09c_dead_bug', set_number: 1, weight_kg: 0, reps: 10, is_warmup: 0, created_at: sMid.ended_at }
+    { id: 'as5', session_id: 'an_2', exercise_id: 'm_09c_dead_bug', set_number: 1, weight_kg: 0, reps: 10, is_warmup: 0, created_at: sMid.ended_at },
+    { id: 'as6', session_id: 'an_2', exercise_id: 'm_05b_kb_bottoms_up_hold', set_number: 1, weight_kg: 6, reps: 25, is_warmup: 0, created_at: sMid.ended_at }
   ];
 
   const data = computeAnatomyMapData([sRecent, sMid], sets, plans, { period: 'all', scope: 'all', nowMs: now });
   assert.equal(data.byId.chest.volumeSets, 2);
   assert.equal(data.byId.chest.freshness, 'fatigued');
   assert.equal(data.byId.shoulders.freshness, 'fatigued');
+  assert.ok(data.byId.shoulders.volumeSets >= 2.8);
+  assert.ok(data.byId.forearms.volumeSets >= 1.2);
   assert.equal(data.byId.calves.volumeSets, 1);
   assert.equal(data.byId.calves.freshness, 'recovering');
-  assert.equal(data.byId.core.volumeSets, 2);
+  assert.equal(data.byId.core.volumeSets, 2.4);
   assert.equal(data.byId.core.freshness, 'recovering');
   assert.equal(data.byId.quads.volumeSets, 1);
   assert.equal(data.byId.quads.freshness, 'recovering');
