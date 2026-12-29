@@ -52,7 +52,8 @@ import {
   formatMonthlyReportText,
   setUserBodyweightKg,
   evaluateLongevitySnapshot,
-  computeSymmetrySummary
+  computeSymmetrySummary,
+  computeAnatomyMapData
 } from './js/engine.js';
 
 import {
@@ -91,8 +92,15 @@ import {
   buildRingTileHtml,
   buildDonutHtml,
   buildWeekdaysSvgHtml,
-  buildMuscleRadarSvg
+  buildMuscleRadarSvg,
+  buildAnatomyBodySvg
 } from './js/charts.js';
+
+import {
+  isWebBluetoothSupported,
+  getHeartRateZone,
+  createBleHrManager
+} from './js/ble-hr.js';
 
 (() => {
   'use strict';
@@ -110,6 +118,9 @@ import {
   let statsOverviewGran = 'week'; // 'week' | 'month' | 'year'
   let statsOverviewMetric = 'frequency'; // 'frequency' | 'tonnage' | 'duration' | 'sets'
   let statsMonthOffset = 0; // 0 = current month, -1 = previous month...
+  let anatomyMode = 'volume'; // 'volume' | 'freshness'
+  let selectedAnatomyRegion = null;
+  let lastBleSaveAt = 0;
   let selectedCardioLibreId = CARDIO_LIBRE_CATALOG[0].id;
   let selectedOverviewIdx = null;
   let selectedHeatmapDate = null;
@@ -293,6 +304,105 @@ import {
     $('syncLabel').textContent = labelText;
     $('syncAccountInfo').textContent = 'Identifiant D1 : ' + (currentUsername || 'anonyme');
   }
+
+  function formatBleReadoutHtml(metrics) {
+    if (!metrics || !metrics.currentBpm) return '';
+    const z = getHeartRateZone(metrics.currentBpm);
+    const driftHtml = metrics.decouplingPct !== null
+      ? `<span style="color:${Math.abs(metrics.decouplingPct) <= 5 ? 'var(--ok)' : 'var(--warn)'};">Dérive ${metrics.decouplingPct >= 0 ? '+' : ''}${String(metrics.decouplingPct).replace('.', ',')}%</span>`
+      : '';
+    return `
+      <span class="ble-hr-live-dot"></span>
+      <span style="font-size:13px;font-weight:800;">${metrics.currentBpm} bpm</span>
+      <span class="og-badge" style="color:${z.color};border-color:color-mix(in srgb, ${z.color} 40%, transparent);">${escapeHtml(z.label)}</span>
+      <span class="og-label-sm">Moy. ${metrics.avgBpm}</span>
+      ${driftHtml}
+    `;
+  }
+
+  function updateBleUiStatus() {
+    const st = bleHr.getState();
+    const isConn = st.status === 'connected';
+    const isConnecting = st.status === 'connecting';
+
+    // Cardio Libre modal controls
+    const clBtn = $('btnCardioLibreBle');
+    const clBar = $('cardioLibreBleBar');
+    const clOut = $('cardioLibreBleReadout');
+    if (clBtn && clBar && clOut) {
+      const activeHere = (isConn || isConnecting) && st.targetContext?.mode === 'cardioLibre';
+      clBar.classList.toggle('connected', isConn && st.targetContext?.mode === 'cardioLibre');
+      clBtn.classList.toggle('active', activeHere);
+      clBtn.textContent = isConnecting && activeHere
+        ? '📡 Connexion...'
+        : (isConn && activeHere ? `⏹ Couper (${st.deviceName || 'BLE'})` : '📡 BPM Live (Balance 2)');
+      clOut.classList.toggle('hidden', !(isConn && activeHere && st.metrics.currentBpm > 0));
+      if (isConn && activeHere && st.metrics.currentBpm > 0) {
+        clOut.innerHTML = formatBleReadoutHtml(st.metrics);
+      }
+    }
+
+    // Active workout cardio BLE controls (targeted DOM update, no full re-render)
+    document.querySelectorAll('[data-ble-workout]').forEach((btn) => {
+      const [exIdx, sIdx] = btn.dataset.bleWorkout.split(':').map(Number);
+      const activeHere = (isConn || isConnecting)
+        && st.targetContext?.mode === 'workout'
+        && st.targetContext.exIdx === exIdx
+        && st.targetContext.sIdx === sIdx;
+      const strip = btn.closest('.ble-hr-strip');
+      if (strip) strip.classList.toggle('connected', isConn && activeHere);
+      btn.classList.toggle('active', activeHere);
+      btn.textContent = isConnecting && activeHere
+        ? '📡 Connexion...'
+        : (isConn && activeHere ? `⏹ Couper (${st.deviceName || 'BLE'})` : '📡 BPM Live (Balance 2)');
+      const liveSpan = strip ? strip.querySelector('[data-ble-live="workout"]') : null;
+      if (liveSpan) {
+        liveSpan.classList.toggle('hidden', !(isConn && activeHere && st.metrics.currentBpm > 0));
+        if (isConn && activeHere && st.metrics.currentBpm > 0) {
+          liveSpan.innerHTML = formatBleReadoutHtml(st.metrics);
+        }
+      }
+    });
+  }
+
+  const bleHr = createBleHrManager({
+    onUpdate({ metrics, targetContext }) {
+      const html = formatBleReadoutHtml(metrics);
+      if (targetContext?.mode === 'cardioLibre') {
+        const out = $('cardioLibreBleReadout');
+        if (out) {
+          out.classList.remove('hidden');
+          out.innerHTML = html;
+        }
+        const bpmInput = $('cardioLibreBpm');
+        if (bpmInput && metrics.avgBpm > 0) bpmInput.value = String(metrics.avgBpm);
+      } else if (targetContext?.mode === 'workout' && activeWorkout) {
+        const { exIdx, sIdx } = targetContext;
+        const ex = activeWorkout.exercises[exIdx];
+        const s = ex?.sets[sIdx];
+        if (s && metrics.avgBpm > 0) {
+          s.bpm = String(metrics.avgBpm);
+          const bpmInput = document.querySelector(`input[data-ex="${exIdx}"][data-set="${sIdx}"][data-field="bpm"]`);
+          if (bpmInput) bpmInput.value = s.bpm;
+          if (Date.now() - lastBleSaveAt > 5000) {
+            lastBleSaveAt = Date.now();
+            saveActiveWorkout();
+          }
+        }
+        const btn = document.querySelector(`[data-ble-workout="${exIdx}:${sIdx}"]`);
+        const liveSpan = btn?.closest('.ble-hr-strip')?.querySelector('[data-ble-live="workout"]');
+        if (liveSpan) {
+          liveSpan.classList.remove('hidden');
+          liveSpan.innerHTML = html;
+        }
+      }
+    },
+    onStatusChange({ status, deviceName, errorMsg }) {
+      updateBleUiStatus();
+      if (status === 'connected') showToast(`📡 Capteur connecté : ${deviceName}`);
+      else if (errorMsg) showToast(errorMsg);
+    }
+  });
 
   function updateTtsToggleButton() {
     const btn = $('btnTtsToggle');
@@ -1023,8 +1133,24 @@ import {
         }
       }
 
+      const bleState = bleHr.getState();
+      const bleHere = (bleState.status === 'connected' || bleState.status === 'connecting')
+        && bleState.targetContext?.mode === 'workout'
+        && bleState.targetContext.exIdx === exIdx
+        && bleState.targetContext.sIdx === sIdx;
+      const bleBtnTxt = bleState.status === 'connecting' && bleHere
+        ? '📡 Connexion...'
+        : (bleState.status === 'connected' && bleHere ? `⏹ Couper (${bleState.deviceName || 'BLE'})` : '📡 BPM Live (Balance 2)');
+      const bleReadoutHtml = bleState.status === 'connected' && bleHere && bleState.metrics.currentBpm > 0
+        ? formatBleReadoutHtml(bleState.metrics)
+        : '';
+
       const cardioMetricsHtml = (isCardioExercise(ex) && ex.isMinutes)
-        ? `<div class="cardio-metrics-row" aria-label="Bilan fin de session cardio">
+        ? `<div class="ble-hr-strip ${bleState.status === 'connected' && bleHere ? 'connected' : ''}">
+            <button type="button" class="ble-hr-btn ${bleHere ? 'active' : ''}" data-ble-workout="${exIdx}:${sIdx}">${escapeHtml(bleBtnTxt)}</button>
+            <div class="ble-hr-readout ${bleReadoutHtml ? '' : 'hidden'}" data-ble-live="workout">${bleReadoutHtml}</div>
+          </div>
+          <div class="cardio-metrics-row" aria-label="Bilan fin de session cardio">
             <label class="cardio-metric-field">
               <span class="cardio-metric-label">⚡ Énergie / Puissance</span>
               <div class="cardio-metric-input-wrap">
@@ -1966,6 +2092,7 @@ import {
     clearInterval(workoutClockInterval);
     stopRestTimer();
     stopTimedSet();
+    if (bleHr.getState().targetContext?.mode === 'workout') bleHr.disconnect();
     releaseWakeLock();
     saveLocalCache();
 
@@ -2280,7 +2407,74 @@ import {
     renderPrSummaryTable(allExos);
     renderLongevityCard();
     renderSymmetryCard();
+    renderAnatomyCard();
     renderHeatmap();
+  }
+
+  function renderAnatomyCard() {
+    const svgWrap = $('statsAnatomySvgWrap');
+    const legendEl = $('statsAnatomyLegend');
+    const jointsEl = $('statsAnatomyJoints');
+    const infoEl = $('statsAnatomyInfo');
+    if (!svgWrap) return;
+
+    document.querySelectorAll('#anatomyModeBar .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.amode === anatomyMode);
+    });
+
+    const data = computeAnatomyMapData(sessions, allSets, plans, { period: statsPeriod, scope: statsScope });
+    svgWrap.innerHTML = buildAnatomyBodySvg(data, anatomyMode, selectedAnatomyRegion);
+
+    if (legendEl) {
+      if (anatomyMode === 'freshness') {
+        legendEl.innerHTML = `
+          <span class="legend-item"><span class="legend-dot" style="background:rgba(239,68,68,0.82);"></span>Sollicité (&lt; 24 h)</span>
+          <span class="legend-item"><span class="legend-dot" style="background:rgba(245,158,11,0.78);"></span>En récup. (24–48 h)</span>
+          <span class="legend-item"><span class="legend-dot" style="background:rgba(16,185,129,0.58);"></span>Frais (&gt; 48 h)</span>
+        `;
+      } else {
+        legendEl.innerHTML = `
+          <span class="legend-item"><span class="legend-dot" style="background:var(--surface-2);border:1px solid var(--border-strong);"></span>0 sér.</span>
+          <span class="legend-item"><span class="legend-dot" style="background:color-mix(in srgb, var(--accent) 32%, var(--surface-2));"></span>Faible</span>
+          <span class="legend-item"><span class="legend-dot" style="background:color-mix(in srgb, var(--accent) 62%, var(--surface-2));"></span>Modéré</span>
+          <span class="legend-item"><span class="legend-dot" style="background:var(--accent);"></span>Dominant</span>
+        `;
+      }
+    }
+
+    if (jointsEl && data.joints) {
+      const renderChip = (j) => {
+        const icon = (j.status === 'danger' || j.status === 'fatigued') ? '🔴' : (j.status === 'recovering' ? '🟠' : '🟢');
+        return `
+          <div class="anatomy-joint-chip ${j.status}">
+            <div style="font-weight:800;">${icon} ${escapeHtml(j.label)}</div>
+            <div class="og-label-sm" style="margin-top:2px;">${escapeHtml(j.detail)}</div>
+          </div>
+        `;
+      };
+      jointsEl.innerHTML = renderChip(data.joints.rightShoulder) + renderChip(data.joints.l5s1);
+    }
+
+    if (infoEl) {
+      const reg = selectedAnatomyRegion ? data.byId[selectedAnatomyRegion] : null;
+      if (!reg) {
+        infoEl.classList.add('hidden');
+      } else {
+        const lastTxt = reg.lastHours === null
+          ? 'Non sollicité ces 10 derniers jours'
+          : (reg.lastHours < 24 ? `Sollicité il y a ${Math.max(1, Math.round(reg.lastHours))} h` : `Sollicité il y a ${Math.round(reg.lastHours / 24)} j`);
+        const freshLabel = reg.freshness === 'fatigued' ? 'Fatigué' : (reg.freshness === 'recovering' ? 'En récup.' : 'Frais');
+        const freshBadgeCls = reg.freshness === 'fatigued' ? 'og-badge-warn' : (reg.freshness === 'recovering' ? 'og-badge-accent' : 'og-badge-ok');
+        infoEl.classList.remove('hidden');
+        infoEl.innerHTML = `
+          <div>
+            <strong>${escapeHtml(reg.label)}</strong>
+            <span class="og-badge ${freshBadgeCls}" style="margin-left:6px;font-size:10px;padding:1px 6px;">${freshLabel}</span>
+          </div>
+          <div class="og-label-sm tabular">${String(reg.volumeSets).replace('.', ',')} sér. éq. • ${escapeHtml(lastTxt)}</div>
+        `;
+      }
+    }
   }
 
   function renderLongevityCard() {
@@ -2371,15 +2565,19 @@ import {
     if ($('cardioLibreWatts')) $('cardioLibreWatts').value = '';
     if ($('cardioLibreBpm')) $('cardioLibreBpm').value = '';
     if ($('cardioLibreNote')) $('cardioLibreNote').value = '';
+    updateBleUiStatus();
     $('modalCardioLibre')?.classList.remove('hidden');
   }
 
   async function saveCardioLibreSession() {
+    const bleSt = bleHr.getState();
     const cur = CARDIO_LIBRE_CATALOG.find((c) => c.id === selectedCardioLibreId) || CARDIO_LIBRE_CATALOG[0];
     const mins = Math.max(5, parseInt($('cardioLibreMin')?.value, 10) || cur.defaultMin);
     const watts = Math.max(0, parseInt($('cardioLibreWatts')?.value, 10) || 0);
-    const bpm = Math.max(0, parseInt($('cardioLibreBpm')?.value, 10) || 0);
+    const bpmInputVal = Math.max(0, parseInt($('cardioLibreBpm')?.value, 10) || 0);
+    const bpm = bpmInputVal || (bleSt.targetContext?.mode === 'cardioLibre' ? bleSt.metrics.avgBpm : 0);
     const noteText = ($('cardioLibreNote')?.value || '').trim();
+    if (bleSt.targetContext?.mode === 'cardioLibre') bleHr.disconnect();
 
     const nowIso = new Date().toISOString();
     const sessId = 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
@@ -3742,6 +3940,20 @@ import {
       startStandaloneTimedRoutine('vo2max');
     });
     $('btnSaveCardioLibre')?.addEventListener('click', saveCardioLibreSession);
+    $('btnCardioLibreBle')?.addEventListener('click', async () => {
+      const st = bleHr.getState();
+      if ((st.status === 'connected' || st.status === 'connecting') && st.targetContext?.mode === 'cardioLibre') {
+        bleHr.disconnect();
+        return;
+      }
+      if (!isWebBluetoothSupported()) {
+        showToast('Web Bluetooth non disponible (utilisez Chrome Android/PC)');
+        return;
+      }
+      try {
+        await bleHr.connect({ mode: 'cardioLibre' });
+      } catch (_) {}
+    });
     $('btnAddLongevityTest')?.addEventListener('click', openLongevityModal);
     $('btnSaveLongevityTest')?.addEventListener('click', saveLongevityTest);
     $('btnSaveBodyweight')?.addEventListener('click', async () => {
@@ -3822,6 +4034,7 @@ import {
       clearInterval(workoutClockInterval);
       stopRestTimer();
       stopTimedSet();
+      if (bleHr.getState().targetContext?.mode === 'workout') bleHr.disconnect();
       releaseWakeLock();
       renderWorkoutView();
     });
@@ -4077,6 +4290,27 @@ import {
         return;
       }
 
+      // Toggle Web Bluetooth Live HR for Cardio set
+      const bleBtn = e.target.closest('[data-ble-workout]');
+      if (bleBtn) {
+        const [exIdx, sIdx] = bleBtn.dataset.bleWorkout.split(':').map(Number);
+        const st = bleHr.getState();
+        const activeHere = (st.status === 'connected' || st.status === 'connecting')
+          && st.targetContext?.mode === 'workout'
+          && st.targetContext.exIdx === exIdx
+          && st.targetContext.sIdx === sIdx;
+        if (activeHere) {
+          bleHr.disconnect();
+          return;
+        }
+        if (!isWebBluetoothSupported()) {
+          showToast('Web Bluetooth non disponible (utilisez Chrome Android/PC)');
+          return;
+        }
+        bleHr.connect({ mode: 'workout', exIdx, sIdx }).catch(() => {});
+        return;
+      }
+
       const feelBtn = e.target.closest('[data-cycle-feel]');
       if (feelBtn) {
         const ex = activeWorkout.exercises[Number(feelBtn.dataset.cycleFeel)];
@@ -4204,6 +4438,16 @@ import {
         if (!s) return;
         s.done = !s.done;
         s.completed_at = s.done ? new Date().toISOString() : null;
+        if (s.done) {
+          const bleSt = bleHr.getState();
+          if (bleSt.status === 'connected'
+            && bleSt.targetContext?.mode === 'workout'
+            && bleSt.targetContext.exIdx === exIdx
+            && bleSt.targetContext.sIdx === sIdx) {
+            if (bleSt.metrics.avgBpm > 0) s.bpm = String(bleSt.metrics.avgBpm);
+            bleHr.disconnect();
+          }
+        }
         if (s.done && activeTimedSet && activeTimedSet.exIdx === exIdx && activeTimedSet.sIdx === sIdx) {
           stopTimedSet(true);
         }
@@ -4588,6 +4832,19 @@ import {
         statsSubTab = btn.dataset.statsSub;
         renderStatsView();
       });
+    });
+    document.querySelectorAll('#anatomyModeBar .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        anatomyMode = btn.dataset.amode;
+        renderAnatomyCard();
+      });
+    });
+    $('statsAnatomySvgWrap')?.addEventListener('click', (e) => {
+      const part = e.target.closest('[data-muscle-region]');
+      if (!part) return;
+      const regId = part.dataset.muscleRegion;
+      selectedAnatomyRegion = selectedAnatomyRegion === regId ? null : regId;
+      renderAnatomyCard();
     });
     document.querySelectorAll('#statsScopeBar .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {

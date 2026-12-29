@@ -2446,3 +2446,195 @@ export function computeSymmetrySummary(sessions, plans, windowDays = 90, nowMs =
     exercises
   };
 }
+
+/* ═══════════════════════════════════════════════
+   ANATOMICAL MUSCLE HEATMAP & FRESHNESS MODEL
+   ═══════════════════════════════════════════════ */
+export const ANATOMY_REGIONS = [
+  { id: 'chest', label: 'Pectoraux', side: 'front' },
+  { id: 'shoulders', label: 'Épaules / Coiffe', side: 'both' },
+  { id: 'biceps', label: 'Biceps', side: 'front' },
+  { id: 'triceps', label: 'Triceps', side: 'back' },
+  { id: 'forearms', label: 'Avant-bras / Grip', side: 'both' },
+  { id: 'core', label: 'Abdos / Gainage', side: 'front' },
+  { id: 'upper_back', label: 'Haut du dos / Trapèzes', side: 'back' },
+  { id: 'lats', label: 'Dorsaux', side: 'back' },
+  { id: 'glutes', label: 'Fessiers', side: 'back' },
+  { id: 'quads', label: 'Quadriceps', side: 'front' },
+  { id: 'hamstrings', label: 'Ischio-jambiers', side: 'back' },
+  { id: 'calves', label: 'Mollets / Tibias', side: 'both' }
+];
+
+const EXERCISE_ANATOMY_MAP = {
+  // Séance A
+  a_incline_press: { chest: 1, shoulders: 0.6, triceps: 0.5 },
+  a_flat_press: { chest: 1, triceps: 0.6, shoulders: 0.4 },
+  a_horiz_row: { upper_back: 1, lats: 0.8, biceps: 0.5, forearms: 0.3 },
+  a_leg_press: { quads: 1, glutes: 0.7, hamstrings: 0.3 },
+  a_leg_press_single: { quads: 1, glutes: 0.8, hamstrings: 0.35 },
+  a_leg_curl_opt: { hamstrings: 1, calves: 0.25 },
+  a_triceps_rope: { triceps: 1 },
+  a_face_pull: { shoulders: 1, upper_back: 0.8 },
+  a_pallof_press: { core: 1, shoulders: 0.25 },
+  a_hammer_curl: { biceps: 1, forearms: 0.8 },
+  a_side_plank: { core: 1, glutes: 0.35, shoulders: 0.25 },
+  a_suitcase_carry_opt: { core: 1, forearms: 1, upper_back: 0.5 },
+  a_dead_hang: { forearms: 1, lats: 0.5, shoulders: 0.4 },
+  // Séance B
+  b_assisted_pullup: { lats: 1, upper_back: 0.7, biceps: 0.6, forearms: 0.5 },
+  b_assisted_dip: { chest: 0.9, triceps: 1, shoulders: 0.6 },
+  b_neutral_chest_press: { chest: 1, triceps: 0.6, shoulders: 0.4 },
+  b_hip_thrust_opt: { glutes: 1, hamstrings: 0.6, core: 0.3 },
+  b_leg_ext: { quads: 1 },
+  b_leg_curl: { hamstrings: 1, calves: 0.25 },
+  b_calf_raise_opt: { calves: 1 },
+  b_uni_row: { lats: 1, upper_back: 0.8, biceps: 0.5, forearms: 0.4 },
+  b_reverse_pec: { shoulders: 1, upper_back: 0.9 },
+  b_zottman_curl: { biceps: 1, forearms: 0.9 },
+  b_cable_biceps_curl: { biceps: 1, forearms: 0.4 },
+  b_plank_pull: { core: 1, shoulders: 0.5 },
+  b_ext_rot_opt: { shoulders: 1, upper_back: 0.3 },
+  b_dead_hang: { forearms: 1, lats: 0.5, shoulders: 0.4 },
+  // Maison (active exercises)
+  m_01_band_pull_apart: { upper_back: 0.8, shoulders: 0.8 },
+  m_02_band_dislocates: { shoulders: 0.7 },
+  m_03_pull_apart_x: { upper_back: 0.8, shoulders: 0.8 },
+  m_04_bow_thoracic: { upper_back: 0.7, shoulders: 0.5 },
+  m_05_kb_halo: { shoulders: 0.9, core: 0.4 },
+  m_06_cossack_squat: { quads: 0.8, glutes: 0.8, hamstrings: 0.4 },
+  m_07_wall_sit: { quads: 1, glutes: 0.4, calves: 0.3 },
+  m_08_tibialis_raises: { calves: 0.9 },
+  m_09_shin_box: { glutes: 0.5 },
+  m_09b_glute_bridge: { glutes: 1, hamstrings: 0.5, core: 0.4 },
+  m_10_fire_hydrant: { glutes: 0.8 },
+  m_11_knuckle_raises: { forearms: 0.9 },
+  m_11b_crow_pose: { core: 0.9, shoulders: 0.8, triceps: 0.6, forearms: 0.9 },
+  m_12_scapular_pushups: { shoulders: 0.7, chest: 0.4, core: 0.4 },
+  m_12b_pseudo_planche_lean: { shoulders: 1, chest: 0.7, core: 0.8, forearms: 0.8 },
+  // Presets
+  lib_preacher_curl: { biceps: 1, forearms: 0.4 },
+  lib_shoulder_press: { shoulders: 1, triceps: 0.6 },
+  lib_lat_pulldown: { lats: 1, biceps: 0.5, upper_back: 0.6 },
+  lib_lateral_raise: { shoulders: 1 },
+  lib_pec_fly: { chest: 1 },
+  lib_calf_raise: { calves: 1 }
+};
+
+const CHAIN_FALLBACK_ANATOMY = {
+  poussee: { chest: 1, triceps: 0.5, shoulders: 0.4 },
+  tirage: { lats: 0.9, upper_back: 0.9, biceps: 0.4 },
+  jambes: { quads: 0.7, glutes: 0.7, hamstrings: 0.6 },
+  bras: { biceps: 0.7, triceps: 0.7, forearms: 0.4 },
+  epaules: { shoulders: 1, upper_back: 0.4 },
+  gainage: { core: 1 }
+};
+
+/**
+ * Computes per-muscle anatomical heatmap data (Volume over selected period/scope
+ * AND real-time Freshness based on hours since last stimulation + joint markers).
+ */
+export function computeAnatomyMapData(sessions, allSets, plans, options = {}) {
+  const { period = 'month', scope = 'all', nowMs = Date.now() } = options;
+  const cutoff = getPeriodCutoff(period);
+  const cutoffMs = cutoff ? cutoff.getTime() : 0;
+
+  const regionsMap = new Map();
+  ANATOMY_REGIONS.forEach((r) => {
+    regionsMap.set(r.id, {
+      ...r,
+      volumeSets: 0,
+      lastHours: null,
+      freshness: 'fresh', // 'fresh' | 'recovering' | 'fatigued'
+      intensity: 0 // 0..1 normalized for volume heatmap
+    });
+  });
+
+  const sessById = new Map();
+  (sessions || []).forEach((s) => {
+    const ts = new Date(s.ended_at || s.started_at).getTime();
+    if (Number.isNaN(ts)) return;
+    sessById.set(s.id, { s, ts, plan: parseSessionMeta(s).plan });
+  });
+
+  (allSets || []).forEach((st) => {
+    if (st.is_warmup) return;
+    const sInfo = sessById.get(st.session_id);
+    if (!sInfo) return;
+    const ex = findPlanExercise(plans, st.exercise_id);
+    if (ex?.noProgress || ex?.isCardio || ex?.chain === 'cardio') return;
+
+    const weights = EXERCISE_ANATOMY_MAP[st.exercise_id]
+      || EXERCISE_ANATOMY_MAP[getCanonicalExerciseKey(st.exercise_id)]
+      || CHAIN_FALLBACK_ANATOMY[ex?.chain]
+      || null;
+    if (!weights) return;
+
+    const hoursAgo = (nowMs - sInfo.ts) / 3600000;
+    const inPeriod = !cutoffMs || sInfo.ts >= cutoffMs;
+    const inScope = matchesStatsScope(sInfo.plan, scope);
+
+    Object.entries(weights).forEach(([regId, w]) => {
+      const reg = regionsMap.get(regId);
+      if (!reg) return;
+      if (inPeriod && inScope) {
+        reg.volumeSets += w;
+      }
+      // Freshness always looks at all real sessions (gym + active maison) within 10 days
+      if (hoursAgo >= 0 && hoursAgo <= 240 && w >= 0.5) {
+        if (reg.lastHours === null || hoursAgo < reg.lastHours) {
+          reg.lastHours = hoursAgo;
+        }
+      }
+    });
+  });
+
+  const regions = Array.from(regionsMap.values());
+  const maxVol = Math.max(1, ...regions.map((r) => r.volumeSets));
+  regions.forEach((r) => {
+    r.volumeSets = Math.round(r.volumeSets * 10) / 10;
+    r.intensity = r.volumeSets > 0 ? Math.min(1, r.volumeSets / maxVol) : 0;
+    if (r.lastHours !== null && r.lastHours < 24) r.freshness = 'fatigued';
+    else if (r.lastHours !== null && r.lastHours < 48) r.freshness = 'recovering';
+    else r.freshness = 'fresh';
+  });
+
+  // Joint markers (L5-S1 & Right Shoulder) from buildOverloadContext
+  const ov = buildOverloadContext(sessions, allSets, plans, nowMs);
+  const makeJointStatus = (zone, label) => {
+    if (zone.recentPain) {
+      return {
+        status: 'danger',
+        label,
+        detail: `Gêne signalée (${zone.recentPain.exoName}, il y a ${zone.recentPain.daysAgo} j)`
+      };
+    }
+    if (zone.lastHours !== null && zone.lastHours < 24) {
+      return {
+        status: 'fatigued',
+        label,
+        detail: `Sollicité il y a ${fmtHoursShort(zone.lastHours)} (${zone.lastExoName})`
+      };
+    }
+    if (zone.lastHours !== null && zone.lastHours < 44) {
+      return {
+        status: 'recovering',
+        label,
+        detail: `En récupération (${fmtHoursShort(zone.lastHours)} après ${zone.lastExoName})`
+      };
+    }
+    return {
+      status: 'fresh',
+      label,
+      detail: 'Frais & prêt'
+    };
+  };
+
+  return {
+    regions,
+    byId: Object.fromEntries(regions.map((r) => [r.id, r])),
+    joints: {
+      rightShoulder: makeJointStatus(ov.shoulderHigh, 'Épaule droite'),
+      l5s1: makeJointStatus(ov.l5s1Heavy, 'Rachis L5-S1')
+    }
+  };
+}

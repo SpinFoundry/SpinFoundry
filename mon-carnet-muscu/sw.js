@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mon-carnet-muscu-v29';
+const CACHE_NAME = 'mon-carnet-muscu-v30';
 const SHELL_FETCH_TIMEOUT_MS = 2500;
 const SHELL_ASSETS = [
   '/mon-carnet-muscu/',
@@ -10,6 +10,7 @@ const SHELL_ASSETS = [
   '/mon-carnet-muscu/js/audio.js',
   '/mon-carnet-muscu/js/sync.js',
   '/mon-carnet-muscu/js/charts.js',
+  '/mon-carnet-muscu/js/ble-hr.js',
   '/mon-carnet-muscu/manifest.json',
   '/mon-carnet-muscu/icon.svg',
   '/mon-carnet-muscu/icon-180.png',

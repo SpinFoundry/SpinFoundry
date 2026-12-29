@@ -1942,3 +1942,107 @@ body.has-timed-banner .og-main {
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+/* Anatomical Muscle Heatmap & Freshness SVG */
+.anatomy-svg {
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+.anatomy-part {
+  cursor: pointer;
+  transition: opacity 0.15s ease, filter 0.15s ease;
+}
+.anatomy-part:hover {
+  filter: brightness(1.12);
+}
+.anatomy-part.selected {
+  filter: brightness(1.18);
+}
+.anatomy-joints-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.anatomy-joint-chip {
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+.anatomy-joint-chip.fresh {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: var(--ok-soft);
+}
+.anatomy-joint-chip.recovering {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: var(--warn-soft);
+}
+.anatomy-joint-chip.fatigued,
+.anatomy-joint-chip.danger {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: var(--danger-soft);
+}
+
+/* Web Bluetooth Live Heart Rate (Balance 2 / BLE Straps) */
+.ble-hr-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 6px 0 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-2);
+}
+.ble-hr-strip.connected {
+  border-style: solid;
+  border-color: rgba(16, 185, 129, 0.45);
+  background: var(--ok-soft);
+}
+.ble-hr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ble-hr-btn.active {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.ble-hr-readout {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.ble-hr-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--danger);
+  display: inline-block;
+  animation: blePulse 1.1s ease-in-out infinite;
+}
+@keyframes blePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.8); }
+}

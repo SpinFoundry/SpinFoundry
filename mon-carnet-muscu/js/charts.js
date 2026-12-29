@@ -169,3 +169,129 @@ export function buildMuscleRadarSvg(chainSets) {
     </svg>
   `;
 }
+
+/**
+ * Interactive Front + Back Anatomical Muscle Heatmap & Freshness SVG.
+ * Zero external dependencies, clean minimalist silhouette with L5-S1 & Right Shoulder markers.
+ */
+export function buildAnatomyBodySvg(anatomyData, mode = 'volume', selectedRegionId = null) {
+  if (!anatomyData || !anatomyData.byId) return '';
+  const byId = anatomyData.byId;
+
+  const fillFor = (regId) => {
+    const r = byId[regId];
+    if (!r) return 'var(--surface-2)';
+    if (mode === 'freshness') {
+      if (r.freshness === 'fatigued') return 'rgba(239, 68, 68, 0.82)';
+      if (r.freshness === 'recovering') return 'rgba(245, 158, 11, 0.78)';
+      return r.lastHours !== null ? 'rgba(16, 185, 129, 0.58)' : 'var(--surface-2)';
+    }
+    if (r.volumeSets <= 0) return 'var(--surface-2)';
+    if (r.intensity >= 0.75) return 'var(--accent)';
+    if (r.intensity >= 0.40) return 'color-mix(in srgb, var(--accent) 62%, var(--surface-2))';
+    return 'color-mix(in srgb, var(--accent) 32%, var(--surface-2))';
+  };
+
+  const partAttrs = (regId) => {
+    const isSel = selectedRegionId === regId;
+    const stroke = isSel ? 'var(--text)' : 'var(--bg)';
+    const sw = isSel ? '2' : '1.1';
+    return `data-muscle-region="${regId}" class="anatomy-part ${isSel ? 'selected' : ''}" fill="${fillFor(regId)}" stroke="${stroke}" stroke-width="${sw}"`;
+  };
+
+  const jointColor = (st) => {
+    if (st === 'danger' || st === 'fatigued') return 'var(--danger)';
+    if (st === 'recovering') return 'var(--warn)';
+    return 'var(--ok)';
+  };
+  const shCol = jointColor(anatomyData.joints?.rightShoulder?.status);
+  const l5Col = jointColor(anatomyData.joints?.l5s1?.status);
+
+  return `
+    <svg viewBox="0 0 360 276" class="anatomy-svg" role="img" aria-label="Silhouette anatomique face et dos">
+      <!-- Labels -->
+      <text x="90" y="16" text-anchor="middle" font-size="10.5" font-weight="800" fill="var(--label)">FACE</text>
+      <text x="270" y="16" text-anchor="middle" font-size="10.5" font-weight="800" fill="var(--label)">DOS</text>
+
+      <!-- ═══ FRONT SILHOUETTE (cx=90) ═══ -->
+      <g>
+        <!-- Head & Neck -->
+        <ellipse cx="90" cy="36" rx="12" ry="14" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.2" />
+        <rect x="84" y="49" width="12" height="9" rx="3" fill="var(--surface-2)" />
+
+        <!-- Shoulders (Front Delts) -->
+        <ellipse cx="62" cy="69" rx="10" ry="11" ${partAttrs('shoulders')} />
+        <ellipse cx="118" cy="69" rx="10" ry="11" ${partAttrs('shoulders')} />
+
+        <!-- Chest (Pectoraux) -->
+        <path d="M 69 62 Q 90 58 111 62 L 109 86 Q 90 91 71 86 Z" ${partAttrs('chest')} />
+
+        <!-- Biceps -->
+        <rect x="52" y="80" width="13" height="30" rx="6" ${partAttrs('biceps')} />
+        <rect x="115" y="80" width="13" height="30" rx="6" ${partAttrs('biceps')} />
+
+        <!-- Forearms -->
+        <rect x="47" y="112" width="11" height="34" rx="5" ${partAttrs('forearms')} />
+        <rect x="122" y="112" width="11" height="34" rx="5" ${partAttrs('forearms')} />
+
+        <!-- Core / Abs -->
+        <path d="M 73 88 L 107 88 L 104 134 Q 90 140 76 134 Z" ${partAttrs('core')} />
+
+        <!-- Quads -->
+        <path d="M 71 138 L 88 140 L 85 198 L 71 198 Z" ${partAttrs('quads')} />
+        <path d="M 92 140 L 109 138 L 109 198 L 95 198 Z" ${partAttrs('quads')} />
+
+        <!-- Front Calves / Tibialis -->
+        <path d="M 72 204 L 84 204 L 82 254 L 74 254 Z" ${partAttrs('calves')} />
+        <path d="M 96 204 L 108 204 L 106 254 L 98 254 Z" ${partAttrs('calves')} />
+
+        <!-- Right Shoulder Joint Marker (viewer's left on Front view) -->
+        <circle cx="60" cy="64" r="5" fill="${shCol}" stroke="var(--surface)" stroke-width="1.8" />
+        <text x="45" y="54" text-anchor="end" font-size="9" font-weight="800" fill="${shCol}">Ép. D</text>
+      </g>
+
+      <!-- ═══ BACK SILHOUETTE (cx=270) ═══ -->
+      <g>
+        <!-- Head & Neck -->
+        <ellipse cx="270" cy="36" rx="12" ry="14" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.2" />
+        <rect x="264" y="49" width="12" height="9" rx="3" fill="var(--surface-2)" />
+
+        <!-- Upper Back / Traps / Rear Delts -->
+        <path d="M 252 60 Q 270 53 288 60 L 293 84 L 247 84 Z" ${partAttrs('upper_back')} />
+
+        <!-- Rear Shoulders -->
+        <ellipse cx="242" cy="69" rx="10" ry="11" ${partAttrs('shoulders')} />
+        <ellipse cx="298" cy="69" rx="10" ry="11" ${partAttrs('shoulders')} />
+
+        <!-- Lats (Dorsaux) -->
+        <path d="M 248 85 L 292 85 L 285 122 L 255 122 Z" ${partAttrs('lats')} />
+
+        <!-- Triceps -->
+        <rect x="232" y="80" width="13" height="30" rx="6" ${partAttrs('triceps')} />
+        <rect x="295" y="80" width="13" height="30" rx="6" ${partAttrs('triceps')} />
+
+        <!-- Forearms (Back) -->
+        <rect x="227" y="112" width="11" height="34" rx="5" ${partAttrs('forearms')} />
+        <rect x="302" y="112" width="11" height="34" rx="5" ${partAttrs('forearms')} />
+
+        <!-- Glutes (Fessiers) -->
+        <path d="M 252 125 L 288 125 L 291 154 Q 270 160 249 154 Z" ${partAttrs('glutes')} />
+
+        <!-- Hamstrings (Ischios) -->
+        <path d="M 251 156 L 268 158 L 265 200 L 252 200 Z" ${partAttrs('hamstrings')} />
+        <path d="M 272 158 L 289 156 L 288 200 L 275 200 Z" ${partAttrs('hamstrings')} />
+
+        <!-- Calves (Mollets) -->
+        <path d="M 252 205 L 265 205 L 263 254 L 254 254 Z" ${partAttrs('calves')} />
+        <path d="M 275 205 L 288 205 L 286 254 L 277 254 Z" ${partAttrs('calves')} />
+
+        <!-- L5-S1 Lumbar Joint Marker -->
+        <circle cx="270" cy="123" r="5.5" fill="${l5Col}" stroke="var(--surface)" stroke-width="1.8" />
+        <text x="312" y="126" text-anchor="start" font-size="9" font-weight="800" fill="${l5Col}">L5-S1</text>
+
+        <!-- Right Shoulder Joint Marker (viewer's right on Back view) -->
+        <circle cx="300" cy="64" r="5" fill="${shCol}" stroke="var(--surface)" stroke-width="1.8" />
+      </g>
+    </svg>
+  `;
+}

@@ -439,6 +439,24 @@
         <div id="statsSymmetryBody"></div>
       </div>
 
+      <!-- Silhouette anatomique SVG (Volume & Fraîcheur) -->
+      <div class="og-card" id="statsAnatomyCard">
+        <div class="og-card-header" style="margin-bottom:8px;">
+          <div>
+            <h2 class="og-h2">Silhouette musculaire &amp; Fraîcheur</h2>
+            <div class="og-label-sm">Touchez une zone • Repères L5-S1 &amp; Épaule droite</div>
+          </div>
+        </div>
+        <div class="seg-bar cols-2" id="anatomyModeBar" style="margin-bottom:8px;">
+          <button type="button" class="seg-btn active" data-amode="volume">Volume (période)</button>
+          <button type="button" class="seg-btn" data-amode="freshness">Fraîcheur actuelle</button>
+        </div>
+        <div id="statsAnatomyInfo" class="chart-point-info hidden"></div>
+        <div id="statsAnatomySvgWrap" style="width:100%;overflow:hidden;"></div>
+        <div id="statsAnatomyLegend" class="chart-legend-row"></div>
+        <div id="statsAnatomyJoints" class="anatomy-joints-row"></div>
+      </div>
+
       <!-- Volume by Chain + Pull/Push Ratio + Muscle Radar -->
       <div class="og-card" id="statsChainCard">
         <div class="og-card-header">
@@ -936,6 +954,10 @@
       <div class="cue-box" id="cardioLibreCue" style="margin-bottom:10px;"></div>
       <div id="cardioVo2ActionWrap" class="hidden" style="margin-bottom:10px;">
         <button type="button" class="og-btn og-btn-primary" id="btnStartVo2Timer" style="width:100%;">▶ Lancer chrono guidé VO2max (4 × 3m / 2m)</button>
+      </div>
+      <div class="ble-hr-strip" id="cardioLibreBleBar">
+        <button type="button" class="ble-hr-btn" id="btnCardioLibreBle">📡 BPM Live (Balance 2)</button>
+        <div class="ble-hr-readout hidden" id="cardioLibreBleReadout"></div>
       </div>
       <div class="grid-3" style="gap:8px;margin-bottom:10px;">
         <div class="field-group" style="margin-bottom:0;">

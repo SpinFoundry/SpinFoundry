@@ -31,7 +31,8 @@ import {
   formatMonthlyReportText,
   getLocalCalendarDaysBetween,
   evaluateLongevitySnapshot,
-  computeSymmetrySummary
+  computeSymmetrySummary,
+  computeAnatomyMapData
 } from '../js/engine.js';
 
 import {
@@ -43,8 +44,15 @@ import {
   buildRingTileHtml,
   buildDonutHtml,
   buildWeekdaysSvgHtml,
-  buildMuscleRadarSvg
+  buildMuscleRadarSvg,
+  buildAnatomyBodySvg
 } from '../js/charts.js';
+
+import {
+  parseHeartRateMeasurement,
+  getHeartRateZone,
+  computeHrSessionMetrics
+} from '../js/ble-hr.js';
 
 import {
   getEffectiveUserId,
@@ -479,6 +487,83 @@ test('engine.js — Chantier A & C: pain auto-clear, band/carry feel, local cale
   assert.equal(sym.balancedCount, 2);
   assert.equal(sym.rightWeakCount, 1);
   assert.equal(sym.balancedPct, 67);
+});
+
+test('ble-hr.js — GATT 0x2A37 parser (8-bit/16-bit), HR zones & aerobic decoupling', () => {
+  // 8-bit packet: flags=0x00, bpm=134
+  const buf8 = new ArrayBuffer(2);
+  const dv8 = new DataView(buf8);
+  dv8.setUint8(0, 0x00);
+  dv8.setUint8(1, 134);
+  assert.equal(parseHeartRateMeasurement(dv8), 134);
+
+  // 16-bit packet: flags=0x01, bpm=162 (little endian)
+  const buf16 = new ArrayBuffer(3);
+  const dv16 = new DataView(buf16);
+  dv16.setUint8(0, 0x01);
+  dv16.setUint16(1, 162, true);
+  assert.equal(parseHeartRateMeasurement(dv16), 162);
+
+  // Out-of-range BPM rejected
+  dv8.setUint8(1, 12);
+  assert.equal(parseHeartRateMeasurement(dv8), null);
+  dv8.setUint8(1, 250);
+  assert.equal(parseHeartRateMeasurement(dv8), null);
+
+  // Zone 2 check (185 max HR -> Z2 is 111..138 bpm)
+  assert.equal(getHeartRateZone(130, 185).zone, 2);
+  assert.equal(getHeartRateZone(130, 185).isZone2, true);
+  assert.equal(getHeartRateZone(165, 185).zone, 4);
+
+  // Session metrics & decoupling drift (10 samples over 90s: first half 130, second half 136.5 -> +5%)
+  const t0 = 1000000;
+  const samples = [
+    ...Array.from({ length: 5 }, (_, i) => ({ ts: t0 + i * 10000, bpm: 130 })),
+    ...Array.from({ length: 5 }, (_, i) => ({ ts: t0 + (i + 5) * 10000, bpm: 137 }))
+  ];
+  const m = computeHrSessionMetrics(samples, 185);
+  assert.equal(m.currentBpm, 137);
+  assert.equal(m.minBpm, 130);
+  assert.equal(m.maxBpm, 137);
+  assert.equal(m.avgBpm, 134);
+  assert.equal(m.zone2Pct, 100);
+  assert.ok(m.decouplingPct > 4 && m.decouplingPct < 6, `Expected ~5.4% drift, got ${m.decouplingPct}`);
+});
+
+test('engine.js + charts.js — computeAnatomyMapData & buildAnatomyBodySvg (volume & freshness)', () => {
+  const plans = cloneDefaultPlans();
+  const now = new Date('2026-12-29T10:00:00Z').getTime();
+  const sRecent = {
+    id: 'an_1', name: 'Séance A',
+    started_at: new Date(now - 13 * 3600e3).toISOString(),
+    ended_at: new Date(now - 12 * 3600e3).toISOString(),
+    duration_seconds: 3600, notes: JSON.stringify({ plan: 'A' })
+  };
+  const sMid = {
+    id: 'an_2', name: 'Séance B',
+    started_at: new Date(now - 37 * 3600e3).toISOString(),
+    ended_at: new Date(now - 36 * 3600e3).toISOString(),
+    duration_seconds: 3600, notes: JSON.stringify({ plan: 'B' })
+  };
+  const sets = [
+    { id: 'as1', session_id: 'an_1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sRecent.ended_at },
+    { id: 'as2', session_id: 'an_1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sRecent.ended_at },
+    { id: 'as3', session_id: 'an_2', exercise_id: 'b_calf_raise_opt', set_number: 1, weight_kg: 40, reps: 15, is_warmup: 0, created_at: sMid.ended_at }
+  ];
+
+  const data = computeAnatomyMapData([sRecent, sMid], sets, plans, { period: 'all', scope: 'all', nowMs: now });
+  assert.equal(data.byId.chest.volumeSets, 2);
+  assert.equal(data.byId.chest.freshness, 'fatigued');
+  assert.equal(data.byId.shoulders.freshness, 'fatigued');
+  assert.equal(data.byId.calves.volumeSets, 1);
+  assert.equal(data.byId.calves.freshness, 'recovering');
+  assert.equal(data.byId.quads.freshness, 'fresh');
+  assert.equal(data.joints.rightShoulder.status, 'fatigued');
+
+  const svgVol = buildAnatomyBodySvg(data, 'volume', 'chest');
+  assert.ok(svgVol.includes('<svg') && svgVol.includes('data-muscle-region="chest"') && svgVol.includes('L5-S1'));
+  const svgFresh = buildAnatomyBodySvg(data, 'freshness', null);
+  assert.ok(svgFresh.includes('rgba(239, 68, 68, 0.82)') && svgFresh.includes('rgba(245, 158, 11, 0.78)'));
 });
 
 /* ═══════════════════════════════════════════════
