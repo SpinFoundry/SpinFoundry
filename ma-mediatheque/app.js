@@ -289,7 +289,10 @@
       let hasMore = true;
 
       while (hasMore) {
-        const res = await fetch(`/api/media?limit=${pageLimit}&offset=${offset}`, { headers: getAuthHeaders() });
+        const res = await fetch(`/api/media?limit=${pageLimit}&offset=${offset}&_t=${Date.now()}`, {
+          headers: getAuthHeaders(),
+          cache: 'no-store'
+        });
         if (res.status === 401) {
           setSyncStatus('locked');
           if (!silent) {
@@ -437,6 +440,7 @@
     const LOG_CHUNK = 100;
     const itemList = Array.isArray(items) ? items : [];
     const logList = Array.isArray(logs) ? logs : [];
+    const globalRemap = {};
     let savedItems = 0;
     let savedLogs = 0;
 
@@ -458,7 +462,23 @@
             error: res?.error || `Failed at item ${i + 1}`
           };
         }
+        if (res.idRemap && typeof res.idRemap === 'object') {
+          Object.assign(globalRemap, res.idRemap);
+        }
         savedItems += Number(res.savedItems ?? res.importedItems ?? chunk.length);
+      }
+
+      // Apply any remapped IDs (from cross-user PK collision resolution) locally and on pending logs
+      if (Object.keys(globalRemap).length > 0) {
+        for (const it of state.items) {
+          if (globalRemap[it.id]) it.id = globalRemap[it.id];
+        }
+        for (const l of state.logs) {
+          if (globalRemap[l.mediaId]) l.mediaId = globalRemap[l.mediaId];
+        }
+        for (const l of logList) {
+          if (globalRemap[l.mediaId]) l.mediaId = globalRemap[l.mediaId];
+        }
       }
 
       for (let i = 0; i < logList.length; i += LOG_CHUNK) {

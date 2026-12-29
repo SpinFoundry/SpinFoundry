@@ -14,7 +14,7 @@ function jsonResponse(data, status = 200) {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, X-User-Id, X-Household-Pin',
-      'Cache-Control': 'no-cache'
+      'Cache-Control': 'no-store'
     }
   });
 }
@@ -315,6 +315,44 @@ function buildUpsertItemStatement(db, item) {
   );
 }
 
+function buildScopedId(userId, rawId) {
+  const safeUser = String(userId || 'u').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'u';
+  const suffix = String(rawId || '').slice(0, 80 - safeUser.length - 2);
+  return `${safeUser}__${suffix}`;
+}
+
+async function resolveItemIdCollisions(db, userId, serializedItems) {
+  const idRemap = {};
+  if (!serializedItems.length) return idRemap;
+
+  // Query existing owners of these IDs in chunks of 80 (SQLite bind parameter safety)
+  const foreignIds = new Set();
+  const uniqueIds = Array.from(new Set(serializedItems.map((it) => it.id)));
+  for (let i = 0; i < uniqueIds.length; i += 80) {
+    const chunk = uniqueIds.slice(i, i + 80);
+    const placeholders = chunk.map(() => '?').join(',');
+    const { results } = await db
+      .prepare(`SELECT id, user_id FROM media_items WHERE id IN (${placeholders})`)
+      .bind(...chunk)
+      .all();
+    for (const row of (results || [])) {
+      if (row.user_id !== userId) {
+        foreignIds.add(row.id);
+      }
+    }
+  }
+
+  for (const item of serializedItems) {
+    if (foreignIds.has(item.id)) {
+      const oldId = item.id;
+      const newId = buildScopedId(userId, oldId);
+      item.id = newId;
+      idRemap[oldId] = newId;
+    }
+  }
+  return idRemap;
+}
+
 export async function onRequestOptions() {
   return jsonResponse({ ok: true });
 }
@@ -442,6 +480,7 @@ export async function onRequestPost(context) {
         return jsonResponse({ error: 'Le titre du média est requis.' }, 400);
       }
       const item = serializeItemForDb(userId, rawItem);
+      const idRemap = await resolveItemIdCollisions(db, userId, [item]);
       const stmts = [buildUpsertItemStatement(db, item)];
 
       let createdLog = null;
@@ -475,7 +514,8 @@ export async function onRequestPost(context) {
       return jsonResponse({
         ok: true,
         item: savedRow ? hydrateItemRow(savedRow) : null,
-        log: createdLog
+        log: createdLog,
+        idRemap
       });
     }
 
@@ -544,17 +584,22 @@ export async function onRequestPost(context) {
         }, 413);
       }
 
-      const itemStmts = [];
+      const serializedItems = [];
       for (const rawItem of rawItems) {
         if (!rawItem || !String(rawItem.title || '').trim()) continue;
-        const item = serializeItemForDb(userId, rawItem);
-        itemStmts.push(buildUpsertItemStatement(db, item));
+        serializedItems.push(serializeItemForDb(userId, rawItem));
       }
+
+      // Prevent silent ON CONFLICT no-ops when deterministic IDs (e.g. gr_123) already exist under another user_id
+      const idRemap = await resolveItemIdCollisions(db, userId, serializedItems);
+
+      const itemStmts = serializedItems.map((item) => buildUpsertItemStatement(db, item));
 
       const logStmts = [];
       for (const rawLog of rawLogs) {
         if (!rawLog || !rawLog.mediaId) continue;
         const logId = String(rawLog.id || '').trim().slice(0, 80) || ('log_' + crypto.randomUUID().replace(/-/g, '').slice(0, 14));
+        const mappedMediaId = idRemap[String(rawLog.mediaId)] || String(rawLog.mediaId);
         const loggedDate = sanitizeDateYmd(rawLog.loggedDate) || nowIso().slice(0, 10);
         const logAction = VALID_LOG_ACTIONS.has(rawLog.action) ? rawLog.action : 'completed';
         const logRating = sanitizeRating(rawLog.rating);
@@ -564,7 +609,7 @@ export async function onRequestPost(context) {
           db.prepare(`
             INSERT OR REPLACE INTO media_logs (id, user_id, media_id, logged_date, action, rating, note, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          `).bind(logId, userId, String(rawLog.mediaId), loggedDate, logAction, logRating, logNote, createdAt)
+          `).bind(logId, userId, mappedMediaId, loggedDate, logAction, logRating, logNote, createdAt)
         );
       }
 
@@ -581,9 +626,13 @@ export async function onRequestPost(context) {
         );
       }
 
+      let totalChanges = 0;
       // Execute in chunks of 50 statements to stay well within D1 batch limits
       for (let i = 0; i < allStmts.length; i += 50) {
-        await db.batch(allStmts.slice(i, i + 50));
+        const batchResults = await db.batch(allStmts.slice(i, i + 50));
+        for (const r of (batchResults || [])) {
+          totalChanges += Number(r?.meta?.changes || 0);
+        }
       }
 
       return jsonResponse({
@@ -591,7 +640,10 @@ export async function onRequestPost(context) {
         importedItems: itemStmts.length,
         importedLogs: logStmts.length,
         savedItems: itemStmts.length,
-        savedLogs: logStmts.length
+        savedLogs: logStmts.length,
+        totalChanges,
+        remappedCount: Object.keys(idRemap).length,
+        idRemap
       });
     }
 
