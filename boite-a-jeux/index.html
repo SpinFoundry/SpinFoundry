@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>La Boîte à Jeux — Éveil & Jeux pour Tout-Petits</title>
-  <meta name="description" content="Petite boîte à jeux douce et intuitive pour les 3 ans : écho musical visuel et sonore (Boom, Tchak, Ding) à difficulté adaptative et animations rigolotes.">
+  <title>La Boîte à Jeux — Éveil &amp; Jeux pour Tout-Petits</title>
+  <meta name="description" content="Boîte à jeux PWA en mode paysage pour les 3 ans : écho musical visuel et sonore (Boom, Tchak, Ding) à difficulté adaptative et animations rigolotes.">
+  <link rel="canonical" href="https://spinfoundry.pages.dev/boite-a-jeux/">
+
+  <!-- PWA (Android Chrome, iOS Safari, iPadOS) -->
   <meta name="theme-color" content="#FFF9EE">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,12 +16,39 @@
 
   <link rel="manifest" href="/boite-a-jeux/manifest.json">
   <link rel="icon" href="/boite-a-jeux/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/boite-a-jeux/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="/boite-a-jeux/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/boite-a-jeux/icon-180.png">
   <link rel="stylesheet" href="/boite-a-jeux/app.css">
 </head>
 <body>
   <!-- Full-viewport interactive celebration canvas overlay -->
   <canvas id="celebrationCanvas" class="celebration-canvas" aria-hidden="true"></canvas>
+
+  <!-- Landscape orientation prompt (auto-visible when device is held vertically) -->
+  <div id="rotateOverlay" class="rotate-overlay" role="dialog" aria-label="Tourner l'écran en mode paysage">
+    <div class="rotate-card">
+      <div class="rotate-device" aria-hidden="true">
+        <svg viewBox="0 0 120 120" width="108" height="108">
+          <!-- Curved rotation arrow -->
+          <path d="M24 38 A42 42 0 0 1 88 26" fill="none" stroke="#F59E0B" stroke-width="5.5" stroke-linecap="round"/>
+          <path d="M80 18 L92 27 L79 34" fill="none" stroke="#F59E0B" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <!-- Phone silhouette -->
+          <g class="rotate-phone-shape">
+            <rect x="40" y="34" width="40" height="62" rx="10" fill="#FFFFFF" stroke="#3D2616" stroke-width="4.5"/>
+            <rect x="46" y="42" width="28" height="42" rx="4" fill="#FEF3C7"/>
+            <circle cx="60" cy="90" r="2.8" fill="#3D2616"/>
+            <!-- Tiny smiley inside phone -->
+            <circle cx="55" cy="60" r="2.2" fill="#3D2616"/>
+            <circle cx="65" cy="60" r="2.2" fill="#3D2616"/>
+            <path d="M55 66 Q60 71 65 66" fill="none" stroke="#3D2616" stroke-width="2.4" stroke-linecap="round"/>
+          </g>
+        </svg>
+      </div>
+      <h2 class="rotate-title">Tourne l'écran !</h2>
+      <p class="rotate-sub">La Boîte à Jeux se joue en mode paysage</p>
+      <button type="button" id="dismissRotateBtn" class="rotate-bypass-btn">Continuer quand même</button>
+    </div>
+  </div>
 
   <!-- Discreet Parent Gate button (requires 1.2s press & hold so a 3-year-old cannot open it accidentally) -->
   <button
@@ -35,36 +65,97 @@
     <span class="parent-icon" aria-hidden="true">⚙️</span>
   </button>
 
-  <!-- SCREEN 1: TOYBOX HOME -->
+  <!-- SCREEN 1: TOYBOX HOME (Landscape-first, static fallback pre-rendered so it is never empty) -->
   <main id="homeScreen" class="screen screen-home">
     <div class="home-inner">
       <header class="home-header">
-        <div class="home-logo" aria-hidden="true">
-          <svg viewBox="0 0 88 88" width="68" height="68">
-            <rect x="10" y="34" width="68" height="44" rx="14" fill="#F59E0B" stroke="#3D2616" stroke-width="4.5"/>
-            <rect x="6" y="24" width="76" height="16" rx="8" fill="#FBBF24" stroke="#3D2616" stroke-width="4.5"/>
-            <circle cx="44" cy="56" r="10" fill="#FFF9EE" stroke="#3D2616" stroke-width="4"/>
-            <circle cx="44" cy="56" r="4" fill="#F25C43"/>
-            <circle cx="28" cy="14" r="7" fill="#F25C43" stroke="#3D2616" stroke-width="3.5"/>
-            <circle cx="46" cy="10" r="8" fill="#0EA5E9" stroke="#3D2616" stroke-width="3.5"/>
-            <path d="M62 19 L65 10 L71 17 Z" fill="#10B981" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
-          </svg>
-        </div>
-        <div>
+        <div class="home-brand">
+          <div class="home-logo" aria-hidden="true">
+            <svg viewBox="0 0 88 88" width="52" height="52">
+              <rect x="10" y="34" width="68" height="44" rx="14" fill="#F59E0B" stroke="#3D2616" stroke-width="4.5"/>
+              <rect x="6" y="24" width="76" height="16" rx="8" fill="#FBBF24" stroke="#3D2616" stroke-width="4.5"/>
+              <circle cx="44" cy="56" r="10" fill="#FFF9EE" stroke="#3D2616" stroke-width="4"/>
+              <circle cx="44" cy="56" r="4" fill="#F25C43"/>
+              <circle cx="28" cy="14" r="7" fill="#F25C43" stroke="#3D2616" stroke-width="3.5"/>
+              <circle cx="46" cy="10" r="8" fill="#0EA5E9" stroke="#3D2616" stroke-width="3.5"/>
+              <path d="M62 19 L65 10 L71 17 Z" fill="#10B981" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+            </svg>
+          </div>
           <h1 class="home-title">La Boîte à Jeux</h1>
-          <div class="home-stars-badge" id="homeStarsBadge">
+          <div class="home-stars-badge" id="homeStarsBadge" title="Étoiles gagnées">
             <span aria-hidden="true">⭐</span>
             <span id="homeStarCount">0</span>
           </div>
         </div>
+
+        <button type="button" id="homeInstallBtn" class="home-install-btn" hidden>
+          <span aria-hidden="true">📲</span>
+          <span>Installer</span>
+        </button>
       </header>
 
       <section class="toybox-grid" id="toyboxGrid" aria-label="Choisir un jeu">
-        <!-- Populated declaratively by app.js so future games plug right in -->
+        <!-- Pre-rendered game card so the page is immediately rich and never blank -->
+        <button type="button" class="game-card game-card-featured" data-launch="echo-musical">
+          <div class="game-card-art">
+            <svg viewBox="0 0 280 120" aria-hidden="true">
+              <text x="26" y="30" font-size="24" font-weight="900" fill="#F25C43">♪</text>
+              <text x="134" y="22" font-size="22" font-weight="900" fill="#0EA5E9">♫</text>
+              <text x="236" y="30" font-size="24" font-weight="900" fill="#F59E0B">★</text>
+
+              <!-- Mini Boom Drum -->
+              <g transform="translate(14, 34)">
+                <ellipse cx="40" cy="54" rx="32" ry="15" fill="#B93823" stroke="#3D2616" stroke-width="3.5"/>
+                <rect x="8" y="28" width="64" height="26" fill="#E34B32" stroke="#3D2616" stroke-width="3.5"/>
+                <path d="M12 34 L22 50 L32 34 L42 50 L52 34 L62 50 L68 38" fill="none" stroke="#FDE68A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                <ellipse cx="40" cy="28" rx="33" ry="15" fill="#FDE8C8" stroke="#3D2616" stroke-width="3.5"/>
+                <circle cx="32" cy="27" r="2.6" fill="#3D2616"/>
+                <circle cx="48" cy="27" r="2.6" fill="#3D2616"/>
+                <path d="M36 31 Q40 35 44 31" fill="none" stroke="#3D2616" stroke-width="2.4" stroke-linecap="round"/>
+              </g>
+
+              <!-- Mini Tchak Drum -->
+              <g transform="translate(102, 42)">
+                <ellipse cx="38" cy="48" rx="28" ry="12" fill="#0369A1" stroke="#1E293B" stroke-width="3.5"/>
+                <rect x="10" y="26" width="56" height="22" fill="#0EA5E9" stroke="#1E293B" stroke-width="3.5"/>
+                <circle cx="24" cy="37" r="3" fill="#FDE047"/>
+                <circle cx="38" cy="37" r="3" fill="#FDE047"/>
+                <circle cx="52" cy="37" r="3" fill="#FDE047"/>
+                <ellipse cx="38" cy="26" rx="29" ry="13" fill="#E0F2FE" stroke="#1E293B" stroke-width="3.5"/>
+                <circle cx="31" cy="25" r="2.4" fill="#1E293B"/>
+                <circle cx="45" cy="25" r="2.4" fill="#1E293B"/>
+                <path d="M34 29 Q38 32 42 29" fill="none" stroke="#1E293B" stroke-width="2.2" stroke-linecap="round"/>
+              </g>
+
+              <!-- Mini Golden Bell -->
+              <g transform="translate(188, 28)">
+                <circle cx="42" cy="14" r="7" fill="none" stroke="#B45309" stroke-width="4"/>
+                <circle cx="42" cy="70" r="8" fill="#D97706" stroke="#3D2616" stroke-width="3"/>
+                <path d="M42 18 C24 18 18 35 16 52 C15 60 10 64 8 67 L76 67 C74 64 69 60 68 52 C66 35 60 18 42 18 Z"
+                      fill="#FBBF24" stroke="#3D2616" stroke-width="3.5" stroke-linejoin="round"/>
+                <circle cx="34" cy="46" r="2.6" fill="#3D2616"/>
+                <circle cx="50" cy="46" r="2.6" fill="#3D2616"/>
+                <path d="M38 51 Q42 55 46 51" fill="none" stroke="#3D2616" stroke-width="2.4" stroke-linecap="round"/>
+              </g>
+            </svg>
+          </div>
+          <div class="game-card-meta">
+            <h2 class="game-card-title">Écho Musical</h2>
+            <span class="game-card-play" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              Jouer
+            </span>
+          </div>
+        </button>
+
+        <button type="button" class="game-card game-card-mystery" id="mysteryBoxBtn" aria-label="Bientôt d'autres jeux dans la boîte">
+          <span class="mystery-emoji" aria-hidden="true">🎁</span>
+          <span class="mystery-label">Bientôt d'autres jeux !</span>
+        </button>
       </section>
 
       <footer class="home-hint">
-        <span>Parents : maintenir ⚙️ pour régler ou revenir au Hub</span>
+        <span>Parents : maintenir ⚙️ 1 sec pour les réglages, la PWA ou le Hub</span>
       </footer>
     </div>
   </main>
@@ -80,7 +171,7 @@
       <div class="parent-head">
         <div>
           <h2 id="parentTitle" class="parent-title">Espace Parents</h2>
-          <p class="parent-sub">Réglages discrets pour La Boîte à Jeux</p>
+          <p class="parent-sub">Réglages discrets · PWA Mode Paysage</p>
         </div>
         <button type="button" id="parentCloseBtn" class="parent-close" aria-label="Fermer">✕</button>
       </div>
@@ -99,6 +190,20 @@
           <div class="stat-box">
             <span class="stat-label">Record</span>
             <strong class="stat-value" id="parentStatBest">1 son</strong>
+          </div>
+        </div>
+
+        <!-- PWA Installation & Fullscreen -->
+        <div class="parent-card">
+          <div class="parent-row">
+            <div>
+              <div class="parent-row-title">Application PWA (hors-ligne)</div>
+              <div class="parent-row-desc" id="pwaStatusDesc">Installez La Boîte à Jeux sur l'écran d'accueil en mode paysage plein écran.</div>
+            </div>
+            <button type="button" id="parentInstallBtn" class="parent-mini-btn parent-mini-primary" hidden>📲 Installer</button>
+          </div>
+          <div class="parent-inline-btns">
+            <button type="button" id="fullscreenBtn" class="parent-mini-btn">⛶ Plein écran paysage</button>
           </div>
         </div>
 

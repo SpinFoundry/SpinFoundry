@@ -1,5 +1,5 @@
 /**
- * La Boîte à Jeux — Toybox Shell, Persistence & Parent Gate
+ * La Boîte à Jeux — Toybox Shell, Landscape PWA, Persistence & Parent Gate
  * Modular architecture ready to welcome new toddler mini-games cleanly.
  */
 
@@ -54,66 +54,28 @@ function saveStore(store) {
   }
 }
 
-/**
- * Illustrated preview SVG for the Écho Musical toybox card
- */
-function renderEchoCardArt() {
-  return `
-    <svg viewBox="0 0 280 120" aria-hidden="true">
-      <!-- Floating musical notes -->
-      <text x="26" y="30" font-size="24" font-weight="900" fill="#F25C43">♪</text>
-      <text x="134" y="22" font-size="22" font-weight="900" fill="#0EA5E9">♫</text>
-      <text x="236" y="30" font-size="24" font-weight="900" fill="#F59E0B">★</text>
-
-      <!-- Mini Boom Drum -->
-      <g transform="translate(14, 34)">
-        <ellipse cx="40" cy="54" rx="32" ry="15" fill="#B93823" stroke="#3D2616" stroke-width="3.5"/>
-        <rect x="8" y="28" width="64" height="26" fill="#E34B32" stroke="#3D2616" stroke-width="3.5"/>
-        <path d="M12 34 L22 50 L32 34 L42 50 L52 34 L62 50 L68 38" fill="none" stroke="#FDE68A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-        <ellipse cx="40" cy="28" rx="33" ry="15" fill="#FDE8C8" stroke="#3D2616" stroke-width="3.5"/>
-        <circle cx="32" cy="27" r="2.6" fill="#3D2616"/>
-        <circle cx="48" cy="27" r="2.6" fill="#3D2616"/>
-        <path d="M36 31 Q40 35 44 31" fill="none" stroke="#3D2616" stroke-width="2.4" stroke-linecap="round"/>
-      </g>
-
-      <!-- Mini Tchak Drum -->
-      <g transform="translate(102, 42)">
-        <ellipse cx="38" cy="48" rx="28" ry="12" fill="#0369A1" stroke="#1E293B" stroke-width="3.5"/>
-        <rect x="10" y="26" width="56" height="22" fill="#0EA5E9" stroke="#1E293B" stroke-width="3.5"/>
-        <circle cx="24" cy="37" r="3" fill="#FDE047"/>
-        <circle cx="38" cy="37" r="3" fill="#FDE047"/>
-        <circle cx="52" cy="37" r="3" fill="#FDE047"/>
-        <ellipse cx="38" cy="26" rx="29" ry="13" fill="#E0F2FE" stroke="#1E293B" stroke-width="3.5"/>
-        <circle cx="31" cy="25" r="2.4" fill="#1E293B"/>
-        <circle cx="45" cy="25" r="2.4" fill="#1E293B"/>
-        <path d="M34 29 Q38 32 42 29" fill="none" stroke="#1E293B" stroke-width="2.2" stroke-linecap="round"/>
-      </g>
-
-      <!-- Mini Golden Bell -->
-      <g transform="translate(188, 28)">
-        <circle cx="42" cy="14" r="7" fill="none" stroke="#B45309" stroke-width="4"/>
-        <circle cx="42" cy="70" r="8" fill="#D97706" stroke="#3D2616" stroke-width="3"/>
-        <path d="M42 18 C24 18 18 35 16 52 C15 60 10 64 8 67 L76 67 C74 64 69 60 68 52 C66 35 60 18 42 18 Z"
-              fill="#FBBF24" stroke="#3D2616" stroke-width="3.5" stroke-linejoin="round"/>
-        <circle cx="34" cy="46" r="2.6" fill="#3D2616"/>
-        <circle cx="50" cy="46" r="2.6" fill="#3D2616"/>
-        <path d="M38 51 Q42 55 46 51" fill="none" stroke="#3D2616" stroke-width="2.4" stroke-linecap="round"/>
-      </g>
-    </svg>
-  `;
+function tryLockLandscape() {
+  try {
+    if (screen && screen.orientation && typeof screen.orientation.lock === 'function') {
+      screen.orientation.lock('landscape').catch(() => {});
+    }
+  } catch (_) {
+    // Unsupported or requires fullscreen on this browser
+  }
 }
 
-/**
- * Toybox Game Registry — add new toddler games here as the toybox grows!
- */
-const GAMES = [
-  {
-    id: 'echo-musical',
-    title: 'Écho Musical',
-    featured: true,
-    renderArt: renderEchoCardArt
-  }
-];
+function isStandaloneMode() {
+  return (
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches) ||
+    window.navigator.standalone === true
+  );
+}
+
+function isIosSafari() {
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+}
 
 function initApp() {
   const store = loadStore();
@@ -126,6 +88,8 @@ function initApp() {
   const gameMount = document.getElementById('gameMount');
   const toyboxGrid = document.getElementById('toyboxGrid');
   const homeStarCount = document.getElementById('homeStarCount');
+  const homeInstallBtn = document.getElementById('homeInstallBtn');
+  const dismissRotateBtn = document.getElementById('dismissRotateBtn');
 
   const celebrationCanvas = document.getElementById('celebrationCanvas');
   const celebrationStage = new CelebrationStage(celebrationCanvas);
@@ -144,10 +108,109 @@ function initApp() {
   const muteToggleBtn = document.getElementById('muteToggleBtn');
   const volumeSlider = document.getElementById('volumeSlider');
   const resetStarsBtn = document.getElementById('resetStarsBtn');
+  const parentInstallBtn = document.getElementById('parentInstallBtn');
+  const pwaStatusDesc = document.getElementById('pwaStatusDesc');
+  const fullscreenBtn = document.getElementById('fullscreenBtn');
 
-  let activeGame = null;
   let echoController = null;
+  let deferredInstallPrompt = null;
 
+  // Attempt landscape lock immediately (works automatically in installed PWA on Android)
+  tryLockLandscape();
+
+  // Optional parent bypass on portrait prompt
+  if (dismissRotateBtn) {
+    dismissRotateBtn.addEventListener('click', () => {
+      document.body.classList.add('allow-portrait');
+      celebrationStage.resize();
+    });
+  }
+
+  // Re-evaluate canvas & orientation lock when device rotates
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => celebrationStage.resize(), 180);
+  });
+
+  // =========================================================================
+  // PWA INSTALLATION & FULLSCREEN LANDSCAPE
+  // =========================================================================
+  function refreshPwaUi() {
+    if (isStandaloneMode()) {
+      homeInstallBtn.hidden = true;
+      parentInstallBtn.hidden = true;
+      pwaStatusDesc.textContent = 'Installée en application PWA (mode paysage hors-ligne actif).';
+      return;
+    }
+
+    if (deferredInstallPrompt) {
+      homeInstallBtn.hidden = false;
+      parentInstallBtn.hidden = false;
+      pwaStatusDesc.textContent = 'Prête à installer en 1 clic sur l’écran d’accueil (hors-ligne & paysage).';
+    } else if (isIosSafari()) {
+      homeInstallBtn.hidden = true;
+      parentInstallBtn.hidden = true;
+      pwaStatusDesc.textContent = 'Sur iPhone / iPad : touchez Partager puis « Sur l’écran d’accueil ».';
+    } else {
+      homeInstallBtn.hidden = true;
+      parentInstallBtn.hidden = true;
+      pwaStatusDesc.textContent = 'Utilisez le menu du navigateur (« Installer l’application ») pour l’ajouter sur l’écran d’accueil.';
+    }
+  }
+
+  async function triggerInstall() {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try {
+      await deferredInstallPrompt.userChoice;
+    } catch (_) {
+      // Ignore user dismiss
+    }
+    deferredInstallPrompt = null;
+    refreshPwaUi();
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    refreshPwaUi();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    refreshPwaUi();
+  });
+
+  homeInstallBtn.addEventListener('click', triggerInstall);
+  parentInstallBtn.addEventListener('click', triggerInstall);
+
+  if (fullscreenBtn) {
+    const updateFullscreenLabel = () => {
+      fullscreenBtn.textContent = document.fullscreenElement
+        ? '✕ Quitter le plein écran'
+        : '⛶ Plein écran paysage';
+    };
+    document.addEventListener('fullscreenchange', updateFullscreenLabel);
+    fullscreenBtn.addEventListener('click', async () => {
+      try {
+        if (!document.fullscreenElement) {
+          if (document.documentElement.requestFullscreen) {
+            await document.documentElement.requestFullscreen();
+          }
+          tryLockLandscape();
+        } else if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        }
+      } catch (_) {
+        // Ignore if browser blocks fullscreen
+      }
+      updateFullscreenLabel();
+    });
+    updateFullscreenLabel();
+  }
+
+  // =========================================================================
+  // GAME LIFECYCLE
+  // =========================================================================
   function ensureEchoController() {
     if (!echoController) {
       echoController = new EchoGameController(gameMount, celebrationStage, {
@@ -161,7 +224,6 @@ function initApp() {
           syncDisplays();
         }
       });
-      // Always start a fresh session gently at preferredStartLevel (default 1 = instant confidence!)
       echoController.hydrate({
         level: store.preferredStartLevel,
         autoDifficulty: store.autoDifficulty,
@@ -201,7 +263,6 @@ function initApp() {
     if (echoController) {
       echoController.stop();
     }
-    activeGame = null;
     gameScreen.hidden = true;
     homeScreen.hidden = false;
     syncDisplays();
@@ -209,9 +270,9 @@ function initApp() {
 
   function launchGame(gameId) {
     unlockAudio();
+    tryLockLandscape();
     if (gameId === 'echo-musical') {
       const ctrl = ensureEchoController();
-      activeGame = 'echo-musical';
       homeScreen.hidden = true;
       gameScreen.hidden = false;
       syncDisplays();
@@ -219,40 +280,22 @@ function initApp() {
     }
   }
 
-  // Render Toybox Home Cards
-  function renderToybox() {
-    const cardsHtml = GAMES.map((g) => `
-      <button type="button" class="game-card ${g.featured ? 'game-card-featured' : ''}" data-launch="${g.id}">
-        <div class="game-card-art">${g.renderArt()}</div>
-        <h2 class="game-card-title">${g.title}</h2>
-        <span class="game-card-play" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-          Jouer
-        </span>
-      </button>
-    `).join('');
-
-    const mysteryHtml = `
-      <button type="button" class="game-card game-card-mystery" id="mysteryBoxBtn" aria-label="Bientôt d'autres jeux dans la boîte">
-        <span class="mystery-emoji" aria-hidden="true">🎁</span>
-        <span class="mystery-label">Bientôt d'autres jeux !</span>
-      </button>
-    `;
-
-    toyboxGrid.innerHTML = cardsHtml + mysteryHtml;
-
+  // Bind events to pre-rendered Toybox cards
+  function bindToyboxCards() {
     toyboxGrid.querySelectorAll('[data-launch]').forEach((btn) => {
       btn.addEventListener('click', () => launchGame(btn.dataset.launch));
     });
 
     const mysteryBtn = document.getElementById('mysteryBoxBtn');
-    mysteryBtn.addEventListener('click', () => {
-      unlockAudio();
-      playMysteryWiggle();
-      mysteryBtn.classList.remove('is-wiggling');
-      void mysteryBtn.offsetWidth;
-      mysteryBtn.classList.add('is-wiggling');
-    });
+    if (mysteryBtn) {
+      mysteryBtn.addEventListener('click', () => {
+        unlockAudio();
+        playMysteryWiggle();
+        mysteryBtn.classList.remove('is-wiggling');
+        void mysteryBtn.offsetWidth;
+        mysteryBtn.classList.add('is-wiggling');
+      });
+    }
   }
 
   // =========================================================================
@@ -298,7 +341,6 @@ function initApp() {
     parentGateBtn.addEventListener(ev, resetHold);
   });
 
-  // Also allow keyboard activation (Enter/Space) for accessibility
   parentGateBtn.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -308,6 +350,7 @@ function initApp() {
 
   function openParentDrawer() {
     syncDisplays();
+    refreshPwaUi();
     parentOverlay.hidden = false;
   }
 
@@ -387,12 +430,17 @@ function initApp() {
   // Register offline PWA Service Worker
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/boite-a-jeux/sw.js').catch(() => {});
+      navigator.serviceWorker.register('/boite-a-jeux/sw.js', { scope: '/boite-a-jeux/' }).catch(() => {});
     });
   }
 
-  renderToybox();
+  bindToyboxCards();
+  refreshPwaUi();
   syncDisplays();
 }
 
-initApp();
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp, { once: true });
+} else {
+  initApp();
+}

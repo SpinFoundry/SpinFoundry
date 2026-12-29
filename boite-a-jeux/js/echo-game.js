@@ -247,43 +247,48 @@ export class EchoGameController {
   _render() {
     this.root.innerHTML = `
       <div class="echo-shell" data-phase="idle">
-        <!-- Top stage bar: Back to Toybox + Visual Star Counter + Replay -->
-        <div class="echo-topbar">
-          <button type="button" class="toy-btn toy-btn-home" id="echoBackBtn" aria-label="Retour à la boîte à jeux">
-            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M15 18l-6-6 6-6"/>
-            </svg>
-          </button>
+        <!-- Unified Landscape Top HUD: Back + Stars | Milo + Cue + Pearls | Replay -->
+        <div class="echo-hud">
+          <div class="echo-hud-left">
+            <button type="button" class="toy-btn toy-btn-home" id="echoBackBtn" aria-label="Retour à la boîte à jeux">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6"/>
+              </svg>
+            </button>
 
-          <div class="echo-star-pill" id="echoStarPill" aria-live="polite" title="Étoiles gagnées">
-            <span class="star-icon" aria-hidden="true">⭐</span>
-            <span class="star-count" id="echoStarCount">0</span>
+            <div class="echo-star-pill" id="echoStarPill" aria-live="polite" title="Étoiles gagnées">
+              <span class="star-icon" aria-hidden="true">⭐</span>
+              <span class="star-count" id="echoStarCount">0</span>
+            </div>
           </div>
 
-          <button type="button" class="toy-btn toy-btn-replay" id="echoReplayBtn" aria-label="Réécouter la séquence" title="Réécouter">
-            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
-              <path d="M3 3v5h5"/>
-            </svg>
-            <span class="replay-label">Écouter</span>
-          </button>
-        </div>
+          <div class="echo-mascot-zone">
+            <button type="button" class="milo-button" id="miloBtn" aria-label="Milo l'ours — toucher pour réécouter" data-mood="idle" data-look="center">
+              ${renderMascotSVG()}
+            </button>
 
-        <!-- Milo the conductor + Visual sequence pearls -->
-        <div class="echo-mascot-zone">
-          <button type="button" class="milo-button" id="miloBtn" aria-label="Milo l'ours — toucher pour réécouter" data-mood="idle" data-look="center">
-            ${renderMascotSVG()}
-          </button>
+            <div class="echo-status-stack">
+              <div class="echo-cue-pill" id="echoCuePill" aria-live="polite">
+                <span class="cue-dot"></span>
+                <span class="cue-text" id="echoCueText">Écoute !</span>
+              </div>
 
-          <div class="echo-cue-pill" id="echoCuePill" aria-live="polite">
-            <span class="cue-dot"></span>
-            <span class="cue-text" id="echoCueText">Écoute !</span>
+              <div class="pearl-bar" id="echoPearlBar" aria-label="Progression de la séquence"></div>
+            </div>
           </div>
 
-          <div class="pearl-bar" id="echoPearlBar" aria-label="Progression de la séquence"></div>
+          <div class="echo-hud-right">
+            <button type="button" class="toy-btn toy-btn-replay" id="echoReplayBtn" aria-label="Réécouter la séquence" title="Réécouter">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                <path d="M3 3v5h5"/>
+              </svg>
+              <span class="replay-label">Écouter</span>
+            </button>
+          </div>
         </div>
 
-        <!-- 3 Huge Tactile Instruments -->
+        <!-- 3 Huge Side-by-Side Tactile Instruments -->
         <div class="instruments-stage" id="instrumentsStage">
           <button type="button" class="instrument-pad inst-boom" data-inst="boom" aria-label="Tambour grave Boom">
             <span class="inst-pop-label" aria-hidden="true">BOOM !</span>

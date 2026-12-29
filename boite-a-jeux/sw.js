@@ -1,5 +1,6 @@
 const CACHE_PREFIX = 'boite-a-jeux-';
-const CACHE_NAME = 'boite-a-jeux-v1';
+const CACHE_NAME = 'boite-a-jeux-v2';
+const SHELL_FETCH_TIMEOUT_MS = 2500;
 const SHELL_ASSETS = [
   '/boite-a-jeux/',
   '/boite-a-jeux/index.html',
@@ -10,7 +11,10 @@ const SHELL_ASSETS = [
   '/boite-a-jeux/js/celebrations.js',
   '/boite-a-jeux/js/echo-game.js',
   '/boite-a-jeux/manifest.json',
-  '/boite-a-jeux/icon.svg'
+  '/boite-a-jeux/icon.svg',
+  '/boite-a-jeux/icon-180.png',
+  '/boite-a-jeux/icon-192.png',
+  '/boite-a-jeux/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -33,16 +37,51 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for app shell so updates apply cleanly when online, full offline fallback otherwise
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
+  // Network-first with fast timeout for app shell so online updates apply immediately while offline stays instant
+  const isShell = event.request.mode === 'navigate'
+    || url.pathname.endsWith('/boite-a-jeux/')
+    || url.pathname.endsWith('.html')
+    || url.pathname.endsWith('.js')
+    || url.pathname.endsWith('.css');
+
+  if (isShell) {
+    event.respondWith((async () => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), SHELL_FETCH_TIMEOUT_MS) : null;
+      try {
+        const response = await fetch(event.request, controller ? { signal: controller.signal } : undefined);
+        if (timer) clearTimeout(timer);
         if (response && response.ok) {
           const copy = response.clone();
           event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {}));
+          return response;
         }
-        return response;
-      })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/boite-a-jeux/')))
+        const fallback = await caches.match(event.request);
+        return fallback || response;
+      } catch (_) {
+        if (timer) clearTimeout(timer);
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') return caches.match('/boite-a-jeux/');
+        return Response.error();
+      }
+    })());
+    return;
+  }
+
+  // Stale-while-revalidate for icons and manifest
+  event.respondWith(
+    caches.match(event.request).then((cached) => {
+      const networkFetch = fetch(event.request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {}));
+          }
+          return response;
+        })
+        .catch(() => cached);
+      return cached || networkFetch;
+    })
   );
 });
