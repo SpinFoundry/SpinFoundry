@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>La Boîte à Jeux — Éveil &amp; Jeux pour Tout-Petits</title>
-  <meta name="description" content="Boîte à jeux PWA en mode paysage pour les 3 ans : écho musical visuel et sonore (Boom, Tchak, Ding) à difficulté adaptative et animations rigolotes.">
+  <meta name="description" content="Boîte à jeux PWA en mode paysage pour les 3 ans : écho musical visuel et sonore avec vrais instruments acoustiques (Boom, Tchak, Ding), difficulté adaptative et animations rigolotes.">
   <link rel="canonical" href="https://spinfoundry.pages.dev/boite-a-jeux/">
 
   <!-- PWA (Android Chrome, iOS Safari, iPadOS) -->
-  <meta name="theme-color" content="#FFF9EE">
+  <meta name="theme-color" content="#FFF8EB">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Boîte à Jeux">
@@ -21,6 +21,21 @@
   <link rel="stylesheet" href="/boite-a-jeux/app.css">
 </head>
 <body>
+  <!-- Cozy sunlit storybook backdrop (soft pastel clouds + warm wooden playroom shelf) -->
+  <div class="playroom-backdrop" aria-hidden="true">
+    <svg class="backdrop-clouds" viewBox="0 0 1200 320" preserveAspectRatio="xMidYMin slice">
+      <g fill="#FFFFFF" opacity="0.65">
+        <path d="M90 120 C90 94 114 78 140 84 C154 62 192 64 202 88 C222 86 240 102 238 122 C236 138 220 144 202 144 L118 144 C100 144 90 134 90 120 Z"/>
+        <path d="M880 96 C880 72 904 58 928 64 C944 40 986 42 998 68 C1020 66 1038 82 1036 102 C1034 118 1018 124 998 124 L906 124 C890 124 880 112 880 96 Z"/>
+        <path d="M510 72 C510 56 526 46 544 50 C556 34 584 36 592 54 C608 52 620 64 618 78 C616 90 604 94 590 94 L530 94 C518 94 510 84 510 72 Z" opacity="0.7"/>
+      </g>
+      <!-- Soft warm corner sun -->
+      <circle cx="96" cy="56" r="56" fill="#FDE68A" opacity="0.45"/>
+      <circle cx="96" cy="56" r="36" fill="#FCD34D" opacity="0.35"/>
+    </svg>
+    <div class="wood-floor"></div>
+  </div>
+
   <!-- Full-viewport interactive celebration canvas overlay -->
   <canvas id="celebrationCanvas" class="celebration-canvas" aria-hidden="true"></canvas>
 
@@ -29,15 +44,12 @@
     <div class="rotate-card">
       <div class="rotate-device" aria-hidden="true">
         <svg viewBox="0 0 120 120" width="108" height="108">
-          <!-- Curved rotation arrow -->
           <path d="M24 38 A42 42 0 0 1 88 26" fill="none" stroke="#F59E0B" stroke-width="5.5" stroke-linecap="round"/>
           <path d="M80 18 L92 27 L79 34" fill="none" stroke="#F59E0B" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
-          <!-- Phone silhouette -->
           <g class="rotate-phone-shape">
             <rect x="40" y="34" width="40" height="62" rx="10" fill="#FFFFFF" stroke="#3D2616" stroke-width="4.5"/>
             <rect x="46" y="42" width="28" height="42" rx="4" fill="#FEF3C7"/>
             <circle cx="60" cy="90" r="2.8" fill="#3D2616"/>
-            <!-- Tiny smiley inside phone -->
             <circle cx="55" cy="60" r="2.2" fill="#3D2616"/>
             <circle cx="65" cy="60" r="2.2" fill="#3D2616"/>
             <path d="M55 66 Q60 71 65 66" fill="none" stroke="#3D2616" stroke-width="2.4" stroke-linecap="round"/>
@@ -65,7 +77,7 @@
     <span class="parent-icon" aria-hidden="true">⚙️</span>
   </button>
 
-  <!-- SCREEN 1: TOYBOX HOME (Landscape-first, static fallback pre-rendered so it is never empty) -->
+  <!-- SCREEN 1: TOYBOX HOME (Montessori Wooden Toy Shelf — Landscape-First) -->
   <main id="homeScreen" class="screen screen-home">
     <div class="home-inner">
       <header class="home-header">
@@ -83,7 +95,7 @@
           </div>
           <h1 class="home-title">La Boîte à Jeux</h1>
           <div class="home-stars-badge" id="homeStarsBadge" title="Étoiles gagnées">
-            <span aria-hidden="true">⭐</span>
+            <span class="star-svg-icon" aria-hidden="true">★</span>
             <span id="homeStarCount">0</span>
           </div>
         </div>
@@ -95,47 +107,80 @@
       </header>
 
       <section class="toybox-grid" id="toyboxGrid" aria-label="Choisir un jeu">
-        <!-- Pre-rendered game card so the page is immediately rich and never blank -->
+        <!-- Featured Game 1: Écho Musical (pre-rendered so it is immediately rich & never blank) -->
         <button type="button" class="game-card game-card-featured" data-launch="echo-musical">
+          <div class="card-sheen" aria-hidden="true"></div>
           <div class="game-card-art">
-            <svg viewBox="0 0 280 120" aria-hidden="true">
-              <text x="26" y="30" font-size="24" font-weight="900" fill="#F25C43">♪</text>
-              <text x="134" y="22" font-size="22" font-weight="900" fill="#0EA5E9">♫</text>
-              <text x="236" y="30" font-size="24" font-weight="900" fill="#F59E0B">★</text>
+            <svg viewBox="0 0 320 146" aria-hidden="true">
+              <!-- Soft sunny halo behind Milo & instruments -->
+              <ellipse cx="160" cy="86" rx="134" ry="52" fill="#FEF3C7" opacity="0.72"/>
 
-              <!-- Mini Boom Drum -->
-              <g transform="translate(14, 34)">
-                <ellipse cx="40" cy="54" rx="32" ry="15" fill="#B93823" stroke="#3D2616" stroke-width="3.5"/>
-                <rect x="8" y="28" width="64" height="26" fill="#E34B32" stroke="#3D2616" stroke-width="3.5"/>
-                <path d="M12 34 L22 50 L32 34 L42 50 L52 34 L62 50 L68 38" fill="none" stroke="#FDE68A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-                <ellipse cx="40" cy="28" rx="33" ry="15" fill="#FDE8C8" stroke="#3D2616" stroke-width="3.5"/>
-                <circle cx="32" cy="27" r="2.6" fill="#3D2616"/>
-                <circle cx="48" cy="27" r="2.6" fill="#3D2616"/>
-                <path d="M36 31 Q40 35 44 31" fill="none" stroke="#3D2616" stroke-width="2.4" stroke-linecap="round"/>
+              <!-- Floating musical notes -->
+              <g class="card-float-notes">
+                <text x="36" y="42" font-size="24" font-weight="900" fill="#F25C43">♪</text>
+                <text x="270" y="38" font-size="24" font-weight="900" fill="#0EA5E9">♫</text>
+                <text x="220" y="24" font-size="18" font-weight="900" fill="#F59E0B">★</text>
+                <text x="86" y="24" font-size="16" font-weight="900" fill="#10B981">★</text>
               </g>
 
-              <!-- Mini Tchak Drum -->
-              <g transform="translate(102, 42)">
-                <ellipse cx="38" cy="48" rx="28" ry="12" fill="#0369A1" stroke="#1E293B" stroke-width="3.5"/>
-                <rect x="10" y="26" width="56" height="22" fill="#0EA5E9" stroke="#1E293B" stroke-width="3.5"/>
-                <circle cx="24" cy="37" r="3" fill="#FDE047"/>
-                <circle cx="38" cy="37" r="3" fill="#FDE047"/>
-                <circle cx="52" cy="37" r="3" fill="#FDE047"/>
-                <ellipse cx="38" cy="26" rx="29" ry="13" fill="#E0F2FE" stroke="#1E293B" stroke-width="3.5"/>
-                <circle cx="31" cy="25" r="2.4" fill="#1E293B"/>
-                <circle cx="45" cy="25" r="2.4" fill="#1E293B"/>
-                <path d="M34 29 Q38 32 42 29" fill="none" stroke="#1E293B" stroke-width="2.2" stroke-linecap="round"/>
+              <!-- Cute Milo Bear conductor peeking behind center -->
+              <g transform="translate(118, 6)">
+                <circle cx="20" cy="18" r="11" fill="#C4824E" stroke="#3D2616" stroke-width="3.2"/>
+                <circle cx="20" cy="18" r="5" fill="#F4B6A1"/>
+                <circle cx="64" cy="18" r="11" fill="#C4824E" stroke="#3D2616" stroke-width="3.2"/>
+                <circle cx="64" cy="18" r="5" fill="#F4B6A1"/>
+                <ellipse cx="42" cy="40" rx="28" ry="25" fill="#D9945E" stroke="#3D2616" stroke-width="3.2"/>
+                <ellipse cx="26" cy="44" rx="5.5" ry="3.5" fill="#F88B8B" opacity="0.7"/>
+                <ellipse cx="58" cy="44" rx="5.5" ry="3.5" fill="#F88B8B" opacity="0.7"/>
+                <ellipse cx="42" cy="46" rx="12" ry="9" fill="#FDE6C4"/>
+                <ellipse cx="42" cy="42" rx="4.2" ry="3" fill="#3D2616"/>
+                <circle cx="31" cy="34" r="3.5" fill="#3D2616"/>
+                <circle cx="53" cy="34" r="3.5" fill="#3D2616"/>
+                <path d="M36 49 Q42 54 48 49" fill="none" stroke="#3D2616" stroke-width="2.6" stroke-linecap="round"/>
+                <!-- Cute red conductor bow-tie -->
+                <path d="M32 63 L42 67 L32 71 Z M52 63 L42 67 L52 71 Z" fill="#EF4444" stroke="#3D2616" stroke-width="2.4" stroke-linejoin="round"/>
+                <circle cx="42" cy="67" r="3" fill="#FACC15" stroke="#3D2616" stroke-width="2"/>
               </g>
 
-              <!-- Mini Golden Bell -->
-              <g transform="translate(188, 28)">
-                <circle cx="42" cy="14" r="7" fill="none" stroke="#B45309" stroke-width="4"/>
-                <circle cx="42" cy="70" r="8" fill="#D97706" stroke="#3D2616" stroke-width="3"/>
+              <!-- Mini Boom Drum (left) -->
+              <g transform="translate(22, 56)">
+                <ellipse cx="42" cy="68" rx="36" ry="12" fill="#3D2616" opacity="0.1"/>
+                <ellipse cx="42" cy="54" rx="34" ry="15" fill="#B93823" stroke="#3D2616" stroke-width="3.5"/>
+                <rect x="8" y="28" width="68" height="26" fill="#E34B32" stroke="#3D2616" stroke-width="3.5"/>
+                <path d="M12 34 L22 50 L32 34 L42 50 L52 34 L62 50 L72 36" fill="none" stroke="#FDE68A" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <ellipse cx="42" cy="28" rx="35" ry="15" fill="#FDE8C8" stroke="#3D2616" stroke-width="3.5"/>
+                <circle cx="33" cy="27" r="2.7" fill="#3D2616"/>
+                <circle cx="51" cy="27" r="2.7" fill="#3D2616"/>
+                <path d="M38 31 Q42 35 46 31" fill="none" stroke="#3D2616" stroke-width="2.5" stroke-linecap="round"/>
+              </g>
+
+              <!-- Mini Tchak Snare Drum (center) -->
+              <g transform="translate(120, 64)">
+                <ellipse cx="40" cy="62" rx="32" ry="10" fill="#3D2616" opacity="0.1"/>
+                <ellipse cx="40" cy="48" rx="30" ry="12" fill="#0369A1" stroke="#1E293B" stroke-width="3.5"/>
+                <rect x="10" y="26" width="60" height="22" fill="#0EA5E9" stroke="#1E293B" stroke-width="3.5"/>
+                <rect x="12" y="33" width="56" height="8" fill="#38BDF8"/>
+                <circle cx="25" cy="37" r="3" fill="#FDE047"/>
+                <circle cx="40" cy="37" r="3.3" fill="#FDE047"/>
+                <circle cx="55" cy="37" r="3" fill="#FDE047"/>
+                <ellipse cx="40" cy="26" rx="31" ry="13" fill="#E0F2FE" stroke="#1E293B" stroke-width="3.5"/>
+                <circle cx="32" cy="25" r="2.5" fill="#1E293B"/>
+                <circle cx="48" cy="25" r="2.5" fill="#1E293B"/>
+                <path d="M36 29 Q40 32 44 29" fill="none" stroke="#1E293B" stroke-width="2.3" stroke-linecap="round"/>
+              </g>
+
+              <!-- Mini Golden Bell (right) -->
+              <g transform="translate(212, 48)">
+                <ellipse cx="42" cy="76" rx="34" ry="10" fill="#3D2616" opacity="0.1"/>
+                <circle cx="42" cy="14" r="7" fill="none" stroke="#B45309" stroke-width="4.2"/>
+                <circle cx="42" cy="70" r="8.5" fill="#D97706" stroke="#3D2616" stroke-width="3.2"/>
                 <path d="M42 18 C24 18 18 35 16 52 C15 60 10 64 8 67 L76 67 C74 64 69 60 68 52 C66 35 60 18 42 18 Z"
                       fill="#FBBF24" stroke="#3D2616" stroke-width="3.5" stroke-linejoin="round"/>
-                <circle cx="34" cy="46" r="2.6" fill="#3D2616"/>
-                <circle cx="50" cy="46" r="2.6" fill="#3D2616"/>
-                <path d="M38 51 Q42 55 46 51" fill="none" stroke="#3D2616" stroke-width="2.4" stroke-linecap="round"/>
+                <path d="M29 29 Q25 41 24 54" fill="none" stroke="#FEF3C7" stroke-width="4.5" stroke-linecap="round"/>
+                <circle cx="34" cy="46" r="2.7" fill="#3D2616"/>
+                <circle cx="50" cy="46" r="2.7" fill="#3D2616"/>
+                <path d="M38 51 Q42 55 46 51" fill="none" stroke="#3D2616" stroke-width="2.5" stroke-linecap="round"/>
+                <path d="M34 18 Q39 13 42 19 Q45 13 50 18 Q46 24 42 20 Q38 24 34 18 Z" fill="#EF4444" stroke="#3D2616" stroke-width="2.2"/>
               </g>
             </svg>
           </div>
@@ -148,8 +193,33 @@
           </div>
         </button>
 
+        <!-- Handcrafted Storybook Surprise Gift Box (tappable with acoustic woodblock knock!) -->
         <button type="button" class="game-card game-card-mystery" id="mysteryBoxBtn" aria-label="Bientôt d'autres jeux dans la boîte">
-          <span class="mystery-emoji" aria-hidden="true">🎁</span>
+          <div class="mystery-art" aria-hidden="true">
+            <svg viewBox="0 0 130 120" width="110" height="102">
+              <ellipse cx="65" cy="108" rx="44" ry="8" fill="#3D2616" opacity="0.1"/>
+              <!-- Box body -->
+              <rect x="24" y="48" width="82" height="56" rx="14" fill="#FDE68A" stroke="#3D2616" stroke-width="4"/>
+              <rect x="57" y="48" width="16" height="56" fill="#F25C43" stroke="#3D2616" stroke-width="3.5"/>
+              <!-- Cute curious eyes on the box -->
+              <circle cx="41" cy="76" r="3.4" fill="#3D2616"/>
+              <circle cx="89" cy="76" r="3.4" fill="#3D2616"/>
+              <ellipse cx="35" cy="82" rx="4.5" ry="2.5" fill="#FDA4AF" opacity="0.8"/>
+              <ellipse cx="95" cy="82" rx="4.5" ry="2.5" fill="#FDA4AF" opacity="0.8"/>
+              <!-- Box lid (bounces on tap!) -->
+              <g class="mystery-lid">
+                <rect x="18" y="32" width="94" height="20" rx="9" fill="#FBBF24" stroke="#3D2616" stroke-width="4"/>
+                <rect x="57" y="32" width="16" height="20" fill="#EF4444" stroke="#3D2616" stroke-width="3.5"/>
+                <!-- Ribbon bow -->
+                <path d="M65 32 C50 14 34 22 46 32 Z" fill="#F25C43" stroke="#3D2616" stroke-width="3.5" stroke-linejoin="round"/>
+                <path d="M65 32 C80 14 96 22 84 32 Z" fill="#F25C43" stroke="#3D2616" stroke-width="3.5" stroke-linejoin="round"/>
+                <circle cx="65" cy="31" r="6" fill="#EF4444" stroke="#3D2616" stroke-width="3.2"/>
+              </g>
+              <!-- Little sparkle stars -->
+              <text x="12" y="26" font-size="18" fill="#F59E0B">✦</text>
+              <text x="104" y="24" font-size="16" fill="#0EA5E9">✦</text>
+            </svg>
+          </div>
           <span class="mystery-label">Bientôt d'autres jeux !</span>
         </button>
       </section>
@@ -237,10 +307,13 @@
         <!-- Audio controls -->
         <div class="parent-card">
           <div class="parent-row">
-            <div class="parent-row-title">Son des instruments</div>
+            <div>
+              <div class="parent-row-title">Son des instruments</div>
+              <div class="parent-row-desc">Vrais enregistrements acoustiques CC0 (Versilian VCSL), mis en cache hors-ligne.</div>
+            </div>
             <button type="button" id="muteToggleBtn" class="parent-mini-btn">🔊 Activé</button>
           </div>
-          <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="85" aria-label="Volume sonore">
+          <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="88" aria-label="Volume sonore">
         </div>
 
         <!-- Actions & SpinFoundry Hub navigation -->

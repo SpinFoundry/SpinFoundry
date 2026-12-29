@@ -95,6 +95,10 @@ function renderMascotSVG() {
         <ellipse class="milo-paw-r" cx="118" cy="88" rx="12" ry="10" fill="#D9945E" stroke="#3D2616" stroke-width="3.8"/>
       </g>
 
+      <!-- Cute conductor red bow-tie -->
+      <path d="M55 103 L70 108 L55 113 Z M85 103 L70 108 L85 113 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3.2" stroke-linejoin="round"/>
+      <circle cx="70" cy="108" r="4.5" fill="#FACC15" stroke="#3D2616" stroke-width="2.6"/>
+
       <!-- Listening sound waves near ear -->
       <g class="milo-listen-waves">
         <path d="M124 22 Q132 30 124 38" fill="none" stroke="#F59E0B" stroke-width="3.5" stroke-linecap="round"/>
@@ -120,12 +124,23 @@ function renderBoomSVG() {
       <ellipse cx="90" cy="72" rx="66" ry="32" fill="#FDE8C8" stroke="#3D2616" stroke-width="4.5"/>
       <ellipse cx="90" cy="72" rx="54" ry="24" fill="#FFF8EB" stroke="#F3C98B" stroke-width="3"/>
 
-      <!-- Cute happy drum face on front -->
-      <circle cx="72" cy="71" r="4.5" fill="#3D2616"/>
-      <circle cx="108" cy="71" r="4.5" fill="#3D2616"/>
-      <ellipse cx="62" cy="76" rx="5.5" ry="3.2" fill="#FDA4AF" opacity="0.8"/>
-      <ellipse cx="118" cy="76" rx="5.5" ry="3.2" fill="#FDA4AF" opacity="0.8"/>
-      <path d="M82 76 Q90 83 98 76" fill="none" stroke="#3D2616" stroke-width="3.4" stroke-linecap="round"/>
+      <!-- Cute drum face (idle vs happy laugh on hit!) -->
+      <g class="inst-face-idle">
+        <circle cx="72" cy="71" r="4.6" fill="#3D2616"/>
+        <circle cx="73.5" cy="69.5" r="1.5" fill="#FFFFFF"/>
+        <circle cx="108" cy="71" r="4.6" fill="#3D2616"/>
+        <circle cx="109.5" cy="69.5" r="1.5" fill="#FFFFFF"/>
+        <ellipse cx="62" cy="76" rx="5.5" ry="3.2" fill="#FDA4AF" opacity="0.8"/>
+        <ellipse cx="118" cy="76" rx="5.5" ry="3.2" fill="#FDA4AF" opacity="0.8"/>
+        <path d="M82 76 Q90 83 98 76" fill="none" stroke="#3D2616" stroke-width="3.4" stroke-linecap="round"/>
+      </g>
+      <g class="inst-face-happy">
+        <path d="M66 72 Q72 64 78 72" fill="none" stroke="#3D2616" stroke-width="3.8" stroke-linecap="round"/>
+        <path d="M102 72 Q108 64 114 72" fill="none" stroke="#3D2616" stroke-width="3.8" stroke-linecap="round"/>
+        <ellipse cx="61" cy="76" rx="6" ry="3.5" fill="#FB7185" opacity="0.85"/>
+        <ellipse cx="119" cy="76" rx="6" ry="3.5" fill="#FB7185" opacity="0.85"/>
+        <path d="M80 74 Q90 87 100 74 Z" fill="#EF4444" stroke="#3D2616" stroke-width="2.8" stroke-linejoin="round"/>
+      </g>
 
       <!-- Soft felt mallet bouncing on impact -->
       <g class="boom-mallet">
@@ -159,12 +174,23 @@ function renderTchakSVG() {
       <ellipse cx="90" cy="76" rx="57" ry="25" fill="#E0F2FE" stroke="#1E293B" stroke-width="4.5"/>
       <ellipse cx="90" cy="76" rx="46" ry="18" fill="#FFFFFF" stroke="#7DD3FC" stroke-width="2.5"/>
 
-      <!-- Energetic cute face -->
-      <circle cx="74" cy="74" r="4.2" fill="#1E293B"/>
-      <circle cx="106" cy="74" r="4.2" fill="#1E293B"/>
-      <ellipse cx="64" cy="79" rx="5" ry="3" fill="#F9A8D4" opacity="0.8"/>
-      <ellipse cx="116" cy="79" rx="5" ry="3" fill="#F9A8D4" opacity="0.8"/>
-      <path d="M83 79 Q90 85 97 79" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+      <!-- Energetic cute face (idle vs happy laugh on hit!) -->
+      <g class="inst-face-idle">
+        <circle cx="74" cy="74" r="4.4" fill="#1E293B"/>
+        <circle cx="75.4" cy="72.6" r="1.4" fill="#FFFFFF"/>
+        <circle cx="106" cy="74" r="4.4" fill="#1E293B"/>
+        <circle cx="107.4" cy="72.6" r="1.4" fill="#FFFFFF"/>
+        <ellipse cx="64" cy="79" rx="5" ry="3" fill="#F9A8D4" opacity="0.8"/>
+        <ellipse cx="116" cy="79" rx="5" ry="3" fill="#F9A8D4" opacity="0.8"/>
+        <path d="M83 79 Q90 85 97 79" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+      </g>
+      <g class="inst-face-happy">
+        <path d="M68 75 Q74 68 80 75" fill="none" stroke="#1E293B" stroke-width="3.6" stroke-linecap="round"/>
+        <path d="M100 75 Q106 68 112 75" fill="none" stroke="#1E293B" stroke-width="3.6" stroke-linecap="round"/>
+        <ellipse cx="63" cy="79" rx="5.5" ry="3.2" fill="#F472B6" opacity="0.85"/>
+        <ellipse cx="117" cy="79" rx="5.5" ry="3.2" fill="#F472B6" opacity="0.85"/>
+        <path d="M81 77 Q90 88 99 77 Z" fill="#EF4444" stroke="#1E293B" stroke-width="2.6" stroke-linejoin="round"/>
+      </g>
 
       <!-- Twin wooden sticks -->
       <g class="tchak-sticks">
@@ -211,12 +237,23 @@ function renderDingSVG() {
         <!-- Cute bell bottom lip -->
         <ellipse cx="90" cy="127" rx="62" ry="10" fill="#F59E0B" stroke="#3D2616" stroke-width="4"/>
 
-        <!-- Cute face -->
-        <circle cx="75" cy="88" r="4.5" fill="#3D2616"/>
-        <circle cx="105" cy="88" r="4.5" fill="#3D2616"/>
-        <ellipse cx="64" cy="95" rx="5.5" ry="3.2" fill="#FB7185" opacity="0.7"/>
-        <ellipse cx="116" cy="95" rx="5.5" ry="3.2" fill="#FB7185" opacity="0.7"/>
-        <path d="M82 95 Q90 103 98 95" fill="none" stroke="#3D2616" stroke-width="3.4" stroke-linecap="round"/>
+        <!-- Cute face (idle vs happy laugh on ring!) -->
+        <g class="inst-face-idle">
+          <circle cx="75" cy="88" r="4.6" fill="#3D2616"/>
+          <circle cx="76.5" cy="86.5" r="1.5" fill="#FFFFFF"/>
+          <circle cx="105" cy="88" r="4.6" fill="#3D2616"/>
+          <circle cx="106.5" cy="86.5" r="1.5" fill="#FFFFFF"/>
+          <ellipse cx="64" cy="95" rx="5.5" ry="3.2" fill="#FB7185" opacity="0.72"/>
+          <ellipse cx="116" cy="95" rx="5.5" ry="3.2" fill="#FB7185" opacity="0.72"/>
+          <path d="M82 95 Q90 103 98 95" fill="none" stroke="#3D2616" stroke-width="3.4" stroke-linecap="round"/>
+        </g>
+        <g class="inst-face-happy">
+          <path d="M69 89 Q75 81 81 89" fill="none" stroke="#3D2616" stroke-width="3.8" stroke-linecap="round"/>
+          <path d="M99 89 Q105 81 111 89" fill="none" stroke="#3D2616" stroke-width="3.8" stroke-linecap="round"/>
+          <ellipse cx="63" cy="95" rx="6" ry="3.5" fill="#FB7185" opacity="0.85"/>
+          <ellipse cx="117" cy="95" rx="6" ry="3.5" fill="#FB7185" opacity="0.85"/>
+          <path d="M80 93 Q90 106 100 93 Z" fill="#EF4444" stroke="#3D2616" stroke-width="2.8" stroke-linejoin="round"/>
+        </g>
 
         <!-- Little red bow on top -->
         <path d="M77 35 Q85 28 90 36 Q95 28 103 35 Q96 44 90 38 Q84 44 77 35 Z"
@@ -247,17 +284,18 @@ export class EchoGameController {
   _render() {
     this.root.innerHTML = `
       <div class="echo-shell" data-phase="idle">
-        <!-- Unified Landscape Top HUD: Back + Stars | Milo + Cue + Pearls | Replay -->
+        <!-- Unified Landscape Top HUD: Home House + Stars | Milo + Cue + Pearls | Ear Replay -->
         <div class="echo-hud">
           <div class="echo-hud-left">
             <button type="button" class="toy-btn toy-btn-home" id="echoBackBtn" aria-label="Retour à la boîte à jeux">
-              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M15 18l-6-6 6-6"/>
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 10.5L12 3l9 7.5"/>
+                <path d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-5.5h3V21h4a1 1 0 0 0 1-1V9.5"/>
               </svg>
             </button>
 
             <div class="echo-star-pill" id="echoStarPill" aria-live="polite" title="Étoiles gagnées">
-              <span class="star-icon" aria-hidden="true">⭐</span>
+              <span class="star-svg-icon" aria-hidden="true">★</span>
               <span class="star-count" id="echoStarCount">0</span>
             </div>
           </div>
@@ -269,7 +307,7 @@ export class EchoGameController {
 
             <div class="echo-status-stack">
               <div class="echo-cue-pill" id="echoCuePill" aria-live="polite">
-                <span class="cue-dot"></span>
+                <span class="cue-icon" id="echoCueIcon" aria-hidden="true">👂</span>
                 <span class="cue-text" id="echoCueText">Écoute !</span>
               </div>
 
@@ -279,10 +317,7 @@ export class EchoGameController {
 
           <div class="echo-hud-right">
             <button type="button" class="toy-btn toy-btn-replay" id="echoReplayBtn" aria-label="Réécouter la séquence" title="Réécouter">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
-                <path d="M3 3v5h5"/>
-              </svg>
+              <span class="replay-ear" aria-hidden="true">👂</span>
               <span class="replay-label">Écouter</span>
             </button>
           </div>
@@ -318,6 +353,7 @@ export class EchoGameController {
     this.starCountEl = this.root.querySelector('#echoStarCount');
     this.miloBtn = this.root.querySelector('#miloBtn');
     this.cuePill = this.root.querySelector('#echoCuePill');
+    this.cueIcon = this.root.querySelector('#echoCueIcon');
     this.cueText = this.root.querySelector('#echoCueText');
     this.pearlBar = this.root.querySelector('#echoPearlBar');
     this.padEls = {
@@ -465,8 +501,9 @@ export class EchoGameController {
     this.miloBtn.dataset.look = look;
   }
 
-  _setCue(text) {
+  _setCue(text, icon = '👂') {
     this.cueText.textContent = text;
+    if (this.cueIcon) this.cueIcon.textContent = icon;
   }
 
   _updateStarCounter(animate = true) {
@@ -480,7 +517,7 @@ export class EchoGameController {
 
   _renderPearls(sequence) {
     this.pearlBar.innerHTML = sequence
-      .map((_, i) => `<span class="pearl" data-index="${i}" data-state="empty"></span>`)
+      .map((_, i) => `<span class="pearl" data-index="${i}" data-state="empty">★</span>`)
       .join('');
   }
 
@@ -577,7 +614,7 @@ export class EchoGameController {
       this._resetPearls();
       this._setPhase('input');
       this._setMilo('ready', 'center');
-      this._setCue('À toi !');
+      this._setCue('À toi !', '👆');
       playTurnCue();
 
       if (hintSingle && sequence.length === 1) {
@@ -679,12 +716,16 @@ export class EchoGameController {
     this._clearTimers();
     this._setPhase('celebrate');
 
-    const cheers = ['Bravo ! 🎉', 'Super ! ⭐', 'Youpi ! 🎵', 'Génial ! 🌈', 'Hourra ! 🎈'];
+    const cheers = ['Bravo !', 'Super !', 'Youpi !', 'Génial !', 'Hourra !'];
+    const icons = ['🎉', '⭐', '🎵', '🌈', '🎈'];
     const msg = outcome.leveledUp
-      ? 'Super fort ! 🌟'
+      ? 'Super fort !'
       : cheers[outcome.celebrationIndex % cheers.length];
+    const icon = outcome.leveledUp
+      ? '🌟'
+      : icons[outcome.celebrationIndex % icons.length];
 
-    this._setCue(msg);
+    this._setCue(msg, icon);
     this._setMilo('cheer', 'center');
 
     // Make all 3 instruments do a joyful synchronized dance!

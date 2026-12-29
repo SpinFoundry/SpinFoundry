@@ -1,0 +1,11 @@
+Acoustic audio samples in this folder are derived from the Versilian Community Sample Library (VCSL)
+by Versilian Studios / Sam Gossner (https://github.com/sgossner/VCSL),
+released under Creative Commons Zero 1.0 Universal (CC0 1.0 Public Domain Dedication).
+
+Files mastered (trimmed, loudness-normalized, encoded to 128kbps MP3):
+- boom.mp3       <- Membranophones/Struck Membranophones/Bass Drum 1/BDrumNew_hit_v7_rr1_Sum.wav
+- tchak.mp3      <- Membranophones/Struck Membranophones/Snare Drum, Modern 1/Snare2_HitSN_v5_rr1_Mid.wav
+- ding.mp3       <- Idiophones/Struck Idiophones/Hand Bells, Nepalese/HB_2.wav
+- marimba-c4.mp3 <- Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_C4_med_01.wav
+- glock-c6.mp3   <- Idiophones/Struck Idiophones/Glockenspiel/glock_medium_C6_01.wav
+- woodblock.mp3  <- Idiophones/Struck Idiophones/Woodblock/wood_click_f_rr1.wav

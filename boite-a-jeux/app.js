@@ -4,6 +4,7 @@
  */
 
 import {
+  preloadAudio,
   unlockAudio,
   setVolume,
   setMuted,
@@ -79,6 +80,7 @@ function isIosSafari() {
 
 function initApp() {
   const store = loadStore();
+  preloadAudio();
   setVolume(store.volume);
   setMuted(store.muted);
 
@@ -294,6 +296,8 @@ function initApp() {
         mysteryBtn.classList.remove('is-wiggling');
         void mysteryBtn.offsetWidth;
         mysteryBtn.classList.add('is-wiggling');
+        const rect = mysteryBtn.getBoundingClientRect();
+        celebrationStage.burstAt(rect.left + rect.width / 2, rect.top + rect.height * 0.35, '#F59E0B', 10);
       });
     }
   }
