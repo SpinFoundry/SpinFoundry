@@ -49,6 +49,7 @@ export const BODYWEIGHT_EXERCISE_IDS = new Set([
   'm_08_tibialis_raises',
   'm_09_shin_box',
   'm_09b_glute_bridge',
+  'm_09c_dead_bug',
   'm_10_fire_hydrant',
   'm_11_knuckle_raises',
   'm_12_scapular_pushups',
@@ -270,7 +271,7 @@ export const MAX_SEC_BY_EXERCISE_ID = {
   m_12c_lsit: 30
 };
 
-export const CURRENT_PLAN_MIGRATION_VERSION = 4;
+export const CURRENT_PLAN_MIGRATION_VERSION = 5;
 
 export const DEFAULT_PLANS = {
   A: {
@@ -828,6 +829,18 @@ export const DEFAULT_PLANS = {
         note: 'Sol (dos au sol) · 2 × 10–12 lents (pause 2 s)'
       },
       {
+        id: 'm_09c_dead_bug',
+        name: 'Dead Bug lent (contrôle L5-S1)',
+        block: '#9c',
+        stage: '1. SOCLE ACTIF (~20–25 min complet / ~11–14 min rush)',
+        priority: 'Socle',
+        chain: 'gainage',
+        sets: 2, repMin: 8, repMax: 10, restSec: 30,
+        isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: true,
+        cue: "Dos au sol, bas du dos délicatement plaqué (zéro creux lombaire L5-S1). Allonge doucement bras et jambe opposés sur l'expiration (3 s), sans décoller les lombaires ; réduis l'amplitude de la jambe si le bassin bascule. Option : presse un élastique ou le KB 6 kg bras tendus pour durcir.",
+        note: 'Sol (dos au sol) · 2 × 8–10 / côté lents (anti-extension L5-S1)'
+      },
+      {
         id: 'm_10_fire_hydrant',
         name: 'Fire Hydrant lent',
         block: '#10',
@@ -1123,7 +1136,22 @@ export function hydratePlanDefaults(plans) {
     else listMRef.push(copy);
   };
 
-  // Incremental non-destructive migrations for already-migrated plans (v1/v2/v3 -> v4)
+  const insertDeadBugM = () => {
+    const listMRef = plans.M?.exercises;
+    if (!Array.isArray(listMRef) || listMRef.some((e) => e.id === 'm_09c_dead_bug')) return;
+    const defDb = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_09c_dead_bug');
+    if (!defDb) return;
+    const bridgeIdx = listMRef.findIndex((e) => e.id === 'm_09b_glute_bridge');
+    const shinIdx = listMRef.findIndex((e) => e.id === 'm_09_shin_box');
+    const fhIdx = listMRef.findIndex((e) => e.id === 'm_10_fire_hydrant');
+    const copy = JSON.parse(JSON.stringify(defDb));
+    if (bridgeIdx !== -1) listMRef.splice(bridgeIdx + 1, 0, copy);
+    else if (shinIdx !== -1) listMRef.splice(shinIdx + 1, 0, copy);
+    else if (fhIdx !== -1) listMRef.splice(fhIdx, 0, copy);
+    else listMRef.push(copy);
+  };
+
+  // Incremental non-destructive migrations for already-migrated plans (v1/v2/v3/v4 -> v5)
   if (currentVer >= 1) {
     if (currentVer < 2) {
       const curThoracic = (plans.M?.exercises || []).find((e) => e.id === 'm_18_thoracic_ext');
@@ -1136,6 +1164,9 @@ export function hydratePlanDefaults(plans) {
     }
     if (currentVer < 4) {
       insertLsitM();
+    }
+    if (currentVer < 5) {
+      insertDeadBugM();
     }
     plans.migrationVersion = CURRENT_PLAN_MIGRATION_VERSION;
     return;
@@ -1315,6 +1346,8 @@ export function hydratePlanDefaults(plans) {
         else listM.push(copy);
       }
     }
+
+    insertDeadBugM();
 
     if (!listM.some((e) => e.id === 'm_11b_crow_pose')) {
       const defCrow = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_11b_crow_pose');

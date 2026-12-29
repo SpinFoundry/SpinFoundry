@@ -98,10 +98,10 @@ test('plans.js — Hip Thrust ordered before Leg Ext/Curl, Ext Rot in Socle, Dip
   assert.equal(resolvedNeutral.isAssisted, false);
 });
 
-test('plans.js — hydratePlanDefaults respects user deletions once migrationVersion >= 4 & promotes #18 thoracic + calf raise B + L-Sit M', () => {
+test('plans.js — hydratePlanDefaults respects user deletions once migrationVersion >= 5 & promotes #18 thoracic + calf raise B + L-Sit M + Dead Bug M', () => {
   const plans = cloneDefaultPlans();
   hydratePlanDefaults(plans);
-  assert.equal(plans.migrationVersion, 4);
+  assert.equal(plans.migrationVersion, 5);
 
   const calf = plans.B.exercises.find((e) => e.id === 'b_calf_raise_opt');
   assert.ok(calf, 'Machine mollets must exist in Séance B');
@@ -115,20 +115,40 @@ test('plans.js — hydratePlanDefaults respects user deletions once migrationVer
   assert.equal(lsit.maxSec, 30);
   assert.equal(lsit.chain, 'gainage');
 
+  const bridgeIdx = plans.M.exercises.findIndex((e) => e.id === 'm_09b_glute_bridge');
+  const deadBugIdx = plans.M.exercises.findIndex((e) => e.id === 'm_09c_dead_bug');
+  assert.ok(bridgeIdx >= 0 && deadBugIdx === bridgeIdx + 1, 'Dead Bug must sit right after #9b Pont fessier');
+  const deadBug = plans.M.exercises[deadBugIdx];
+  assert.equal(deadBug.priority, 'Socle');
+  assert.equal(deadBug.perSide, true);
+  assert.equal(deadBug.isBodyweight, true);
+  assert.equal(deadBug.chain, 'gainage');
+
+  // Incremental migration from v4 lacking Dead Bug inserts it right after #9b Pont fessier
+  const plansV4 = cloneDefaultPlans();
+  plansV4.migrationVersion = 4;
+  plansV4.M.exercises = plansV4.M.exercises.filter((e) => e.id !== 'm_09c_dead_bug');
+  hydratePlanDefaults(plansV4);
+  assert.equal(plansV4.migrationVersion, 5);
+  const v4BridgeIdx = plansV4.M.exercises.findIndex((e) => e.id === 'm_09b_glute_bridge');
+  const v4DeadBugIdx = plansV4.M.exercises.findIndex((e) => e.id === 'm_09c_dead_bug');
+  assert.ok(v4BridgeIdx >= 0 && v4DeadBugIdx === v4BridgeIdx + 1, 'v4 -> v5 migration must insert Dead Bug right after #9b');
+
   const thor = plans.M.exercises.find((e) => e.id === 'm_18_thoracic_ext');
   assert.equal(thor.priority, 'Socle');
   assert.ok(BUREAU_PAUSE_ROUTINE.steps.length >= 10);
   assert.ok(CARDIO_LIBRE_CATALOG.some((c) => c.id === 'cardio_libre_vo2_z5'));
   assert.equal(LONGEVITY_TESTS_CATALOG.length, 6);
 
-  // User deletes Hip Thrust, Machine mollets, Pont fessier and L-Sit deliberately
+  // User deletes Hip Thrust, Machine mollets, Pont fessier, Dead Bug and L-Sit deliberately
   plans.B.exercises = plans.B.exercises.filter((e) => e.id !== 'b_hip_thrust_opt' && e.id !== 'b_calf_raise_opt');
-  plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge' && e.id !== 'm_12c_lsit');
+  plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge' && e.id !== 'm_09c_dead_bug' && e.id !== 'm_12c_lsit');
 
   hydratePlanDefaults(plans);
   assert.equal(plans.B.exercises.some((e) => e.id === 'b_hip_thrust_opt'), false);
   assert.equal(plans.B.exercises.some((e) => e.id === 'b_calf_raise_opt'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_09b_glute_bridge'), false);
+  assert.equal(plans.M.exercises.some((e) => e.id === 'm_09c_dead_bug'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_12c_lsit'), false);
 });
 
@@ -557,7 +577,8 @@ test('engine.js + charts.js — computeAnatomyMapData & buildAnatomyBodySvg (vol
     { id: 'as1', session_id: 'an_1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sRecent.ended_at },
     { id: 'as2', session_id: 'an_1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sRecent.ended_at },
     { id: 'as3', session_id: 'an_2', exercise_id: 'b_calf_raise_opt', set_number: 1, weight_kg: 40, reps: 15, is_warmup: 0, created_at: sMid.ended_at },
-    { id: 'as4', session_id: 'an_2', exercise_id: 'm_12c_lsit', set_number: 1, weight_kg: 0, reps: 12, is_warmup: 0, created_at: sMid.ended_at }
+    { id: 'as4', session_id: 'an_2', exercise_id: 'm_12c_lsit', set_number: 1, weight_kg: 0, reps: 12, is_warmup: 0, created_at: sMid.ended_at },
+    { id: 'as5', session_id: 'an_2', exercise_id: 'm_09c_dead_bug', set_number: 1, weight_kg: 0, reps: 10, is_warmup: 0, created_at: sMid.ended_at }
   ];
 
   const data = computeAnatomyMapData([sRecent, sMid], sets, plans, { period: 'all', scope: 'all', nowMs: now });
@@ -566,9 +587,9 @@ test('engine.js + charts.js — computeAnatomyMapData & buildAnatomyBodySvg (vol
   assert.equal(data.byId.shoulders.freshness, 'fatigued');
   assert.equal(data.byId.calves.volumeSets, 1);
   assert.equal(data.byId.calves.freshness, 'recovering');
-  assert.equal(data.byId.core.volumeSets, 1);
+  assert.equal(data.byId.core.volumeSets, 2);
   assert.equal(data.byId.core.freshness, 'recovering');
-  assert.equal(data.byId.quads.volumeSets, 0.7);
+  assert.equal(data.byId.quads.volumeSets, 1);
   assert.equal(data.byId.quads.freshness, 'recovering');
   assert.equal(data.joints.rightShoulder.status, 'fatigued');
 

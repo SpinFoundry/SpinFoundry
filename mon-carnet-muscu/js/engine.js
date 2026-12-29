@@ -1571,6 +1571,7 @@ const L5S1_PAIN_WATCH_IDS = new Set([
   'a_pallof_press',
   'b_leg_ext',
   'm_09b_glute_bridge',
+  'm_09c_dead_bug',
   'm_12b_pseudo_planche_lean',
   'm_12c_lsit',
   'm_17_elephant_walk'
@@ -2509,6 +2510,7 @@ const EXERCISE_ANATOMY_MAP = {
   m_08_tibialis_raises: { calves: 0.9 },
   m_09_shin_box: { glutes: 0.5 },
   m_09b_glute_bridge: { glutes: 1, hamstrings: 0.5, core: 0.4 },
+  m_09c_dead_bug: { core: 1, quads: 0.25 },
   m_10_fire_hydrant: { glutes: 0.8 },
   m_11_knuckle_raises: { forearms: 0.9 },
   m_11b_crow_pose: { core: 0.9, shoulders: 0.8, triceps: 0.6, forearms: 0.9 },
