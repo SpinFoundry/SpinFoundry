@@ -12,7 +12,8 @@ import { SOUNDS, COLOR_ROLES, getWordVisual, renderColoredWordHTML } from './cur
 import { createAdaptiveTracker, recordOutcome, buildRugueuseRound } from './alvarez-engine.js';
 import {
   unlockAudio,
-  speakFrench,
+  speakWord,
+  speakPhrase,
   speakPhoneme,
   stopSpeaking,
   playWoodClick,
@@ -167,9 +168,10 @@ export class ModuleRugueuses {
     if (!this.round) return;
     if (this.subMode === 'trace') {
       await speakPhoneme(this.round.target.id, { interrupt: true });
-      await speakFrench(`comme dans ${this.round.exampleWord.spoken}`, { rate: 0.9, interrupt: false });
+      await speakPhrase('comme', 'Comme dans', { rate: 0.92, interrupt: false });
+      await speakWord(this.round.exampleWord.id, this.round.exampleWord.spoken, { rate: 0.88, interrupt: false });
     } else {
-      await speakFrench('Touche le son', { rate: 0.92, interrupt: true });
+      await speakPhrase('touche', 'Touche le son', { rate: 0.92, interrupt: true });
       await speakPhoneme(this.round.target.id, { interrupt: false });
     }
   }
@@ -415,7 +417,8 @@ export class ModuleRugueuses {
     this.celebrations.burstAt(rect.left + rect.width / 2, rect.top + rect.height / 2, COLOR_ROLES[soundObj.role].hex, 22);
     playWinChime(false);
     await speakPhoneme(soundObj.id, { interrupt: true });
-    await speakFrench(`Bravo ! ${this.round.exampleWord.spoken} !`, { rate: 0.92, interrupt: false });
+    await speakPhrase('bravo', 'Bravo !', { rate: 0.94, interrupt: false });
+    await speakWord(this.round.exampleWord.id, this.round.exampleWord.spoken, { rate: 0.9, interrupt: false });
   }
 
   // =========================================================================
@@ -478,7 +481,8 @@ export class ModuleRugueuses {
       playWinChime(res.leveledUp);
       const dur = this.celebrations.celebrate(this.celebrationCount++);
       await speakPhoneme(soundId, { interrupt: true });
-      await speakFrench(`Bravo ! Comme dans ${ex.spoken} !`, { rate: 0.92, interrupt: false });
+      await speakPhrase('bravo', 'Bravo !', { rate: 0.94, interrupt: false });
+      await speakWord(ex.id, ex.spoken, { rate: 0.9, interrupt: false });
 
       this._schedule(() => this._nextRound(), Math.max(1200, dur - 450));
     } else {
@@ -488,9 +492,9 @@ export class ModuleRugueuses {
       void btnEl.offsetWidth;
       btnEl.classList.add('is-oops');
 
-      await speakFrench('Ça, c’est', { rate: 0.9, interrupt: true });
+      await speakPhrase('cest', 'Ça, c’est', { rate: 0.9, interrupt: true });
       await speakPhoneme(soundId, { interrupt: false });
-      await speakFrench('Écoute encore !', { rate: 0.92, interrupt: false });
+      await speakPhrase('ecoute', 'Écoute encore !', { rate: 0.92, interrupt: false });
       await speakPhoneme(this.round.target.id, { interrupt: false });
 
       if (res.leveledDown) {

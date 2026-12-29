@@ -190,11 +190,15 @@
           <div class="basket-list" id="basketList"></div>
         </div>
 
-        <!-- Optional Parent Voice Recording (pure phonemes!) -->
+        <!-- Studio Parents (Full voice recording studio for sounds, words & phrases) -->
         <div class="parent-card">
-          <div class="parent-row-title">🎙️ Voix de Papa / Maman (optionnel)</div>
-          <div class="parent-row-desc">Enregistrez le vrai son pur (« mmm », « sss », « fff », « chhh ») avec votre voix pour une prononciation parfaite, stockée hors-ligne sur cet appareil.</div>
-          <div class="voice-grid" id="voiceGrid"></div>
+          <div class="parent-row">
+            <div>
+              <div class="parent-row-title">🎙️ Studio Parents (Ma vraie voix)</div>
+              <div class="parent-row-desc" id="parentVoiceSummary">Enregistrez chaque son, chaque mot et chaque phrase pour remplacer la voix de robot.</div>
+            </div>
+            <button type="button" id="openStudioBtn" class="parent-mini-btn parent-mini-primary">🎙️ Ouvrir le Studio</button>
+          </div>
         </div>
 
         <!-- Auto difficulty & Audio -->
@@ -226,6 +230,9 @@
       </div>
     </div>
   </div>
+
+  <!-- FULL-SCREEN STUDIO PARENTS OVERLAY -->
+  <div id="studioOverlay" class="studio-overlay" hidden></div>
 
   <script type="module" src="/atelier-alvarez/app.js"></script>
 </body>

@@ -10,7 +10,8 @@ import { getWordVisual, renderColoredWordHTML } from './curriculum.js';
 import { createAdaptiveTracker, recordOutcome, buildOeilRound } from './alvarez-engine.js';
 import {
   unlockAudio,
-  speakFrench,
+  speakWord,
+  speakPhrase,
   speakPhoneme,
   stopSpeaking,
   playWoodClick,
@@ -158,7 +159,7 @@ export class ModuleOeil {
               </span>
               <span class="oeil-word-label">${renderColoredWordHTML(w.tokens)}</span>
             </button>
-            <button type="button" class="oeil-peek-audio" data-say="${w.spoken}" aria-label="Écouter le mot ${w.word}" title="Écouter le mot">
+            <button type="button" class="oeil-peek-audio" data-word-id="${w.id}" data-say="${w.spoken}" aria-label="Écouter le mot ${w.word}" title="Écouter le mot">
               🔊
             </button>
           </div>
@@ -175,7 +176,7 @@ export class ModuleOeil {
         e.stopPropagation();
         unlockAudio();
         playWoodClick(2);
-        speakFrench(btn.dataset.say, { rate: 0.84 });
+        speakWord(btn.dataset.wordId, btn.dataset.say, { rate: 0.84, interrupt: true });
       });
     });
 
@@ -188,7 +189,7 @@ export class ModuleOeil {
     void this.promptBtn.offsetWidth;
     this.promptBtn.classList.add('is-speaking');
 
-    await speakFrench('Mon petit œil voit ce qui commence par', { rate: 0.9, interrupt: true });
+    await speakPhrase('oeil', 'Mon petit œil voit ce qui commence par', { rate: 0.9, interrupt: true });
     await speakPhoneme(this.round.sound.id, { interrupt: false });
   }
 
@@ -219,7 +220,8 @@ export class ModuleOeil {
 
       playWinChime(res.leveledUp);
       const dur = this.celebrations.celebrate(this.celebrationCount++);
-      await speakFrench(`Bravo ! ${tappedWord.spoken} !`, { rate: 0.92, interrupt: true });
+      await speakPhrase('bravo', 'Bravo !', { rate: 0.94, interrupt: true });
+      await speakWord(tappedWord.id, tappedWord.spoken, { rate: 0.9, interrupt: false });
 
       this._schedule(() => this._nextRound(), Math.max(1200, dur - 450));
     } else {
@@ -229,7 +231,9 @@ export class ModuleOeil {
       void btnEl.offsetWidth;
       btnEl.classList.add('is-oops');
 
-      await speakFrench(`Ça, c'est ${tappedWord.spoken}. Écoute encore !`, { rate: 0.9, interrupt: true });
+      await speakPhrase('cest', 'Ça, c’est', { rate: 0.92, interrupt: true });
+      await speakWord(tappedWord.id, tappedWord.spoken, { rate: 0.88, interrupt: false });
+      await speakPhrase('ecoute', 'Écoute encore !', { rate: 0.92, interrupt: false });
       await speakPhoneme(this.round.sound.id, { interrupt: false });
 
       if (res.leveledDown) {

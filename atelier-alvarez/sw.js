@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'atelier-alvarez-';
-const CACHE_NAME = 'atelier-alvarez-v1';
+const CACHE_NAME = 'atelier-alvarez-v2';
 const SHELL_FETCH_TIMEOUT_MS = 2500;
 const SHELL_ASSETS = [
   '/atelier-alvarez/',
@@ -13,6 +13,7 @@ const SHELL_ASSETS = [
   '/atelier-alvarez/js/module-oeil.js',
   '/atelier-alvarez/js/module-rugueuses.js',
   '/atelier-alvarez/js/module-mots.js',
+  '/atelier-alvarez/js/voice-studio.js',
   '/atelier-alvarez/audio/marimba-c4.mp3',
   '/atelier-alvarez/audio/glock-c6.mp3',
   '/atelier-alvarez/audio/woodblock.mp3',

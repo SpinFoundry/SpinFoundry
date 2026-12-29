@@ -1,24 +1,24 @@
 /**
- * L'Atelier des Sons (Démarche Céline Alvarez) — Main Shell, Landscape PWA & Parent Drawer
+ * L'Atelier des Sons (Démarche Céline Alvarez) — Main Shell, Landscape PWA, Parent Drawer & Voice Studio
  */
 
-import { BASKETS, SOUNDS, SOUND_ORDER } from './js/curriculum.js';
+import { BASKETS, SOUND_ORDER, WORDS } from './js/curriculum.js';
 import {
+  GUIDE_PHRASES,
   preloadChimes,
   unlockAudio,
   setVolume,
   setMuted,
-  speakPhoneme,
+  setHumanOnlyMode,
   loadCustomVoices,
-  hasCustomVoice,
-  saveCustomVoice,
-  deleteCustomVoice,
+  listClipKeys,
   playWoodClick
 } from './js/speech.js';
 import { CelebrationStage } from './js/celebrations.js';
 import { ModuleOeil } from './js/module-oeil.js';
 import { ModuleRugueuses } from './js/module-rugueuses.js';
 import { ModuleMots } from './js/module-mots.js';
+import { VoiceStudio } from './js/voice-studio.js';
 
 const STORAGE_KEY = 'spinfoundry_atelier_alvarez_v1';
 
@@ -26,6 +26,7 @@ const DEFAULT_STORE = {
   stars: 0,
   autoDifficulty: true,
   enabledBaskets: [1, 2], // Ideal starting point for 3 ans 4 mois: Voyelles + M, L, S, F
+  humanOnly: false,
   volume: 0.9,
   muted: false
 };
@@ -43,6 +44,7 @@ function loadStore() {
       ...p,
       stars: Math.max(0, Math.round(Number(p.stars) || 0)),
       enabledBaskets: baskets.length ? baskets : [1, 2],
+      humanOnly: Boolean(p.humanOnly),
       volume: Math.max(0, Math.min(1, Number(p.volume ?? 0.9))),
       muted: Boolean(p.muted),
       autoDifficulty: p.autoDifficulty !== undefined ? Boolean(p.autoDifficulty) : true
@@ -83,6 +85,7 @@ function initApp() {
   preloadChimes();
   setVolume(store.volume);
   setMuted(store.muted);
+  setHumanOnlyMode(store.humanOnly);
   tryLockLandscape();
 
   const homeScreen = document.getElementById('homeScreen');
@@ -100,7 +103,9 @@ function initApp() {
   const parentOverlay = document.getElementById('parentOverlay');
   const parentCloseBtn = document.getElementById('parentCloseBtn');
   const basketList = document.getElementById('basketList');
-  const voiceGrid = document.getElementById('voiceGrid');
+  const openStudioBtn = document.getElementById('openStudioBtn');
+  const parentVoiceSummary = document.getElementById('parentVoiceSummary');
+  const studioOverlay = document.getElementById('studioOverlay');
   const autoDiffToggle = document.getElementById('autoDiffToggle');
   const muteToggleBtn = document.getElementById('muteToggleBtn');
   const volumeSlider = document.getElementById('volumeSlider');
@@ -111,8 +116,34 @@ function initApp() {
 
   let activeModule = null;
   let deferredInstallPrompt = null;
-  let activeRecorder = null;
-  let recordingSoundId = null;
+
+  const totalRecordables = SOUND_ORDER.length + WORDS.length + GUIDE_PHRASES.length;
+
+  function updateVoiceSummary() {
+    const count = listClipKeys().length;
+    if (count === 0) {
+      parentVoiceSummary.textContent = 'Enregistrez chaque son, chaque mot et chaque phrase pour remplacer la voix de robot.';
+    } else {
+      parentVoiceSummary.textContent = `${count} / ${totalRecordables} clips enregistrés avec votre voix (sauvegardés hors-ligne).`;
+    }
+  }
+
+  const voiceStudio = new VoiceStudio(studioOverlay, {
+    getStore: () => store,
+    onHumanOnlyChange: (enabled) => {
+      store.humanOnly = Boolean(enabled);
+      setHumanOnlyMode(store.humanOnly);
+      saveStore(store);
+    },
+    onClipsChanged: () => {
+      updateVoiceSummary();
+    }
+  });
+
+  openStudioBtn.addEventListener('click', () => {
+    parentOverlay.hidden = true;
+    voiceStudio.open();
+  });
 
   if (dismissRotateBtn) {
     dismissRotateBtn.addEventListener('click', () => {
@@ -245,7 +276,7 @@ function initApp() {
   });
 
   // =========================================================================
-  // PARENT DRAWER: BASKETS & OPTIONAL VOICE RECORDER
+  // PARENT DRAWER: SOUND BASKETS
   // =========================================================================
   function renderBasketSettings() {
     const enabled = new Set(store.enabledBaskets);
@@ -274,78 +305,6 @@ function initApp() {
         }
       });
     });
-  }
-
-  function renderVoiceRecorder() {
-    voiceGrid.innerHTML = SOUND_ORDER.map((id) => {
-      const s = SOUNDS[id];
-      const rec = hasCustomVoice(id);
-      const active = recordingSoundId === id;
-      const cls = ['voice-btn', `role-${s.role}`, rec ? 'has-rec' : '', active ? 'is-rec' : '']
-        .filter(Boolean)
-        .join(' ');
-      return `
-        <button type="button" class="${cls}" data-voice-id="${id}" title="Cliquer pour enregistrer (1,2 s) — Shift+clic pour effacer">
-          <span>${active ? '⏺' : rec ? '✓' : '🎙️'}</span>
-          <span>${s.grapheme}</span>
-        </button>
-      `;
-    }).join('');
-
-    voiceGrid.querySelectorAll('[data-voice-id]').forEach((btn) => {
-      btn.addEventListener('click', async (e) => {
-        const id = btn.dataset.voiceId;
-        if (e.shiftKey && hasCustomVoice(id)) {
-          await deleteCustomVoice(id);
-          renderVoiceRecorder();
-          return;
-        }
-        await recordOnePhoneme(id);
-      });
-    });
-  }
-
-  async function recordOnePhoneme(soundId) {
-    if (activeRecorder) {
-      try { activeRecorder.stop(); } catch (_) {}
-      return;
-    }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
-      speakPhoneme(soundId);
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const chunks = [];
-      const rec = new MediaRecorder(stream);
-      activeRecorder = rec;
-      recordingSoundId = soundId;
-      renderVoiceRecorder();
-
-      rec.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
-      };
-      rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        activeRecorder = null;
-        recordingSoundId = null;
-        if (chunks.length) {
-          const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-          await saveCustomVoice(soundId, blob);
-          speakPhoneme(soundId);
-        }
-        renderVoiceRecorder();
-      };
-
-      rec.start();
-      setTimeout(() => {
-        if (rec.state === 'recording') rec.stop();
-      }, 1250);
-    } catch (_) {
-      activeRecorder = null;
-      recordingSoundId = null;
-      renderVoiceRecorder();
-    }
   }
 
   // =========================================================================
@@ -396,7 +355,7 @@ function initApp() {
     syncHomeDisplay();
     refreshPwaUi();
     renderBasketSettings();
-    renderVoiceRecorder();
+    updateVoiceSummary();
     parentOverlay.hidden = false;
   }
 
@@ -458,7 +417,8 @@ function initApp() {
   }
 
   loadCustomVoices().then(() => {
-    if (!parentOverlay.hidden) renderVoiceRecorder();
+    updateVoiceSummary();
+    if (!studioOverlay.hidden) voiceStudio.render();
   });
 
   refreshPwaUi();

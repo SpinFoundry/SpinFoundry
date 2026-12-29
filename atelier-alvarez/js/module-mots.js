@@ -11,7 +11,8 @@ import { COLOR_ROLES, getWordVisual } from './curriculum.js';
 import { createAdaptiveTracker, recordOutcome, buildWordEncodingRound } from './alvarez-engine.js';
 import {
   unlockAudio,
-  speakFrench,
+  speakWord,
+  speakPhrase,
   speakPhoneme,
   stopSpeaking,
   playWoodClick,
@@ -169,7 +170,7 @@ export class ModuleMots {
 
   async _speakTargetWord(includeNextHint = false) {
     if (!this.round) return;
-    await speakFrench(this.round.word.spoken, { rate: 0.82, interrupt: true });
+    await speakWord(this.round.word.id, this.round.word.spoken, { rate: 0.82, interrupt: true });
     const nextIdx = this._activeSlotIndex();
     if (includeNextHint && nextIdx >= 0) {
       const slot = this.round.slots[nextIdx];
@@ -318,7 +319,8 @@ export class ModuleMots {
     this._schedule(async () => {
       playWinChime(res.leveledUp);
       const dur = this.celebrations.celebrate(this.celebrationCount++);
-      await speakFrench(`Bravo ! ${this.round.word.spoken} !`, { rate: 0.9, interrupt: true });
+      await speakPhrase('bravo', 'Bravo !', { rate: 0.94, interrupt: true });
+      await speakWord(this.round.word.id, this.round.word.spoken, { rate: 0.9, interrupt: false });
       this._schedule(() => this._nextRound(), Math.max(1250, dur - 450));
     }, slotBtns.length * 160 + 180);
   }
