@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>L'Atelier des Sons — Lecture Naturelle (Céline Alvarez)</title>
+  <meta name="description" content="PWA Montessori en mode paysage inspirée de Céline Alvarez pour les 3–4 ans : conscience phonémique, lettres rugueuses et alphabet mobile avec le code couleur exact (rouge voyelles, bleu consonnes, vert digrammes, gris muettes).">
+  <link rel="canonical" href="https://spinfoundry.pages.dev/atelier-alvarez/">
+
+  <!-- PWA (Landscape Standalone Offline) -->
+  <meta name="theme-color" content="#FCF9F2">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Atelier Sons">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+  <link rel="manifest" href="/atelier-alvarez/manifest.json">
+  <link rel="icon" href="/atelier-alvarez/icon.svg" type="image/svg+xml">
+  <link rel="icon" type="image/png" sizes="192x192" href="/atelier-alvarez/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/atelier-alvarez/icon-180.png">
+  <link rel="stylesheet" href="/atelier-alvarez/app.css">
+</head>
+<body>
+  <!-- Calm Montessori linen & birch-wood backdrop -->
+  <div class="montessori-backdrop" aria-hidden="true">
+    <div class="wood-table"></div>
+  </div>
+
+  <!-- Calm celebration canvas -->
+  <canvas id="celebrationCanvas" class="celebration-canvas" aria-hidden="true"></canvas>
+
+  <!-- Landscape orientation prompt -->
+  <div id="rotateOverlay" class="rotate-overlay" role="dialog" aria-label="Tourner l'écran en mode paysage">
+    <div class="rotate-card">
+      <div class="rotate-device" aria-hidden="true">
+        <svg viewBox="0 0 120 120" width="104" height="104">
+          <path d="M24 38 A42 42 0 0 1 88 26" fill="none" stroke="#15803D" stroke-width="5.5" stroke-linecap="round"/>
+          <path d="M80 18 L92 27 L79 34" fill="none" stroke="#15803D" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <g class="rotate-phone-shape">
+            <rect x="40" y="34" width="40" height="62" rx="10" fill="#FFFFFF" stroke="#3B2B1E" stroke-width="4.5"/>
+            <rect x="46" y="42" width="28" height="42" rx="4" fill="#FCF9F2"/>
+            <text x="60" y="69" text-anchor="middle" font-size="22" font-weight="900" fill="#D92D20">A</text>
+            <circle cx="60" cy="90" r="2.8" fill="#3B2B1E"/>
+          </g>
+        </svg>
+      </div>
+      <h2 class="rotate-title">Tourne l'écran !</h2>
+      <p class="rotate-sub">L'Atelier des Sons se joue en mode paysage</p>
+      <button type="button" id="dismissRotateBtn" class="rotate-bypass-btn">Continuer quand même</button>
+    </div>
+  </div>
+
+  <!-- Discreet Parent Gate (Press & Hold 1.2s) -->
+  <button
+    type="button"
+    id="parentGateBtn"
+    class="parent-gate-btn"
+    aria-label="Espace Parents (maintenir appuyé 1 seconde)"
+    title="Maintenir appuyé pour ouvrir l'Espace Parents"
+  >
+    <svg class="parent-ring" viewBox="0 0 48 48" aria-hidden="true">
+      <circle class="parent-ring-bg" cx="24" cy="24" r="20"/>
+      <circle class="parent-ring-fg" id="parentRingFg" cx="24" cy="24" r="20"/>
+    </svg>
+    <span class="parent-icon" aria-hidden="true">⚙️</span>
+  </button>
+
+  <!-- SCREEN 1: HOME — 3 PROGRESSIVE CÉLINE ALVAREZ MODULES -->
+  <main id="homeScreen" class="screen screen-home">
+    <div class="home-inner">
+      <header class="home-header">
+        <div class="home-brand">
+          <div class="brand-tiles" aria-hidden="true">
+            <span class="mini-tile role-bg-vowel">A</span>
+            <span class="mini-tile role-bg-consonant">M</span>
+            <span class="mini-tile role-bg-digraph">OU</span>
+          </div>
+          <div>
+            <h1 class="home-title">L'Atelier des Sons</h1>
+            <div class="color-legend" aria-label="Code couleur Céline Alvarez">
+              <span class="leg-item"><i class="leg-dot dot-vowel"></i>Voyelles</span>
+              <span class="leg-item"><i class="leg-dot dot-consonant"></i>Consonnes</span>
+              <span class="leg-item"><i class="leg-dot dot-digraph"></i>Digrammes</span>
+              <span class="leg-item"><i class="leg-dot dot-silent"></i>Muettes</span>
+            </div>
+          </div>
+          <div class="star-pill" id="homeStarPill" title="Étoiles gagnées">
+            <span class="star-glyph" aria-hidden="true">★</span>
+            <span id="homeStarCount">0</span>
+          </div>
+        </div>
+
+        <button type="button" id="homeInstallBtn" class="home-install-btn" hidden>
+          <span aria-hidden="true">📲</span>
+          <span>Installer</span>
+        </button>
+      </header>
+
+      <section class="modules-grid" id="modulesGrid" aria-label="Choisir un module progressif">
+        <!-- MODULE 1: Conscience phonémique (3 ans) -->
+        <button type="button" class="module-card mod-card-1" data-module="oeil">
+          <span class="step-badge">1</span>
+          <div class="module-art" aria-hidden="true">
+            <div class="art-oeil">
+              <span class="art-bubble art-b1">🏍️</span>
+              <span class="art-ear-center">👂</span>
+              <span class="art-bubble art-b2">🌙</span>
+            </div>
+          </div>
+          <h2 class="module-title">Mon Petit Œil</h2>
+          <p class="module-sub">Écouter les sons</p>
+          <span class="module-play">▶ Jouer</span>
+        </button>
+
+        <!-- MODULE 2: Lettres rugueuses (3 ans ½) -->
+        <button type="button" class="module-card mod-card-2" data-module="rugueuses">
+          <span class="step-badge">2</span>
+          <div class="module-art" aria-hidden="true">
+            <div class="art-rug">
+              <span class="art-sand role-tile-vowel">A</span>
+              <span class="art-sand role-tile-consonant">M</span>
+              <span class="art-sand role-tile-digraph">CH</span>
+            </div>
+          </div>
+          <h2 class="module-title">Lettres Rugueuses</h2>
+          <p class="module-sub">Tracer &amp; reconnaître</p>
+          <span class="module-play">▶ Jouer</span>
+        </button>
+
+        <!-- MODULE 3: Alphabet mobile (3 ans ½ – 4 ans) -->
+        <button type="button" class="module-card mod-card-3" data-module="mots">
+          <span class="step-badge">3</span>
+          <div class="module-art" aria-hidden="true">
+            <div class="art-mots">
+              <span class="art-cat">🐱</span>
+              <div class="art-word-row">
+                <span class="art-chip role-bg-digraph">CH</span>
+                <span class="art-chip role-bg-vowel">A</span>
+                <span class="art-chip role-bg-silent">T</span>
+              </div>
+            </div>
+          </div>
+          <h2 class="module-title">Mes Premiers Mots</h2>
+          <p class="module-sub">Composer des mots</p>
+          <span class="module-play">▶ Jouer</span>
+        </button>
+      </section>
+
+      <footer class="home-hint">
+        <span>Démarche Céline Alvarez · Parents : maintenir ⚙️ 1 sec pour les paniers de sons, voix &amp; Hub</span>
+      </footer>
+    </div>
+  </main>
+
+  <!-- SCREEN 2: ACTIVE MODULE STAGE -->
+  <section id="moduleScreen" class="screen screen-module" hidden aria-label="Activité en cours">
+    <div id="moduleMount" class="module-mount"></div>
+  </section>
+
+  <!-- PARENT DRAWER (Gated behind 1.2s hold) -->
+  <div id="parentOverlay" class="parent-overlay" hidden>
+    <div class="parent-sheet" role="dialog" aria-modal="true" aria-labelledby="parentTitle">
+      <div class="parent-head">
+        <div>
+          <h2 id="parentTitle" class="parent-title">Espace Parents · Céline Alvarez</h2>
+          <p class="parent-sub">Code couleur : Rouge voyelles · Bleu consonnes · Vert digrammes · Gris muettes</p>
+        </div>
+        <button type="button" id="parentCloseBtn" class="parent-close" aria-label="Fermer">✕</button>
+      </div>
+
+      <div class="parent-body">
+        <!-- PWA & Fullscreen -->
+        <div class="parent-card">
+          <div class="parent-row">
+            <div>
+              <div class="parent-row-title">Application PWA (hors-ligne &amp; paysage)</div>
+              <div class="parent-row-desc" id="pwaStatusDesc">Installez L'Atelier des Sons sur l'écran d'accueil.</div>
+            </div>
+            <button type="button" id="parentInstallBtn" class="parent-mini-btn parent-mini-primary" hidden>📲 Installer</button>
+          </div>
+          <div class="parent-inline-btns">
+            <button type="button" id="fullscreenBtn" class="parent-mini-btn">⛶ Plein écran paysage</button>
+          </div>
+        </div>
+
+        <!-- Sound Baskets Progression -->
+        <div class="parent-card">
+          <div class="parent-row-title">Paniers de sons actifs</div>
+          <div class="parent-row-desc">Conseil Céline Alvarez (3 ans 4 mois) : commencer par les Paniers 1 et 2, puis ouvrir les suivants peu à peu.</div>
+          <div class="basket-list" id="basketList"></div>
+        </div>
+
+        <!-- Optional Parent Voice Recording (pure phonemes!) -->
+        <div class="parent-card">
+          <div class="parent-row-title">🎙️ Voix de Papa / Maman (optionnel)</div>
+          <div class="parent-row-desc">Enregistrez le vrai son pur (« mmm », « sss », « fff », « chhh ») avec votre voix pour une prononciation parfaite, stockée hors-ligne sur cet appareil.</div>
+          <div class="voice-grid" id="voiceGrid"></div>
+        </div>
+
+        <!-- Auto difficulty & Audio -->
+        <div class="parent-card">
+          <div class="parent-row">
+            <div>
+              <div class="parent-row-title">Difficulté automatique</div>
+              <div class="parent-row-desc">Adapte automatiquement le nombre de choix (2 → 4) et la longueur des mots.</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="autoDiffToggle" checked>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="parent-card">
+          <div class="parent-row">
+            <div class="parent-row-title">Volume &amp; Voix</div>
+            <button type="button" id="muteToggleBtn" class="parent-mini-btn">🔊 Activé</button>
+          </div>
+          <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="90" aria-label="Volume sonore">
+        </div>
+
+        <div class="parent-actions">
+          <button type="button" id="resetStarsBtn" class="parent-btn-soft">Réinitialiser les étoiles</button>
+          <a href="/" class="parent-btn-hub">← SpinFoundry Hub</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/atelier-alvarez/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+{
+  "id": "/atelier-alvarez/",
+  "name": "L'Atelier des Sons — Lecture Céline Alvarez",
+  "short_name": "Atelier Sons",
+  "description": "PWA Montessori en mode paysage suivant la démarche de Céline Alvarez : conscience phonémique, lettres rugueuses et alphabet mobile coloré (rouge voyelles, bleu consonnes, vert digrammes, gris muettes).",
+  "start_url": "/atelier-alvarez/",
+  "scope": "/atelier-alvarez/",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#FCF9F2",
+  "theme_color": "#FCF9F2",
+  "lang": "fr",
+  "categories": ["education", "kids"],
+  "icons": [
+    {
+      "src": "/atelier-alvarez/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/atelier-alvarez/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/atelier-alvarez/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -106,6 +106,14 @@
       "category": "games",
       "path": "/boite-a-jeux/",
       "dateAdded": "2026-12-29"
+    },
+    {
+      "id": "atelier-alvarez",
+      "title": "L'Atelier des Sons : Lecture Naturelle (Céline Alvarez)",
+      "description": "PWA Montessori en mode paysage suivant la démarche de Céline Alvarez (dès 3 ans) : 3 modules progressifs (Mon Petit Œil, Lettres Rugueuses, Mes Premiers Mots) avec le code couleur exact (rouge voyelles, bleu consonnes, vert digrammes, gris muettes).",
+      "category": "games",
+      "path": "/atelier-alvarez/",
+      "dateAdded": "2026-12-29"
     }
   ]
 }
