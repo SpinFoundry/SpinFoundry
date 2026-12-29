@@ -58,6 +58,7 @@
     settings: { ...DEFAULT_SETTINGS },
     userId: 'usr_perso',
     pinHash: '',
+    pendingSync: false,
     syncStatus: 'local', // local | syncing | synced | locked
     serverKeys: { tmdb: false, rawg: false, omdb: false, steam: false, deepseek: false },
     activeTab: 'library',
@@ -216,11 +217,14 @@
         settings: state.settings,
         userId: state.userId,
         pinHash: state.pinHash,
-        viewMode: state.viewMode
+        viewMode: state.viewMode,
+        pendingSync: Boolean(state.pendingSync)
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      return true;
     } catch (_) {
-      // Ignore quota errors
+      showToast('Warning: browser localStorage is full — please push to Cloudflare D1.');
+      return false;
     }
   }
 
@@ -231,6 +235,7 @@
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed.items)) state.items = parsed.items;
       if (Array.isArray(parsed.logs)) state.logs = parsed.logs;
+      if (parsed.pendingSync) state.pendingSync = true;
       if (parsed.settings && typeof parsed.settings === 'object') {
         state.settings = {
           ...DEFAULT_SETTINGS,
@@ -276,50 +281,106 @@
   async function syncPullFromCloud(silent = true) {
     setSyncStatus('syncing');
     try {
-      const res = await fetch('/api/media', { headers: getAuthHeaders() });
-      if (res.status === 401) {
-        setSyncStatus('locked');
-        if (!silent) {
-          showToast('PIN code required for this D1 database.');
-          openSettingsModal();
+      const allCloudItems = [];
+      let cloudLogs = [];
+      let cloudSettings = {};
+      let offset = 0;
+      const pageLimit = 5000;
+      let hasMore = true;
+
+      while (hasMore) {
+        const res = await fetch(`/api/media?limit=${pageLimit}&offset=${offset}`, { headers: getAuthHeaders() });
+        if (res.status === 401) {
+          setSyncStatus('locked');
+          if (!silent) {
+            showToast('PIN code required for this D1 database.');
+            openSettingsModal();
+          }
+          return false;
         }
-        return false;
+        if (!res.ok) {
+          setSyncStatus('local');
+          if (!silent) showToast(`Local mode (D1 HTTP ${res.status}).`);
+          return false;
+        }
+        const data = await res.json();
+        if (!data.ok) {
+          setSyncStatus('local');
+          return false;
+        }
+        const batch = Array.isArray(data.items) ? data.items : [];
+        allCloudItems.push(...batch);
+        if (offset === 0) {
+          cloudLogs = Array.isArray(data.logs) ? data.logs : [];
+          cloudSettings = data.settings && typeof data.settings === 'object' ? data.settings : {};
+        }
+        hasMore = Boolean(data.hasMore) && batch.length > 0;
+        offset += batch.length;
       }
-      if (!res.ok) {
-        setSyncStatus('local');
-        if (!silent) showToast('Local mode (Cloudflare D1 unreachable).');
-        return false;
-      }
-      const data = await res.json();
-      if (data.ok) {
-        // Merge safely if local has items and cloud is empty -> preserve local until user pushes
-        if (data.items.length === 0 && state.items.length > 0) {
-          setSyncStatus('synced', 'D1 ready');
-          if (!silent) showToast('Connected to D1 (empty DB — click "Push local DB").');
-          return true;
-        }
-        state.items = data.items || [];
-        state.logs = data.logs || [];
-        if (data.settings && Object.keys(data.settings).length > 0) {
-          state.settings = {
-            ...DEFAULT_SETTINGS,
-            ...state.settings,
-            ...data.settings,
-            // Preserve local API key overrides if cloud doesn't store them
-            tmdbKeyOverride: data.settings.tmdbKeyOverride ?? state.settings.tmdbKeyOverride ?? '',
-            rawgKeyOverride: data.settings.rawgKeyOverride ?? state.settings.rawgKeyOverride ?? '',
-            omdbKeyOverride: data.settings.omdbKeyOverride ?? state.settings.omdbKeyOverride ?? '',
-            steamProfileUrl: data.settings.steamProfileUrl ?? state.settings.steamProfileUrl ?? '',
-            steamKeyOverride: data.settings.steamKeyOverride ?? state.settings.steamKeyOverride ?? '',
-            deepseekKeyOverride: data.settings.deepseekKeyOverride ?? state.settings.deepseekKeyOverride ?? ''
-          };
-        }
+
+      // Preserve local items if cloud is empty
+      if (allCloudItems.length === 0 && state.items.length > 0) {
+        state.pendingSync = true;
         saveLocalState();
-        setSyncStatus('synced');
-        renderAll();
-        if (!silent) showToast(`Synced (${state.items.length} items)`);
+        setSyncStatus('synced', 'D1 ready');
+        if (!silent) showToast('Connected to D1 (empty DB — click "Push local DB → D1").');
         return true;
       }
+
+      // If previous sync failed/was interrupted, merge instead of wiping local-only items!
+      if (state.pendingSync && state.items.length > 0) {
+        const byId = new Map(allCloudItems.map((it) => [it.id, it]));
+        let localOnlyCount = 0;
+        for (const loc of state.items) {
+          if (!loc || !loc.id) continue;
+          const cld = byId.get(loc.id);
+          if (!cld) {
+            byId.set(loc.id, loc);
+            localOnlyCount++;
+          } else if (String(loc.updatedAt || '') > String(cld.updatedAt || '')) {
+            byId.set(loc.id, loc);
+          }
+        }
+        state.items = Array.from(byId.values());
+
+        const logById = new Map(cloudLogs.map((l) => [l.id, l]));
+        for (const locLog of state.logs) {
+          if (locLog && locLog.id && !logById.has(locLog.id)) {
+            logById.set(locLog.id, locLog);
+          }
+        }
+        state.logs = Array.from(logById.values());
+
+        if (localOnlyCount > 0) {
+          showToast(`${localOnlyCount} unsynced local item${localOnlyCount > 1 ? 's' : ''} kept — open Settings → “Push local DB → D1”.`);
+        } else {
+          state.pendingSync = false;
+        }
+      } else {
+        state.items = allCloudItems;
+        state.logs = cloudLogs;
+        state.pendingSync = false;
+      }
+
+      if (cloudSettings && Object.keys(cloudSettings).length > 0) {
+        state.settings = {
+          ...DEFAULT_SETTINGS,
+          ...state.settings,
+          ...cloudSettings,
+          // Preserve local API key overrides if cloud doesn't store them
+          tmdbKeyOverride: cloudSettings.tmdbKeyOverride ?? state.settings.tmdbKeyOverride ?? '',
+          rawgKeyOverride: cloudSettings.rawgKeyOverride ?? state.settings.rawgKeyOverride ?? '',
+          omdbKeyOverride: cloudSettings.omdbKeyOverride ?? state.settings.omdbKeyOverride ?? '',
+          steamProfileUrl: cloudSettings.steamProfileUrl ?? state.settings.steamProfileUrl ?? '',
+          steamKeyOverride: cloudSettings.steamKeyOverride ?? state.settings.steamKeyOverride ?? '',
+          deepseekKeyOverride: cloudSettings.deepseekKeyOverride ?? state.settings.deepseekKeyOverride ?? ''
+        };
+      }
+      saveLocalState();
+      setSyncStatus(state.pendingSync ? 'local' : 'synced', state.pendingSync ? 'Unsynced' : null);
+      renderAll();
+      if (!silent) showToast(`Synced (${state.items.length} items)`);
+      return true;
     } catch (_) {
       setSyncStatus('local');
       if (!silent) showToast('Offline / local mode.');
@@ -328,7 +389,11 @@
   }
 
   async function syncPostAction(payload) {
-    if (state.syncStatus === 'locked') return null;
+    if (state.syncStatus === 'locked') {
+      state.pendingSync = true;
+      saveLocalState();
+      return { ok: false, error: 'PIN required to sync with D1.' };
+    }
     try {
       const res = await fetch('/api/media', {
         method: 'POST',
@@ -336,18 +401,108 @@
         body: JSON.stringify(payload)
       });
       if (res.status === 401) {
+        state.pendingSync = true;
+        saveLocalState();
         setSyncStatus('locked');
         showToast('PIN required to sync with D1.');
-        return null;
+        return { ok: false, error: 'PIN required (HTTP 401).' };
       }
-      if (res.ok) {
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      if (res.ok && data?.ok !== false) {
         setSyncStatus('synced');
-        return await res.json();
+        return data || { ok: true };
       }
-    } catch (_) {
-      setSyncStatus('local');
+      state.pendingSync = true;
+      saveLocalState();
+      const errMsg = data?.error || `D1 HTTP ${res.status}`;
+      setSyncStatus('local', 'Sync error');
+      return { ok: false, status: res.status, error: errMsg };
+    } catch (err) {
+      state.pendingSync = true;
+      saveLocalState();
+      setSyncStatus('local', 'Unsynced');
+      return { ok: false, error: err.message || 'Network error' };
     }
-    return null;
+  }
+
+  async function syncBulkImport(items, logs = [], settings = null, onProgress = null) {
+    if (state.syncStatus === 'locked') {
+      state.pendingSync = true;
+      saveLocalState();
+      return { ok: false, savedItems: 0, savedLogs: 0, error: 'PIN required to sync with D1.' };
+    }
+
+    const ITEM_CHUNK = 50;
+    const LOG_CHUNK = 100;
+    const itemList = Array.isArray(items) ? items : [];
+    const logList = Array.isArray(logs) ? logs : [];
+    let savedItems = 0;
+    let savedLogs = 0;
+
+    try {
+      for (let i = 0; i < itemList.length; i += ITEM_CHUNK) {
+        const chunk = itemList.slice(i, i + ITEM_CHUNK);
+        if (onProgress) onProgress(`Syncing D1… ${savedItems}/${itemList.length} items`);
+        const res = await syncPostAction({
+          action: 'bulk_import',
+          items: chunk
+        });
+        if (!res || !res.ok) {
+          state.pendingSync = true;
+          saveLocalState();
+          return {
+            ok: false,
+            savedItems,
+            savedLogs,
+            error: res?.error || `Failed at item ${i + 1}`
+          };
+        }
+        savedItems += Number(res.savedItems ?? res.importedItems ?? chunk.length);
+      }
+
+      for (let i = 0; i < logList.length; i += LOG_CHUNK) {
+        const chunk = logList.slice(i, i + LOG_CHUNK);
+        const res = await syncPostAction({
+          action: 'bulk_import',
+          logs: chunk
+        });
+        if (!res || !res.ok) {
+          state.pendingSync = true;
+          saveLocalState();
+          return {
+            ok: false,
+            savedItems,
+            savedLogs,
+            error: res?.error || `Failed at log ${i + 1}`
+          };
+        }
+        savedLogs += Number(res.savedLogs ?? res.importedLogs ?? chunk.length);
+      }
+
+      if (settings) {
+        const res = await syncPostAction({ action: 'save_settings', settings });
+        if (!res || !res.ok) {
+          state.pendingSync = true;
+          saveLocalState();
+          return {
+            ok: false,
+            savedItems,
+            savedLogs,
+            error: res?.error || 'Failed saving settings to D1.'
+          };
+        }
+      }
+
+      state.pendingSync = false;
+      saveLocalState();
+      setSyncStatus('synced');
+      return { ok: true, savedItems, savedLogs };
+    } catch (err) {
+      state.pendingSync = true;
+      saveLocalState();
+      return { ok: false, savedItems, savedLogs, error: err.message || 'Sync error' };
+    }
   }
 
   async function checkServerApiConfig() {
@@ -2284,19 +2439,31 @@
       showToast('Your local library is empty.');
       return;
     }
-    const res = await syncPostAction({
-      action: 'bulk_import',
-      items: state.items,
-      logs: state.logs,
-      settings: {
+    const btn = $('btnPushLocalToCloud');
+    const origText = btn ? btn.textContent : '';
+    if (btn) btn.disabled = true;
+
+    const res = await syncBulkImport(
+      state.items,
+      state.logs,
+      {
         subscriptions: state.settings.subscriptions,
         customShortcuts: state.settings.customShortcuts
+      },
+      (msg) => {
+        if (btn) btn.textContent = msg;
       }
-    });
-    if (res?.ok) {
-      showToast(`${state.items.length} items pushed to Cloudflare D1!`);
+    );
+
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+
+    if (res.ok) {
+      showToast(`✓ ${res.savedItems} items pushed to Cloudflare D1!`);
     } else {
-      showToast('Push to D1 failed (check PIN or connection).');
+      showToast(`Push failed (${res.savedItems}/${state.items.length} sent): ${res.error}`);
     }
   }
 
@@ -2426,10 +2593,18 @@
         state.settings = { ...state.settings, ...parsed.settings };
       }
 
+      state.pendingSync = true;
       saveLocalState();
       renderAll();
-      await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs, settings: state.settings });
-      showToast(`${importedItems.length} items imported!`);
+      const syncRes = await syncBulkImport(state.items, state.logs, {
+        subscriptions: state.settings.subscriptions,
+        customShortcuts: state.settings.customShortcuts
+      });
+      if (syncRes.ok) {
+        showToast(`${importedItems.length} items imported & synced to D1!`);
+      } else {
+        showToast(`Imported locally (${importedItems.length}) — D1 sync failed: ${syncRes.error}`);
+      }
     } catch (_) {
       showToast('Invalid JSON file.');
     }
@@ -2614,6 +2789,7 @@
 
       let added = 0;
       let updated = 0;
+      const touchedItems = [];
       const newLogs = [];
       const existingLogKeys = new Set(state.logs.map((l) => `${l.mediaId}::${l.loggedDate}`));
 
@@ -2643,9 +2819,11 @@
           const mergedTags = new Set([...(existing.tags || []), ...mapped.tags]);
           existing.tags = Array.from(mergedTags);
           existing.updatedAt = new Date().toISOString();
+          touchedItems.push(existing);
           updated++;
         } else {
           state.items.push(mapped);
+          touchedItems.push(mapped);
           added++;
         }
 
@@ -2670,11 +2848,16 @@
         state.logs = [...newLogs, ...state.logs];
       }
 
+      state.pendingSync = true;
       saveLocalState();
       renderAll();
       showToast(`Goodreads imported: ${added} added, ${updated} updated. Syncing D1…`);
-      await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
-      showToast(`Goodreads import complete (${added + updated} books synced)!`);
+      const syncRes = await syncBulkImport(touchedItems, newLogs);
+      if (syncRes.ok) {
+        showToast(`✓ Goodreads synced to D1 (${syncRes.savedItems} books saved)!`);
+      } else {
+        showToast(`Goodreads saved locally — D1 sync failed (${syncRes.savedItems}/${touchedItems.length}): ${syncRes.error}`);
+      }
     } catch (_) {
       showToast('Error reading Goodreads CSV.');
     }
@@ -2846,11 +3029,16 @@
         state.logs = [...newLogs, ...state.logs];
       }
 
+      state.pendingSync = true;
       saveLocalState();
       renderAll();
       showToast(`IMDb imported: ${added} added, ${updated} updated. Syncing D1…`);
-      await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
-      showToast(`IMDb import complete (${added + updated} titles)! Click “Fill missing covers & ratings” for posters & FR streaming.`);
+      const syncRes = await syncBulkImport(state.items, newLogs);
+      if (syncRes.ok) {
+        showToast(`✓ IMDb synced to D1 (${added + updated} titles)! Click “Fill missing covers & ratings” for posters.`);
+      } else {
+        showToast(`IMDb saved locally — D1 sync failed (${syncRes.savedItems}/${state.items.length}): ${syncRes.error}`);
+      }
     } catch (_) {
       showToast('Error reading IMDb CSV.');
     }
@@ -2976,16 +3164,18 @@
         }
       }
 
+      state.pendingSync = true;
       saveLocalState();
       renderAll();
-      await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
+      const syncRes = await syncBulkImport(state.items, []);
 
       const warnText = (data.warnings || []).length ? ` — ${data.warnings[0]}` : '';
+      const syncNote = syncRes.ok ? ' (D1 synced ✓)' : ` (D1 sync failed: ${syncRes.error})`;
       if (statusEl) {
-        statusEl.style.color = 'var(--mm-accent)';
-        statusEl.textContent = `✓ Imported: ${added} added, ${updated} updated (${data.ownedCount || 0} owned, ${data.wishlistCount || 0} wishlist)${warnText}`;
+        statusEl.style.color = syncRes.ok ? 'var(--mm-accent)' : 'var(--mm-amber)';
+        statusEl.textContent = `✓ Imported: ${added} added, ${updated} updated (${data.ownedCount || 0} owned, ${data.wishlistCount || 0} wishlist)${syncNote}${warnText}`;
       }
-      showToast(`Steam imported: ${added} new games!`);
+      showToast(syncRes.ok ? `Steam imported & synced: ${added} new games!` : `Steam imported locally — D1 failed: ${syncRes.error}`);
     } catch (_) {
       if (statusEl) {
         statusEl.style.color = 'var(--mm-amber)';
@@ -4185,14 +4375,21 @@
         }
       }
 
+      state.pendingSync = true;
       saveLocalState();
       renderAll();
-      await syncPostAction({ action: 'bulk_import', items: state.items, logs: state.logs });
+      const syncRes = await syncBulkImport(targets.slice(0, done), [], null, (msg) => {
+        triggerBtn.textContent = msg;
+      });
       triggerBtn.dataset.running = '0';
       triggerBtn.textContent = origText;
-      showToast(batchCancelFlag
-        ? `Batch refresh paused (${done}/${targets.length} processed).`
-        : `${done} items enriched and synced!`);
+      if (syncRes.ok) {
+        showToast(batchCancelFlag
+          ? `Batch refresh paused & synced (${done}/${targets.length} processed).`
+          : `✓ ${done} items enriched and synced to D1!`);
+      } else {
+        showToast(`Enriched locally (${done}) — D1 sync failed: ${syncRes.error}`);
+      }
     };
 
     $('btnBatchRefreshMissing')?.addEventListener('click', () => runBatchEnrich(true, $('btnBatchRefreshMissing')));

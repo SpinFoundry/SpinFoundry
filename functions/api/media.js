@@ -366,29 +366,50 @@ export async function onRequestGet(context) {
       });
     }
 
-    const [itemsRes, logsRes, settingsRow] = await Promise.all([
+    const limitParam = parseInt(url.searchParams.get('limit') || '5000', 10);
+    const offsetParam = parseInt(url.searchParams.get('offset') || '0', 10);
+    const limit = Number.isFinite(limitParam) ? Math.max(1, Math.min(5000, limitParam)) : 5000;
+    const offset = Number.isFinite(offsetParam) ? Math.max(0, offsetParam) : 0;
+
+    const [countRow, itemsRes, logsRes, settingsRow] = await Promise.all([
+      db.prepare(`
+        SELECT COUNT(*) AS total FROM media_items
+        WHERE user_id = ? AND deleted_at IS NULL
+      `).bind(userId).first(),
       db.prepare(`
         SELECT * FROM media_items
         WHERE user_id = ? AND deleted_at IS NULL
-        ORDER BY updated_at DESC
-        LIMIT 2000
-      `).bind(userId).all(),
-      db.prepare(`
-        SELECT * FROM media_logs
-        WHERE user_id = ?
-        ORDER BY logged_date DESC, created_at DESC
-        LIMIT 3000
-      `).bind(userId).all(),
-      db.prepare(`
-        SELECT settings_json, updated_at FROM media_settings
-        WHERE user_id = ?
-      `).bind(userId).first()
+        ORDER BY updated_at DESC, id ASC
+        LIMIT ? OFFSET ?
+      `).bind(userId, limit, offset).all(),
+      offset === 0
+        ? db.prepare(`
+            SELECT * FROM media_logs
+            WHERE user_id = ?
+            ORDER BY logged_date DESC, created_at DESC
+            LIMIT 5000
+          `).bind(userId).all()
+        : Promise.resolve({ results: [] }),
+      offset === 0
+        ? db.prepare(`
+            SELECT settings_json, updated_at FROM media_settings
+            WHERE user_id = ?
+          `).bind(userId).first()
+        : Promise.resolve(null)
     ]);
+
+    const totalCount = Number(countRow?.total || 0);
+    const hydratedItems = (itemsRes.results || []).map(hydrateItemRow);
+    const hasMore = offset + hydratedItems.length < totalCount;
 
     return jsonResponse({
       ok: true,
       hasPin: auth.hasPin,
-      items: (itemsRes.results || []).map(hydrateItemRow),
+      items: hydratedItems,
+      totalCount,
+      offset,
+      limit,
+      hasMore,
       logs: (logsRes.results || []).map(hydrateLogRow),
       settings: safeJsonParse(settingsRow?.settings_json, {}),
       syncedAt: nowIso()
@@ -517,14 +538,21 @@ export async function onRequestPost(context) {
       const rawLogs = Array.isArray(body?.logs) ? body.logs : [];
       const settingsObj = body?.settings && typeof body.settings === 'object' ? body.settings : null;
 
-      const stmts = [];
-      for (const rawItem of rawItems.slice(0, 1500)) {
-        if (!rawItem || !String(rawItem.title || '').trim()) continue;
-        const item = serializeItemForDb(userId, rawItem);
-        stmts.push(buildUpsertItemStatement(db, item));
+      if (rawItems.length > 500 || rawLogs.length > 1000) {
+        return jsonResponse({
+          error: `Lot trop volumineux (${rawItems.length} médias, ${rawLogs.length} logs). Utilise des lots de 50 médias max.`
+        }, 413);
       }
 
-      for (const rawLog of rawLogs.slice(0, 2500)) {
+      const itemStmts = [];
+      for (const rawItem of rawItems) {
+        if (!rawItem || !String(rawItem.title || '').trim()) continue;
+        const item = serializeItemForDb(userId, rawItem);
+        itemStmts.push(buildUpsertItemStatement(db, item));
+      }
+
+      const logStmts = [];
+      for (const rawLog of rawLogs) {
         if (!rawLog || !rawLog.mediaId) continue;
         const logId = String(rawLog.id || '').trim().slice(0, 80) || ('log_' + crypto.randomUUID().replace(/-/g, '').slice(0, 14));
         const loggedDate = sanitizeDateYmd(rawLog.loggedDate) || nowIso().slice(0, 10);
@@ -532,7 +560,7 @@ export async function onRequestPost(context) {
         const logRating = sanitizeRating(rawLog.rating);
         const logNote = String(rawLog.note || '').trim().slice(0, 2000);
         const createdAt = rawLog.createdAt ? normalizeIso(rawLog.createdAt) : nowIso();
-        stmts.push(
+        logStmts.push(
           db.prepare(`
             INSERT OR REPLACE INTO media_logs (id, user_id, media_id, logged_date, action, rating, note, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -540,8 +568,9 @@ export async function onRequestPost(context) {
         );
       }
 
+      const allStmts = [...itemStmts, ...logStmts];
       if (settingsObj) {
-        stmts.push(
+        allStmts.push(
           db.prepare(`
             INSERT INTO media_settings (user_id, settings_json, updated_at)
             VALUES (?, ?, ?)
@@ -553,11 +582,17 @@ export async function onRequestPost(context) {
       }
 
       // Execute in chunks of 50 statements to stay well within D1 batch limits
-      for (let i = 0; i < stmts.length; i += 50) {
-        await db.batch(stmts.slice(i, i + 50));
+      for (let i = 0; i < allStmts.length; i += 50) {
+        await db.batch(allStmts.slice(i, i + 50));
       }
 
-      return jsonResponse({ ok: true, importedItems: rawItems.length, importedLogs: rawLogs.length });
+      return jsonResponse({
+        ok: true,
+        importedItems: itemStmts.length,
+        importedLogs: logStmts.length,
+        savedItems: itemStmts.length,
+        savedLogs: logStmts.length
+      });
     }
 
     return jsonResponse({ error: 'Action inconnue.' }, 400);
