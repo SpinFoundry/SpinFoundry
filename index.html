@@ -70,19 +70,19 @@
         <button type="button" data-category="dev-tools" class="category-pill px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition-colors shadow-sm">
           🛠️ Dev &amp; Design (3)
         </button>
-        <button type="button" data-category="finance" class="category-pill px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-white text-slate-400 border border-slate-200 opacity-50 cursor-not-allowed" title="Coming soon">
+        <button type="button" data-category="finance" class="hidden category-pill px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-white text-slate-400 border border-slate-200 opacity-50 cursor-not-allowed">
           📊 Finance & Wealth (0)
         </button>
         <button type="button" data-category="conversions" class="category-pill px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition-colors shadow-sm">
           📏 Measures &amp; Conversions (1)
         </button>
-        <button type="button" data-category="simulations" class="category-pill px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-white text-slate-400 border border-slate-200 opacity-50 cursor-not-allowed" title="Coming soon">
+        <button type="button" data-category="simulations" class="hidden category-pill px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-white text-slate-400 border border-slate-200 opacity-50 cursor-not-allowed">
           🧪 Simulations & Physics (0)
         </button>
-        <button type="button" data-category="coffee-brew" class="category-pill px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-white text-slate-400 border border-slate-200 opacity-50 cursor-not-allowed" title="Coming soon">
+        <button type="button" data-category="coffee-brew" class="hidden category-pill px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-white text-slate-400 border border-slate-200 opacity-50 cursor-not-allowed">
           ☕ Coffee & Fermentation (0)
         </button>
-        <button type="button" data-category="garden" class="category-pill px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-white text-slate-400 border border-slate-200 opacity-50 cursor-not-allowed" title="Coming soon">
+        <button type="button" data-category="garden" class="hidden category-pill px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap bg-white text-slate-400 border border-slate-200 opacity-50 cursor-not-allowed">
           🌿 Home & Garden (0)
         </button>
       </div>
@@ -433,16 +433,16 @@
         const count = counts[cat] || 0;
         pill.innerHTML = pill.innerHTML.replace(/\(\d+\)/, `(${count})`);
 
-        if (count > 0) {
-          pill.classList.remove('opacity-50', 'cursor-not-allowed', 'text-slate-400');
+        if (count > 0 || cat === 'all') {
+          pill.classList.remove('hidden', 'opacity-50', 'cursor-not-allowed', 'text-slate-400');
           pill.removeAttribute('title');
           if (!pill.classList.contains('bg-slate-900')) {
             pill.classList.add('text-slate-600', 'hover:bg-slate-50');
           }
-        } else if (cat !== 'all') {
-          pill.classList.add('opacity-50', 'cursor-not-allowed', 'text-slate-400');
+        } else {
+          pill.classList.add('hidden', 'opacity-50', 'cursor-not-allowed', 'text-slate-400');
           pill.classList.remove('hover:bg-slate-50', 'text-slate-600');
-          pill.setAttribute('title', 'Coming soon');
+          pill.removeAttribute('title');
         }
 
         pill.addEventListener('click', () => {

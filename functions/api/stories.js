@@ -1,22 +1,23 @@
 // Cloudflare Pages Function: /api/stories
+import { jsonResponse as baseJsonResponse, sanitizeUserId } from '../_shared/http.js';
+
 function getUserId(request) {
-  return request.headers.get('X-User-Id') || 'famille_default';
+  return sanitizeUserId(request, { fallback: 'famille_default' });
 }
 
-function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
-      'Cache-Control': 'no-cache'
-    }
+function jsonResponse(data, status = 200, request = null) {
+  return baseJsonResponse(data, status, {
+    request,
+    methods: 'GET, POST, DELETE, OPTIONS',
+    headers: 'Content-Type, X-User-Id',
+    cacheControl: 'no-cache'
   });
 }
 
+let tablesEnsured = false;
+
 async function ensureTables(db) {
+  if (tablesEnsured) return;
   await db.batch([
     db.prepare(`
       CREATE TABLE IF NOT EXISTS story_books (
@@ -55,16 +56,17 @@ async function ensureTables(db) {
       )
     `)
   ]);
+  tablesEnsured = true;
 }
 
-export async function onRequestOptions() {
-  return jsonResponse({ ok: true });
+export async function onRequestOptions(context) {
+  return jsonResponse({ ok: true }, 200, context.request);
 }
 
 export async function onRequestGet(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503, context.request);
   }
 
   const userId = getUserId(context.request);
@@ -81,7 +83,7 @@ export async function onRequestGet(context) {
         .first();
 
       if (!book) {
-        return jsonResponse({ error: 'Livre introuvable' }, 404);
+        return jsonResponse({ error: 'Livre introuvable' }, 404, context.request);
       }
 
       const { results: pages } = await db
@@ -92,7 +94,7 @@ export async function onRequestGet(context) {
       return jsonResponse({
         book,
         pages: pages || []
-      });
+      }, 200, context.request);
     }
 
     // List all books (metadata + cover thumbnail) and parent settings
@@ -118,16 +120,16 @@ export async function onRequestGet(context) {
     return jsonResponse({
       books: books || [],
       settings
-    });
+    }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }
 
 export async function onRequestPost(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503, context.request);
   }
 
   const userId = getUserId(context.request);
@@ -149,6 +151,7 @@ export async function onRequestPost(context) {
           total_duration_sec = excluded.total_duration_sec,
           is_favorite = excluded.is_favorite,
           updated_at = CURRENT_TIMESTAMP
+        WHERE story_books.user_id = excluded.user_id
       `).bind(
         b.id,
         userId,
@@ -160,7 +163,7 @@ export async function onRequestPost(context) {
         b.is_favorite ? 1 : 0
       ).run();
 
-      return jsonResponse({ success: true, bookId: b.id });
+      return jsonResponse({ success: true, bookId: b.id }, 200, context.request);
     }
 
     if (action === 'save_page' && body.page) {
@@ -175,6 +178,7 @@ export async function onRequestPost(context) {
           audio_duration = excluded.audio_duration,
           caption = excluded.caption,
           updated_at = CURRENT_TIMESTAMP
+        WHERE story_pages.user_id = excluded.user_id
       `).bind(
         p.id,
         p.book_id,
@@ -186,7 +190,7 @@ export async function onRequestPost(context) {
         p.caption || ''
       ).run();
 
-      return jsonResponse({ success: true, pageId: p.id });
+      return jsonResponse({ success: true, pageId: p.id }, 200, context.request);
     }
 
     if (action === 'sync_pages_order' && body.book_id && Array.isArray(body.page_ids)) {
@@ -204,7 +208,7 @@ export async function onRequestPost(context) {
       });
 
       await db.batch(stmts);
-      return jsonResponse({ success: true });
+      return jsonResponse({ success: true }, 200, context.request);
     }
 
     if (action === 'toggle_favorite' && body.book_id) {
@@ -214,7 +218,7 @@ export async function onRequestPost(context) {
         WHERE id = ? AND user_id = ?
       `).bind(body.is_favorite ? 1 : 0, body.book_id, userId).run();
 
-      return jsonResponse({ success: true });
+      return jsonResponse({ success: true }, 200, context.request);
     }
 
     if (action === 'save_settings' && body.settings) {
@@ -226,19 +230,19 @@ export async function onRequestPost(context) {
           updated_at = CURRENT_TIMESTAMP
       `).bind(userId, JSON.stringify(body.settings)).run();
 
-      return jsonResponse({ success: true });
+      return jsonResponse({ success: true }, 200, context.request);
     }
 
-    return jsonResponse({ error: 'Unknown action' }, 400);
+    return jsonResponse({ error: 'Unknown action' }, 400, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }
 
 export async function onRequestDelete(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503, context.request);
   }
 
   const userId = getUserId(context.request);
@@ -253,7 +257,7 @@ export async function onRequestDelete(context) {
       await db.prepare("DELETE FROM story_pages WHERE id = ? AND book_id = ? AND user_id = ?")
         .bind(pageId, bookId, userId)
         .run();
-      return jsonResponse({ success: true, deletedPageId: pageId });
+      return jsonResponse({ success: true, deletedPageId: pageId }, 200, context.request);
     }
 
     if (bookId) {
@@ -261,11 +265,11 @@ export async function onRequestDelete(context) {
         db.prepare("DELETE FROM story_pages WHERE book_id = ? AND user_id = ?").bind(bookId, userId),
         db.prepare("DELETE FROM story_books WHERE id = ? AND user_id = ?").bind(bookId, userId)
       ]);
-      return jsonResponse({ success: true, deletedBookId: bookId });
+      return jsonResponse({ success: true, deletedBookId: bookId }, 200, context.request);
     }
 
-    return jsonResponse({ error: 'Missing book_id parameter' }, 400);
+    return jsonResponse({ error: 'Missing book_id parameter' }, 400, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }

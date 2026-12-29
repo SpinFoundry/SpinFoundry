@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS workout_custom_exercises (
 CREATE TABLE IF NOT EXISTS workout_user_settings (
   user_id TEXT PRIMARY KEY,
   default_rest_seconds INTEGER DEFAULT 90,
+  -- Legacy column name: stores serialized planConfig v2 JSON (and optional pinHash)
   custom_gemini_key TEXT DEFAULT '',
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );

@@ -1,32 +1,18 @@
 // Cloudflare Pages Function: /api/meals
+import { jsonResponse as baseJsonResponse, toIsoUtc } from '../_shared/http.js';
 import { getRequestUserId, verifyHouseholdPin } from '../_shared/pin-auth.js';
 
-function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id, X-Household-Pin',
-      'Cache-Control': 'no-cache'
-    }
+function jsonResponse(data, status = 200, request = null) {
+  return baseJsonResponse(data, status, {
+    request,
+    methods: 'GET, POST, DELETE, OPTIONS',
+    headers: 'Content-Type, X-User-Id, X-Household-Pin',
+    cacheControl: 'no-cache'
   });
 }
 
 function nowIso() {
   return new Date().toISOString();
-}
-
-function normalizeIsoTimestamp(val) {
-  const s = String(val || '').trim();
-  if (!s) return nowIso();
-  // Convert legacy SQLite "YYYY-MM-DD HH:MM:SS" to strict ISO UTC
-  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)) {
-    return s.replace(' ', 'T') + (s.endsWith('Z') ? '' : 'Z');
-  }
-  const d = new Date(s);
-  return isNaN(d.getTime()) ? nowIso() : d.toISOString();
 }
 
 function sanitizeUrl(val) {
@@ -88,21 +74,21 @@ async function ensureMealColumns(db) {
   }
 }
 
-export async function onRequestOptions() {
-  return jsonResponse({ ok: true });
+export async function onRequestOptions(context) {
+  return jsonResponse({ ok: true }, 200, context.request);
 }
 
 export async function onRequestGet(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503, context.request);
   }
 
   const userId = getRequestUserId(context.request);
   try {
-    const auth = await verifyHouseholdPin(db, userId, context.request);
+    const auth = await verifyHouseholdPin(db, userId, context.request, context.env);
     if (!auth.ok) {
-      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
     }
 
     await ensureMealColumns(db);
@@ -128,7 +114,7 @@ export async function onRequestGet(context) {
         mealsLastUpdated: mealMeta?.last_updated || '',
         plansLastUpdated: planMeta?.last_updated || '',
         settingsLastUpdated: settingsMeta?.last_updated || ''
-      });
+      }, 200, context.request);
     }
 
     // Fetch trashed meals on demand
@@ -137,7 +123,7 @@ export async function onRequestGet(context) {
         .prepare('SELECT id, name, type, category, deleted_at, updated_at FROM meals WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC')
         .bind(userId)
         .all();
-      return jsonResponse({ trashedMeals: results || [] });
+      return jsonResponse({ trashedMeals: results || [] }, 200, context.request);
     }
 
     // Default: active meals + trash count
@@ -153,23 +139,23 @@ export async function onRequestGet(context) {
     return jsonResponse({
       meals: results || [],
       trashCount: Number(trashRow?.cnt || 0)
-    });
+    }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }
 
 export async function onRequestPost(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503, context.request);
   }
 
   const userId = getRequestUserId(context.request);
   try {
-    const auth = await verifyHouseholdPin(db, userId, context.request);
+    const auth = await verifyHouseholdPin(db, userId, context.request, context.env);
     if (!auth.ok) {
-      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
     }
 
     await ensureMealColumns(db);
@@ -183,7 +169,7 @@ export async function onRequestPost(context) {
         SET deleted_at = NULL, updated_at = ?
         WHERE id = ? AND user_id = ?
       `).bind(ts, String(body.restoreId), userId).run();
-      return jsonResponse({ success: true, restoredId: String(body.restoreId), updatedAt: ts });
+      return jsonResponse({ success: true, restoredId: String(body.restoreId), updatedAt: ts }, 200, context.request);
     }
 
     // Restore all meals from Trash
@@ -193,16 +179,16 @@ export async function onRequestPost(context) {
         SET deleted_at = NULL, updated_at = ?
         WHERE user_id = ? AND deleted_at IS NOT NULL
       `).bind(ts, userId).run();
-      return jsonResponse({ success: true, restoredAll: true, updatedAt: ts });
+      return jsonResponse({ success: true, restoredAll: true, updatedAt: ts }, 200, context.request);
     }
 
     const meals = Array.isArray(body.meals) ? body.meals : (body.meal ? [body.meal] : []);
     if (meals.length === 0) {
-      return jsonResponse({ error: 'No meals provided' }, 400);
+      return jsonResponse({ error: 'No meals provided' }, 400, context.request);
     }
 
     const statements = meals.map((m) => {
-      const updatedAt = normalizeIsoTimestamp(m.updatedAt || m.updated_at);
+      const updatedAt = toIsoUtc(m.updatedAt || m.updated_at);
 
       return db.prepare(`
         INSERT INTO meals (id, user_id, name, type, season, calorie_level, prep_time, category, tags, recipe_url, photo, ingredients, steps, deleted_at, created_at, updated_at)
@@ -243,23 +229,23 @@ export async function onRequestPost(context) {
     });
 
     await db.batch(statements);
-    return jsonResponse({ success: true, count: meals.length, updatedAt: ts });
+    return jsonResponse({ success: true, count: meals.length, updatedAt: ts }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }
 
 export async function onRequestDelete(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment' }, 503, context.request);
   }
 
   const userId = getRequestUserId(context.request);
   try {
-    const auth = await verifyHouseholdPin(db, userId, context.request);
+    const auth = await verifyHouseholdPin(db, userId, context.request, context.env);
     if (!auth.ok) {
-      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
     }
 
     await ensureMealColumns(db);
@@ -271,12 +257,12 @@ export async function onRequestDelete(context) {
     const ts = nowIso();
 
     if (!id && !all && !trashAll) {
-      return jsonResponse({ error: 'Missing meal id, all=true, or trash=all parameter' }, 400);
+      return jsonResponse({ error: 'Missing meal id, all=true, or trash=all parameter' }, 400, context.request);
     }
 
     if (trashAll && permanent) {
       await db.prepare('DELETE FROM meals WHERE user_id = ? AND deleted_at IS NOT NULL').bind(userId).run();
-      return jsonResponse({ success: true, emptiedTrash: true, updatedAt: ts });
+      return jsonResponse({ success: true, emptiedTrash: true, updatedAt: ts }, 200, context.request);
     }
 
     if (all) {
@@ -285,12 +271,12 @@ export async function onRequestDelete(context) {
         SET deleted_at = ?, updated_at = ?
         WHERE user_id = ? AND deleted_at IS NULL
       `).bind(ts, ts, userId).run();
-      return jsonResponse({ success: true, softDeletedAll: true, updatedAt: ts });
+      return jsonResponse({ success: true, softDeletedAll: true, updatedAt: ts }, 200, context.request);
     }
 
     if (permanent) {
       await db.prepare('DELETE FROM meals WHERE id = ? AND user_id = ?').bind(id, userId).run();
-      return jsonResponse({ success: true, permanentlyDeletedId: id, updatedAt: ts });
+      return jsonResponse({ success: true, permanentlyDeletedId: id, updatedAt: ts }, 200, context.request);
     }
 
     // Default: Soft-delete single meal with uniform ISO timestamp
@@ -299,8 +285,8 @@ export async function onRequestDelete(context) {
       SET deleted_at = ?, updated_at = ?
       WHERE id = ? AND user_id = ?
     `).bind(ts, ts, id, userId).run();
-    return jsonResponse({ success: true, softDeletedId: id, updatedAt: ts });
+    return jsonResponse({ success: true, softDeletedId: id, updatedAt: ts }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }

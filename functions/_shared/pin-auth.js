@@ -1,12 +1,13 @@
-// Shared Household PIN authentication helper for MonPlanningRepas D1 APIs
+// Shared Household PIN authentication helper for Cloudflare D1 APIs
 // Stores only salted SHA-256 hashes (client hashes 'mpr_pin_v1:' + pin).
+// Optional DEFAULT_FAMILLE_PIN_HASH env var seeds 'usr_famille' on fresh D1 databases.
+import { sanitizeUserId } from './http.js';
 
 const DEFAULT_HOUSEHOLD_ID = 'usr_famille';
-const DEFAULT_FAMILLE_PIN_HASH = 'e11f555405ff846172a38d2d083e1ebfc6a410380c7cfb30e16f7bd401f9689a';
 
 let pinTableEnsured = false;
 
-export async function ensurePinTable(db) {
+export async function ensurePinTable(db, env = null) {
   if (pinTableEnsured) return;
   try {
     await db.prepare(`
@@ -17,11 +18,13 @@ export async function ensurePinTable(db) {
       )
     `).run();
 
-    // Seed default PIN hash for 'usr_famille' if not already set
-    await db.prepare(`
-      INSERT OR IGNORE INTO household_pins (user_id, pin_hash)
-      VALUES (?, ?)
-    `).bind(DEFAULT_HOUSEHOLD_ID, DEFAULT_FAMILLE_PIN_HASH).run();
+    const envDefaultHash = String(env?.DEFAULT_FAMILLE_PIN_HASH || '').trim().toLowerCase();
+    if (/^[a-f0-9]{64}$/.test(envDefaultHash)) {
+      await db.prepare(`
+        INSERT OR IGNORE INTO household_pins (user_id, pin_hash)
+        VALUES (?, ?)
+      `).bind(DEFAULT_HOUSEHOLD_ID, envDefaultHash).run();
+    }
 
     pinTableEnsured = true;
   } catch (_) {
@@ -30,15 +33,15 @@ export async function ensurePinTable(db) {
 }
 
 export function getRequestUserId(request) {
-  return (request.headers.get('X-User-Id') || 'anonymous_default').trim();
+  return sanitizeUserId(request, { fallback: 'anonymous_default' });
 }
 
 export function getRequestPinHash(request) {
   return (request.headers.get('X-Household-Pin') || '').trim().toLowerCase();
 }
 
-export async function verifyHouseholdPin(db, userId, request) {
-  await ensurePinTable(db);
+export async function verifyHouseholdPin(db, userId, request, env = null) {
+  await ensurePinTable(db, env);
   const row = await db
     .prepare('SELECT pin_hash FROM household_pins WHERE user_id = ?')
     .bind(userId)

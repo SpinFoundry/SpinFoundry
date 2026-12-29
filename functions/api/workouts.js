@@ -1,33 +1,16 @@
 // Cloudflare Pages Function: /api/workouts
-function getUserId(request) {
-  const raw = String(request.headers.get('X-User-Id') || '').trim();
-  if (!raw || raw.length > 64) return 'anonymous_default';
-  return raw.replace(/[^a-zA-Z0-9_-]/g, '_') || 'anonymous_default';
-}
+import { jsonResponse as baseJsonResponse, sanitizeUserId, toIsoUtc } from '../_shared/http.js';
 
-function getAllowedOrigin(request) {
-  const origin = request?.headers?.get('Origin') || '';
-  if (
-    origin === 'https://spinfoundry.pages.dev'
-    || /^https:\/\/[a-z0-9-]+\.spinfoundry\.pages\.dev$/.test(origin)
-    || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
-  ) {
-    return origin;
-  }
-  return 'https://spinfoundry.pages.dev';
+function getUserId(request) {
+  return sanitizeUserId(request, { fallback: 'anonymous_default', strict: true, maxLen: 64 });
 }
 
 function jsonResponse(data, status = 200, request = null) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': getAllowedOrigin(request),
-      'Vary': 'Origin',
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id, X-Workout-Pin',
-      'Cache-Control': 'no-cache'
-    }
+  return baseJsonResponse(data, status, {
+    request,
+    methods: 'GET, POST, DELETE, OPTIONS',
+    headers: 'Content-Type, X-User-Id, X-Workout-Pin',
+    cacheControl: 'no-cache'
   });
 }
 
@@ -36,15 +19,6 @@ function makeSetFallbackId() {
     return 'set_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
   }
   return 'set_' + Date.now() + '_' + Math.random().toString(36).substring(2, 10);
-}
-
-function toIsoUtc(val, fallbackIso = null) {
-  if (!val) return fallbackIso || new Date().toISOString();
-  const str = String(val).trim();
-  const sqliteLike = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(str);
-  const parsed = new Date(sqliteLike ? str.replace(' ', 'T') + 'Z' : str);
-  if (Number.isNaN(parsed.getTime())) return fallbackIso || new Date().toISOString();
-  return parsed.toISOString();
 }
 
 function getRequestPinHash(request) {

@@ -2,9 +2,9 @@
 module.exports = {
   content: [
     "./index.html",
-    "./polyptyque-modulaire/**/*.{html,js}",
-    "./ma-mediatheque/**/*.{html,js}",
-    "./**/*.html"
+    "./*/*.html",
+    "./*/*.js",
+    "./*/js/*.js"
   ],
   darkMode: 'class',
   theme: {

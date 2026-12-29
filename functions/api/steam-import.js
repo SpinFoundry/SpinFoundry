@@ -2,17 +2,14 @@
 // Imports owned games (with playtime) and public wishlist from a Steam profile URL, vanity name, or SteamID64.
 // Supports optional STEAM_API_KEY (Cloudflare env or X-Steam-Key header) for full official API access,
 // plus public no-key fallback via Steam Community XML + IWishlistService.
+import { jsonResponse as baseJsonResponse } from '../_shared/http.js';
 
-function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-Steam-Key',
-      'Cache-Control': 'no-store'
-    }
+function jsonResponse(data, status = 200, request = null) {
+  return baseJsonResponse(data, status, {
+    request,
+    methods: 'GET, POST, OPTIONS',
+    headers: 'Content-Type, X-Steam-Key',
+    cacheControl: 'no-store'
   });
 }
 
@@ -248,8 +245,8 @@ async function hydrateWishlistTitles(appIds) {
   return results;
 }
 
-export async function onRequestOptions() {
-  return jsonResponse({ ok: true });
+export async function onRequestOptions(context) {
+  return jsonResponse({ ok: true }, 200, context.request);
 }
 
 export async function onRequestGet(context) {
@@ -261,7 +258,7 @@ export async function onRequestGet(context) {
     return jsonResponse({
       ok: true,
       hasSteamKey: Boolean(context.env?.STEAM_API_KEY || context.env?.STEAM_KEY)
-    });
+    }, 200, context.request);
   }
 
   const profileParam = url.searchParams.get('profile') || '';
@@ -273,7 +270,7 @@ export async function onRequestGet(context) {
     return jsonResponse({
       ok: false,
       error: 'Invalid Steam profile URL or ID. Example: https://steamcommunity.com/id/yourname or your 17-digit SteamID64.'
-    }, 400);
+    }, 400, context.request);
   }
 
   try {
@@ -282,7 +279,7 @@ export async function onRequestGet(context) {
       return jsonResponse({
         ok: false,
         error: 'Could not resolve this Steam profile. Check the URL or enter your 17-digit SteamID64.'
-      }, 404);
+      }, 404, context.request);
     }
 
     let ownedGames = [];
@@ -333,7 +330,7 @@ export async function onRequestGet(context) {
         error: warnings[0] || 'No public games found on this Steam profile.',
         warnings,
         needsKey: !steamKey
-      }, 403);
+      }, 403, context.request);
     }
 
     return jsonResponse({
@@ -343,11 +340,11 @@ export async function onRequestGet(context) {
       wishlistCount: wishlistGames.length,
       games: [...ownedGames, ...wishlistGames],
       warnings
-    });
+    }, 200, context.request);
   } catch (err) {
     return jsonResponse({
       ok: false,
       error: err.message || 'Error communicating with Steam.'
-    }, 502);
+    }, 502, context.request);
   }
 }

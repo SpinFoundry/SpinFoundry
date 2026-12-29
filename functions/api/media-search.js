@@ -5,6 +5,7 @@
 // - Anime: AniList, MyAnimeList (via Jikan v4), TMDB (+ JustWatch FR providers)
 // - Books: Google Books, Open Library (with community ratings)
 // - Games: RAWG, Metacritic, Steam Store & Steam Reviews
+import { jsonResponse as baseJsonResponse } from '../_shared/http.js';
 
 const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p';
 
@@ -18,16 +19,12 @@ const TMDB_GENRES_EN = {
   10766: 'Soap', 10767: 'Talk', 10768: 'War & Politics'
 };
 
-function jsonResponse(data, status = 200, cacheSeconds = 300) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-TMDB-Key, X-RAWG-Key, X-OMDB-Key',
-      'Cache-Control': cacheSeconds > 0 ? `public, max-age=${cacheSeconds}` : 'no-store'
-    }
+function jsonResponse(data, status = 200, cacheSeconds = 300, request = null) {
+  return baseJsonResponse(data, status, {
+    request,
+    methods: 'GET, OPTIONS',
+    headers: 'Content-Type, X-TMDB-Key, X-RAWG-Key, X-OMDB-Key',
+    cacheControl: cacheSeconds > 0 ? `public, max-age=${cacheSeconds}` : 'no-store'
   });
 }
 
@@ -1097,8 +1094,8 @@ async function fetchGameDetails(id, externalSource, title, rawgKey) {
   return { details };
 }
 
-export async function onRequestOptions() {
-  return jsonResponse({ ok: true }, 200, 0);
+export async function onRequestOptions(context) {
+  return jsonResponse({ ok: true }, 200, 0, context.request);
 }
 
 export async function onRequestGet(context) {
@@ -1117,7 +1114,7 @@ export async function onRequestGet(context) {
           rawg: Boolean(context.env?.RAWG_API_KEY || context.env?.RAWG_API),
           omdb: Boolean(context.env?.OMDB_API_KEY || context.env?.OMDB_API)
         }
-      }, 200, 0);
+      }, 200, 0, context.request);
     }
 
     if (action === 'details') {
@@ -1132,56 +1129,56 @@ export async function onRequestGet(context) {
 
       if (type === 'movie' || type === 'tv') {
         const data = await fetchTmdbDetails(type, id, imdbId, title, year, tmdbKey, omdbKey);
-        return jsonResponse({ ok: true, ...data }, 200, 600);
+        return jsonResponse({ ok: true, ...data }, 200, 600, context.request);
       }
 
       if (type === 'anime') {
         const data = await fetchAnimeDetails(id, malId, title, year, tmdbKey);
-        return jsonResponse({ ok: true, ...data }, 200, 600);
+        return jsonResponse({ ok: true, ...data }, 200, 600, context.request);
       }
 
       if (type === 'book') {
         const data = await fetchBookDetails(id, title, creator);
-        return jsonResponse({ ok: true, ...data }, 200, 600);
+        return jsonResponse({ ok: true, ...data }, 200, 600, context.request);
       }
 
       if (type === 'game') {
         const data = await fetchGameDetails(id, source, title, rawgKey);
-        return jsonResponse({ ok: true, ...data }, 200, 600);
+        return jsonResponse({ ok: true, ...data }, 200, 600, context.request);
       }
 
-      return jsonResponse({ ok: true, details: null }, 200, 60);
+      return jsonResponse({ ok: true, details: null }, 200, 60, context.request);
     }
 
     // Default: search
     const type = url.searchParams.get('type') || 'movie';
     const q = (url.searchParams.get('q') || '').trim();
     if (q.length < 2) {
-      return jsonResponse({ ok: true, results: [] }, 200, 0);
+      return jsonResponse({ ok: true, results: [] }, 200, 0, context.request);
     }
 
     if (type === 'movie' || type === 'tv') {
       const data = await searchTmdb(type, q, tmdbKey);
-      return jsonResponse({ ok: true, ...data }, 200, 180);
+      return jsonResponse({ ok: true, ...data }, 200, 180, context.request);
     }
     if (type === 'anime') {
       const data = await searchAnilist(q);
-      return jsonResponse({ ok: true, ...data }, 200, 180);
+      return jsonResponse({ ok: true, ...data }, 200, 180, context.request);
     }
     if (type === 'book') {
       const data = await searchBooks(q);
-      return jsonResponse({ ok: true, ...data }, 200, 180);
+      return jsonResponse({ ok: true, ...data }, 200, 180, context.request);
     }
     if (type === 'game') {
       const data = await searchGames(q, rawgKey);
-      return jsonResponse({ ok: true, ...data }, 200, 180);
+      return jsonResponse({ ok: true, ...data }, 200, 180, context.request);
     }
 
-    return jsonResponse({ error: 'Unsupported media type.' }, 400, 0);
+    return jsonResponse({ error: 'Unsupported media type.' }, 400, 0, context.request);
   } catch (err) {
     return jsonResponse({
       ok: false,
       error: err.message || 'Media search error.'
-    }, err.status === 401 ? 401 : 502, 0);
+    }, err.status === 401 ? 401 : 502, 0, context.request);
   }
 }

@@ -1,34 +1,31 @@
 // Cloudflare Pages Function: /api/settings
+import { jsonResponse as baseJsonResponse } from '../_shared/http.js';
 import { getRequestUserId, verifyHouseholdPin } from '../_shared/pin-auth.js';
 
-function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id, X-Household-Pin',
-      'Cache-Control': 'no-cache'
-    }
+function jsonResponse(data, status = 200, request = null) {
+  return baseJsonResponse(data, status, {
+    request,
+    methods: 'GET, POST, OPTIONS',
+    headers: 'Content-Type, X-User-Id, X-Household-Pin',
+    cacheControl: 'no-cache'
   });
 }
 
-export async function onRequestOptions() {
-  return jsonResponse({ ok: true });
+export async function onRequestOptions(context) {
+  return jsonResponse({ ok: true }, 200, context.request);
 }
 
 export async function onRequestGet(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment (context.env.DB is missing)' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment (context.env.DB is missing)' }, 503, context.request);
   }
 
   const userId = getRequestUserId(context.request);
   try {
-    const auth = await verifyHouseholdPin(db, userId, context.request);
+    const auth = await verifyHouseholdPin(db, userId, context.request, context.env);
     if (!auth.ok) {
-      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
     }
 
     const row = await db
@@ -37,7 +34,7 @@ export async function onRequestGet(context) {
       .first();
 
     if (!row) {
-      return jsonResponse({ settings: null });
+      return jsonResponse({ settings: null }, 200, context.request);
     }
 
     let dietProportions = null;
@@ -64,23 +61,23 @@ export async function onRequestGet(context) {
         avoidDuplicates: typeof plannerFlags.avoidDuplicates === 'boolean' ? plannerFlags.avoidDuplicates : true,
         favorCurrentSeason: typeof plannerFlags.favorCurrentSeason === 'boolean' ? plannerFlags.favorCurrentSeason : true
       }
-    });
+    }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }
 
 export async function onRequestPost(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment (context.env.DB is missing)' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 is not bound to this Pages environment (context.env.DB is missing)' }, 503, context.request);
   }
 
   const userId = getRequestUserId(context.request);
   try {
-    const auth = await verifyHouseholdPin(db, userId, context.request);
+    const auth = await verifyHouseholdPin(db, userId, context.request, context.env);
     if (!auth.ok) {
-      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
     }
 
     const body = await context.request.json();
@@ -103,8 +100,8 @@ export async function onRequestPost(context) {
         updated_at = excluded.updated_at
     `).bind(userId, dietStr, flagsStr, tagsStr, ts).run();
 
-    return jsonResponse({ success: true, updatedAt: ts });
+    return jsonResponse({ success: true, updatedAt: ts }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message }, 500);
+    return jsonResponse({ error: err.message }, 500, context.request);
   }
 }

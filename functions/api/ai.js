@@ -1,28 +1,25 @@
 // Cloudflare Pages Function: /api/ai
 // Stateless proxy to DeepSeek API to avoid browser CORS issues.
 // Never logs or persists the user's API key.
+import { jsonResponse as baseJsonResponse } from '../_shared/http.js';
 
-function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-DeepSeek-Key',
-      'Cache-Control': 'no-store'
-    }
+function jsonResponse(data, status = 200, request = null) {
+  return baseJsonResponse(data, status, {
+    request,
+    methods: 'POST, OPTIONS',
+    headers: 'Content-Type, X-DeepSeek-Key',
+    cacheControl: 'no-store'
   });
 }
 
-export async function onRequestOptions() {
-  return jsonResponse({ ok: true });
+export async function onRequestOptions(context) {
+  return jsonResponse({ ok: true }, 200, context.request);
 }
 
 export async function onRequestPost(context) {
   const apiKey = (context.request.headers.get('X-DeepSeek-Key') || '').trim();
   if (!apiKey) {
-    return jsonResponse({ error: 'Clé API DeepSeek manquante (en-tête X-DeepSeek-Key).' }, 401);
+    return jsonResponse({ error: 'Clé API DeepSeek manquante (en-tête X-DeepSeek-Key).' }, 401, context.request);
   }
 
   try {
@@ -32,7 +29,7 @@ export async function onRequestPost(context) {
     const jsonMode = body?.jsonMode !== false;
 
     if (!prompt) {
-      return jsonResponse({ error: 'Prompt manquant.' }, 400);
+      return jsonResponse({ error: 'Prompt manquant.' }, 400, context.request);
     }
 
     const payload = {
@@ -70,13 +67,13 @@ export async function onRequestPost(context) {
         const parsed = JSON.parse(errText);
         msg = parsed?.error?.message || parsed?.message || msg;
       } catch (_) {}
-      return jsonResponse({ error: `DeepSeek API : ${msg}` }, upstream.status);
+      return jsonResponse({ error: `DeepSeek API : ${msg}` }, upstream.status, context.request);
     }
 
     const data = await upstream.json();
     const content = data?.choices?.[0]?.message?.content || '';
-    return jsonResponse({ response: content, model: data?.model || model });
+    return jsonResponse({ response: content, model: data?.model || model }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message || 'Erreur proxy DeepSeek' }, 500);
+    return jsonResponse({ error: err.message || 'Erreur proxy DeepSeek' }, 500, context.request);
   }
 }

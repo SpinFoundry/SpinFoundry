@@ -3679,7 +3679,7 @@
       .filter((s) => (state.settings.subscriptions || []).includes(s.id))
       .map((s) => s.label);
 
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
     if (state.settings.deepseekKeyOverride) {
       headers['X-DeepSeek-Key'] = state.settings.deepseekKeyOverride.trim();
     }

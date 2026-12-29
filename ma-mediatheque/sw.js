@@ -1,4 +1,6 @@
-const CACHE_NAME = 'ma-mediatheque-v12';
+const CACHE_PREFIX = 'ma-mediatheque-';
+const CACHE_NAME = 'ma-mediatheque-v13';
+const SHELL_FETCH_TIMEOUT_MS = 2500;
 const SHELL_ASSETS = [
   '/ma-mediatheque/',
   '/ma-mediatheque/index.html',
@@ -18,7 +20,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -40,17 +42,29 @@ self.addEventListener('fetch', (event) => {
     || url.pathname.endsWith('/ma-mediatheque/app.css');
 
   if (isAppShell) {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-          }
+    event.respondWith((async () => {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), SHELL_FETCH_TIMEOUT_MS) : null;
+      try {
+        const response = await fetch(event.request, controller ? { signal: controller.signal } : undefined);
+        if (timer) clearTimeout(timer);
+        if (response && response.ok) {
+          const copy = response.clone();
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {})
+          );
           return response;
-        })
-        .catch(() => caches.match(event.request).then((c) => c || caches.match('/ma-mediatheque/')))
-    );
+        }
+        const fallback = await caches.match(event.request);
+        return fallback || response;
+      } catch (_) {
+        if (timer) clearTimeout(timer);
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') return caches.match('/ma-mediatheque/');
+        return Response.error();
+      }
+    })());
     return;
   }
 
@@ -60,7 +74,9 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {})
+            );
           }
           return response;
         })

@@ -1,21 +1,18 @@
 // Cloudflare Pages Function: /api/media
 // CRUD & Cloudflare D1 sync for MaMédiathèque (protected by shared Household PIN)
+import { jsonResponse as baseJsonResponse, toIsoUtc } from '../_shared/http.js';
 import { getRequestUserId, verifyHouseholdPin } from '../_shared/pin-auth.js';
 
 const VALID_TYPES = new Set(['movie', 'tv', 'anime', 'book', 'game']);
 const VALID_STATUSES = new Set(['wishlist', 'in_progress', 'completed', 'dropped']);
 const VALID_LOG_ACTIONS = new Set(['completed', 'rewatch', 'started', 'dropped']);
 
-function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-User-Id, X-Household-Pin',
-      'Cache-Control': 'no-store'
-    }
+function jsonResponse(data, status = 200, request = null) {
+  return baseJsonResponse(data, status, {
+    request,
+    methods: 'GET, POST, DELETE, OPTIONS',
+    headers: 'Content-Type, X-User-Id, X-Household-Pin',
+    cacheControl: 'no-store'
   });
 }
 
@@ -24,13 +21,7 @@ function nowIso() {
 }
 
 function normalizeIso(val) {
-  const s = String(val || '').trim();
-  if (!s) return nowIso();
-  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)) {
-    return s.replace(' ', 'T') + (s.endsWith('Z') ? '' : 'Z');
-  }
-  const d = new Date(s);
-  return Number.isNaN(d.getTime()) ? nowIso() : d.toISOString();
+  return toIsoUtc(val);
 }
 
 function sanitizeImageUrl(val) {
@@ -353,21 +344,21 @@ async function resolveItemIdCollisions(db, userId, serializedItems) {
   return idRemap;
 }
 
-export async function onRequestOptions() {
-  return jsonResponse({ ok: true });
+export async function onRequestOptions(context) {
+  return jsonResponse({ ok: true }, 200, context.request);
 }
 
 export async function onRequestGet(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 non configuré sur cet environnement.' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 non configuré sur cet environnement.' }, 503, context.request);
   }
 
   const userId = getRequestUserId(context.request);
   try {
-    const auth = await verifyHouseholdPin(db, userId, context.request);
+    const auth = await verifyHouseholdPin(db, userId, context.request, context.env);
     if (!auth.ok) {
-      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
     }
 
     await ensureMediaTables(db);
@@ -401,7 +392,7 @@ export async function onRequestGet(context) {
         lastUpdated: itemMeta?.last_updated || '',
         lastLog: logMeta?.last_log || '',
         lastSettings: settingsMeta?.last_settings || ''
-      });
+      }, 200, context.request);
     }
 
     const limitParam = parseInt(url.searchParams.get('limit') || '5000', 10);
@@ -451,23 +442,23 @@ export async function onRequestGet(context) {
       logs: (logsRes.results || []).map(hydrateLogRow),
       settings: safeJsonParse(settingsRow?.settings_json, {}),
       syncedAt: nowIso()
-    });
+    }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message || 'Erreur serveur D1' }, 500);
+    return jsonResponse({ error: err.message || 'Erreur serveur D1' }, 500, context.request);
   }
 }
 
 export async function onRequestPost(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 non configuré sur cet environnement.' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 non configuré sur cet environnement.' }, 503, context.request);
   }
 
   const userId = getRequestUserId(context.request);
   try {
-    const auth = await verifyHouseholdPin(db, userId, context.request);
+    const auth = await verifyHouseholdPin(db, userId, context.request, context.env);
     if (!auth.ok) {
-      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
     }
 
     await ensureMediaTables(db);
@@ -477,7 +468,7 @@ export async function onRequestPost(context) {
     if (action === 'upsert_item') {
       const rawItem = body?.item;
       if (!rawItem || !String(rawItem.title || '').trim()) {
-        return jsonResponse({ error: 'Le titre du média est requis.' }, 400);
+        return jsonResponse({ error: 'Le titre du média est requis.' }, 400, context.request);
       }
       const item = serializeItemForDb(userId, rawItem);
       const idRemap = await resolveItemIdCollisions(db, userId, [item]);
@@ -516,13 +507,13 @@ export async function onRequestPost(context) {
         item: savedRow ? hydrateItemRow(savedRow) : null,
         log: createdLog,
         idRemap
-      });
+      }, 200, context.request);
     }
 
     if (action === 'add_log') {
       const log = body?.log;
       if (!log || !log.mediaId) {
-        return jsonResponse({ error: 'mediaId requis pour le journal.' }, 400);
+        return jsonResponse({ error: 'mediaId requis pour le journal.' }, 400, context.request);
       }
       const logId = String(log.id || '').trim().slice(0, 80) || ('log_' + crypto.randomUUID().replace(/-/g, '').slice(0, 14));
       const loggedDate = sanitizeDateYmd(log.loggedDate) || nowIso().slice(0, 10);
@@ -539,26 +530,26 @@ export async function onRequestPost(context) {
       return jsonResponse({
         ok: true,
         log: { id: logId, mediaId: String(log.mediaId), loggedDate, action: logAction, rating: logRating, note: logNote, createdAt }
-      });
+      }, 200, context.request);
     }
 
     if (action === 'delete_log') {
       const logId = String(body?.logId || '').trim();
-      if (!logId) return jsonResponse({ error: 'logId requis.' }, 400);
+      if (!logId) return jsonResponse({ error: 'logId requis.' }, 400, context.request);
       await db.prepare('DELETE FROM media_logs WHERE id = ? AND user_id = ?').bind(logId, userId).run();
-      return jsonResponse({ ok: true, logId });
+      return jsonResponse({ ok: true, logId }, 200, context.request);
     }
 
     if (action === 'delete_item') {
       const itemId = String(body?.id || '').trim();
-      if (!itemId) return jsonResponse({ error: 'id requis.' }, 400);
+      if (!itemId) return jsonResponse({ error: 'id requis.' }, 400, context.request);
       await db.batch([
         db.prepare('UPDATE media_items SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ?')
           .bind(nowIso(), nowIso(), itemId, userId),
         db.prepare('DELETE FROM media_logs WHERE media_id = ? AND user_id = ?')
           .bind(itemId, userId)
       ]);
-      return jsonResponse({ ok: true, id: itemId });
+      return jsonResponse({ ok: true, id: itemId }, 200, context.request);
     }
 
     if (action === 'save_settings') {
@@ -570,7 +561,7 @@ export async function onRequestPost(context) {
           settings_json = excluded.settings_json,
           updated_at = excluded.updated_at
       `).bind(userId, JSON.stringify(settingsObj), nowIso()).run();
-      return jsonResponse({ ok: true, settings: settingsObj });
+      return jsonResponse({ ok: true, settings: settingsObj }, 200, context.request);
     }
 
     if (action === 'bulk_import') {
@@ -581,7 +572,7 @@ export async function onRequestPost(context) {
       if (rawItems.length > 500 || rawLogs.length > 1000) {
         return jsonResponse({
           error: `Lot trop volumineux (${rawItems.length} médias, ${rawLogs.length} logs). Utilise des lots de 50 médias max.`
-        }, 413);
+        }, 413, context.request);
       }
 
       const serializedItems = [];
@@ -644,33 +635,33 @@ export async function onRequestPost(context) {
         totalChanges,
         remappedCount: Object.keys(idRemap).length,
         idRemap
-      });
+      }, 200, context.request);
     }
 
-    return jsonResponse({ error: 'Action inconnue.' }, 400);
+    return jsonResponse({ error: 'Action inconnue.' }, 400, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message || 'Erreur serveur D1' }, 500);
+    return jsonResponse({ error: err.message || 'Erreur serveur D1' }, 500, context.request);
   }
 }
 
 export async function onRequestDelete(context) {
   const db = context.env?.DB;
   if (!db) {
-    return jsonResponse({ error: 'Cloudflare D1 non configuré sur cet environnement.' }, 503);
+    return jsonResponse({ error: 'Cloudflare D1 non configuré sur cet environnement.' }, 503, context.request);
   }
 
   const userId = getRequestUserId(context.request);
   try {
-    const auth = await verifyHouseholdPin(db, userId, context.request);
+    const auth = await verifyHouseholdPin(db, userId, context.request, context.env);
     if (!auth.ok) {
-      return jsonResponse({ error: auth.error, pinRequired: true }, 401);
+      return jsonResponse({ error: auth.error, pinRequired: true }, 401, context.request);
     }
 
     await ensureMediaTables(db);
     const url = new URL(context.request.url);
     const id = String(url.searchParams.get('id') || '').trim();
     if (!id) {
-      return jsonResponse({ error: 'Paramètre id manquant.' }, 400);
+      return jsonResponse({ error: 'Paramètre id manquant.' }, 400, context.request);
     }
 
     await db.batch([
@@ -680,8 +671,8 @@ export async function onRequestDelete(context) {
         .bind(id, userId)
     ]);
 
-    return jsonResponse({ ok: true, id });
+    return jsonResponse({ ok: true, id }, 200, context.request);
   } catch (err) {
-    return jsonResponse({ error: err.message || 'Erreur serveur D1' }, 500);
+    return jsonResponse({ error: err.message || 'Erreur serveur D1' }, 500, context.request);
   }
 }
