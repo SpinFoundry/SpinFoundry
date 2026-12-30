@@ -407,7 +407,48 @@ export function playVehicleArrive(vehicleId = 'firetruck') {
     return;
   }
 
-  // Fire truck warm engine purr + brake stop
+  if (vehicleId === 'moto') {
+    // Playful motorcycle rev-rev!
+    [0, 0.19].forEach((off, idx) => {
+      const t = now + off;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(620, t);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(140, t);
+      osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 270 : 210, t + 0.15);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(0.14 * g, t + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.19);
+    });
+    return;
+  }
+
+  if (vehicleId === 'boat') {
+    // Soft deep boat engine rumble + gentle splash
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(130, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.42);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.16 * g, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.48);
+    return;
+  }
+
+  // Warm engine purr + brake stop (firetruck, ambulance, car, police)
   const osc = ac.createOscillator();
   const gain = ac.createGain();
   osc.type = 'triangle';
@@ -428,9 +469,10 @@ export function playHornPreview(vehicleId) {
   if (!ac || g <= 0.001) return;
   const now = ac.currentTime;
 
-  if (vehicleId === 'firetruck') {
-    [659.25, 493.88].forEach((f, i) => {
-      const t = now + i * 0.2;
+  if (vehicleId === 'firetruck' || vehicleId === 'ambulance') {
+    const freqs = vehicleId === 'ambulance' ? [698.46, 523.25, 698.46] : [659.25, 493.88];
+    freqs.forEach((f, i) => {
+      const t = now + i * 0.19;
       const osc = ac.createOscillator();
       const gain = ac.createGain();
       osc.type = 'sawtooth';
@@ -440,12 +482,85 @@ export function playHornPreview(vehicleId) {
       osc.frequency.setValueAtTime(f, t);
       gain.gain.setValueAtTime(0.001, t);
       gain.gain.exponentialRampToValueAtTime(0.14 * g, t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
       osc.connect(lp);
       lp.connect(gain);
       gain.connect(ac.destination);
       osc.start(t);
-      osc.stop(t + 0.2);
+      osc.stop(t + 0.19);
+    });
+  } else if (vehicleId === 'police') {
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.36);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.18 * g, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.4);
+  } else if (vehicleId === 'boat') {
+    // Deep cheerful ship foghorn TOUUUT!
+    [130.81, 196.0].forEach((f) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(520, now);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.15 * g, now + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.45);
+    });
+  } else if (vehicleId === 'moto') {
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    const lp = ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(880, now);
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(360, now + 0.24);
+    osc.frequency.exponentialRampToValueAtTime(180, now + 0.38);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.16 * g, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.42);
+  } else if (vehicleId === 'car') {
+    // Cheerful TUT-TUT car horn!
+    [0, 0.19].forEach((off) => {
+      const t = now + off;
+      [392.0, 493.88].forEach((f) => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        const lp = ac.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1250, t);
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.12 * g, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + 0.16);
+      });
     });
   } else if (vehicleId === 'tractor') {
     [246.94, 311.13].forEach((f) => {
@@ -489,10 +604,12 @@ export function playVehicleHorn(vehicleId, celebrationIdx = 0) {
   const ac = ensureCtx();
   if (ac && g > 0.001) {
     const now = ac.currentTime;
-    if (vehicleId === 'firetruck') {
-      const notes = [659.25, 493.88, 659.25, 493.88];
+    if (vehicleId === 'firetruck' || vehicleId === 'ambulance') {
+      const notes = vehicleId === 'ambulance'
+        ? [698.46, 523.25, 698.46, 523.25]
+        : [659.25, 493.88, 659.25, 493.88];
       notes.forEach((f, i) => {
-        const t = now + i * 0.24;
+        const t = now + i * 0.23;
         const osc = ac.createOscillator();
         const gain = ac.createGain();
         osc.type = 'sawtooth';
@@ -502,12 +619,92 @@ export function playVehicleHorn(vehicleId, celebrationIdx = 0) {
         osc.frequency.setValueAtTime(f, t);
         gain.gain.setValueAtTime(0.001, t);
         gain.gain.exponentialRampToValueAtTime(0.15 * g, t + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
         osc.connect(lp);
         lp.connect(gain);
         gain.connect(ac.destination);
         osc.start(t);
-        osc.stop(t + 0.24);
+        osc.stop(t + 0.23);
+      });
+    } else if (vehicleId === 'police') {
+      [0, 0.42].forEach((off) => {
+        const t = now + off;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, t);
+        osc.frequency.exponentialRampToValueAtTime(980, t + 0.2);
+        osc.frequency.exponentialRampToValueAtTime(520, t + 0.4);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.19 * g, t + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.41);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + 0.42);
+      });
+    } else if (vehicleId === 'boat') {
+      [0, 0.42].forEach((off, idx) => {
+        const t = now + off;
+        const dur = idx === 0 ? 0.34 : 0.48;
+        [130.81, 196.0].forEach((f) => {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          const lp = ac.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(540, t);
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(f, t);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.exponentialRampToValueAtTime(0.16 * g, t + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          osc.connect(lp);
+          lp.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.03);
+        });
+      });
+    } else if (vehicleId === 'moto') {
+      [0, 0.32].forEach((off, idx) => {
+        const t = now + off;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        const lp = ac.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(980, t);
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(145, t);
+        osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 340 : 480, t + 0.25);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.16 * g, t + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + 0.36);
+      });
+    } else if (vehicleId === 'car') {
+      [0, 0.22].forEach((off) => {
+        const t = now + off;
+        [392.0, 493.88].forEach((f) => {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          const lp = ac.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(1300, t);
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(f, t);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.exponentialRampToValueAtTime(0.13 * g, t + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+          osc.connect(lp);
+          lp.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(t);
+          osc.stop(t + 0.18);
+        });
       });
     } else if (vehicleId === 'tractor') {
       [0, 0.28].forEach((offset) => {

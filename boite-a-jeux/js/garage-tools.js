@@ -145,15 +145,38 @@ export function renderLiveWrenchSVG() {
  * Illustrated Finale Horn Button Icon per Vehicle (zero system emojis!)
  */
 export function renderHornIconSVG(vehicleId) {
-  if (vehicleId === 'firetruck') {
+  if (vehicleId === 'firetruck' || vehicleId === 'ambulance' || vehicleId === 'police') {
+    const domeColor = vehicleId === 'police' ? '#2563EB' : '#38BDF8';
+    const baseColor = vehicleId === 'police' ? '#1E3A8A' : '#EF4444';
     return `
       <svg class="horn-svg" viewBox="0 0 56 56" aria-hidden="true">
         <line x1="28" y1="6" x2="28" y2="14" stroke="#3D2616" stroke-width="3.6" stroke-linecap="round"/>
         <line x1="11" y1="13" x2="17" y2="19" stroke="#3D2616" stroke-width="3.6" stroke-linecap="round"/>
         <line x1="45" y1="13" x2="39" y2="19" stroke="#3D2616" stroke-width="3.6" stroke-linecap="round"/>
-        <path d="M15 39 C15 21 41 21 41 39 Z" fill="#38BDF8" stroke="#3D2616" stroke-width="3.8"/>
+        <path d="M15 39 C15 21 41 21 41 39 Z" fill="${domeColor}" stroke="#3D2616" stroke-width="3.8"/>
+        ${vehicleId === 'police' ? '<path d="M15 39 C15 21 28 21 28 39 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3.4"/>' : ''}
         <path d="M22 35 Q23 26 29 25" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-        <rect x="10" y="38" width="36" height="10" rx="5" fill="#EF4444" stroke="#3D2616" stroke-width="3.8"/>
+        <rect x="10" y="38" width="36" height="10" rx="5" fill="${baseColor}" stroke="#3D2616" stroke-width="3.8"/>
+      </svg>
+    `;
+  }
+  if (vehicleId === 'boat') {
+    // Anchor / ship foghorn badge!
+    return `
+      <svg class="horn-svg" viewBox="0 0 56 56" aria-hidden="true">
+        <path d="M10 35 L32 22 L34 44 L10 39 Z" fill="#0284C7" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
+        <ellipse cx="34" cy="33" rx="5" ry="12" fill="#38BDF8" stroke="#3D2616" stroke-width="3.4"/>
+        <path d="M43 22 Q50 33 43 44 M49 17 Q57 33 49 49" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+      </svg>
+    `;
+  }
+  if (vehicleId === 'moto') {
+    // Sporty lightning/revving wheel badge!
+    return `
+      <svg class="horn-svg" viewBox="0 0 56 56" aria-hidden="true">
+        <circle cx="24" cy="30" r="16" fill="#334155" stroke="#3D2616" stroke-width="3.6"/>
+        <circle cx="24" cy="30" r="7.5" fill="#FDE047" stroke="#3D2616" stroke-width="3"/>
+        <path d="M42 20 L52 18 M44 30 L54 30 M42 40 L52 42" stroke="#3D2616" stroke-width="3.5" stroke-linecap="round"/>
       </svg>
     `;
   }
@@ -201,7 +224,23 @@ export function renderMiniVehicleIcon(vehicleId) {
   if (vehicleId === 'tractor') {
     return `<svg viewBox="0 0 36 22" aria-hidden="true"><rect x="8" y="4" width="11" height="8" rx="2" fill="#BAE6FD" stroke="#3D2616" stroke-width="2"/><path d="M6 11 L30 10 L31 17 L6 17 Z" fill="#22C55E" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="16" r="4.5" fill="#334155"/><circle cx="27" cy="17.5" r="2.8" fill="#334155"/></svg>`;
   }
-  return `<svg viewBox="0 0 36 22" aria-hidden="true"><path d="M10 7 L6 2 L15 6 Z M10 15 L6 20 L15 16 Z" fill="#EF4444" stroke="#3D2616" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 11 Q19 3 32 11 Q19 19 7 11 Z" fill="#FFFFFF" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><path d="M25 7.5 Q29 9 32 11 Q29 13 25 14.5 Z" fill="#EF4444"/><circle cx="18" cy="11" r="2.8" fill="#38BDF8" stroke="#3D2616" stroke-width="1.4"/></svg>`;
+  if (vehicleId === 'rocket') {
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><path d="M10 7 L6 2 L15 6 Z M10 15 L6 20 L15 16 Z" fill="#EF4444" stroke="#3D2616" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 11 Q19 3 32 11 Q19 19 7 11 Z" fill="#FFFFFF" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><path d="M25 7.5 Q29 9 32 11 Q29 13 25 14.5 Z" fill="#EF4444"/><circle cx="18" cy="11" r="2.8" fill="#38BDF8" stroke="#3D2616" stroke-width="1.4"/></svg>`;
+  }
+  if (vehicleId === 'boat') {
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><rect x="11" y="4" width="5" height="6" rx="1.5" fill="#EF4444" stroke="#3D2616" stroke-width="1.8"/><rect x="10" y="8" width="14" height="6" rx="2" fill="#FFFFFF" stroke="#3D2616" stroke-width="1.8"/><path d="M4 13 L32 13 L28 19 L8 19 Z" fill="#0284C7" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  }
+  if (vehicleId === 'moto') {
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><path d="M9 12 L24 10 L28 6 L29 14 L10 16 Z" fill="#F97316" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><circle cx="10" cy="16.5" r="3.8" fill="#334155" stroke="#3D2616" stroke-width="1.4"/><circle cx="27" cy="16.5" r="3.8" fill="#334155" stroke="#3D2616" stroke-width="1.4"/></svg>`;
+  }
+  if (vehicleId === 'ambulance') {
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><path d="M4 6 L28 6 L33 12 L33 17 L4 17 Z" fill="#FFFFFF" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><path d="M12 8.5 H16 V10.5 H18 V14 H16 V16 H12 V14 H10 V10.5 H12 Z" fill="#EF4444"/><circle cx="10" cy="18" r="2.8" fill="#334155"/><circle cx="27" cy="18" r="2.8" fill="#334155"/></svg>`;
+  }
+  if (vehicleId === 'car') {
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><path d="M4 13 L8 12 L12 6 L24 6 L28 12 L32 13 L32 17 L4 17 Z" fill="#38BDF8" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><rect x="13" y="8" width="10" height="4" rx="1" fill="#E0F2FE"/><circle cx="10" cy="18" r="2.8" fill="#334155"/><circle cx="26" cy="18" r="2.8" fill="#334155"/></svg>`;
+  }
+  // Police car
+  return `<svg viewBox="0 0 36 22" aria-hidden="true"><rect x="14" y="4" width="8" height="3" rx="1" fill="#EF4444"/><rect x="18" y="4" width="4" height="3" rx="1" fill="#2563EB"/><path d="M4 13 L8 12 L12 6.5 L24 6.5 L28 12 L32 13 L32 17 L4 17 Z" fill="#1E3A8A" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><rect x="12" y="10" width="12" height="7" fill="#FFFFFF"/><circle cx="10" cy="18" r="2.8" fill="#334155"/><circle cx="26" cy="18" r="2.8" fill="#334155"/></svg>`;
 }
 
 /**

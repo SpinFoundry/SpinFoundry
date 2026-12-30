@@ -240,15 +240,18 @@ export class GarageGameController {
             <span class="gp-star" data-idx="2">${renderProgressStarSVG()}</span>
           </div>
 
-          <!-- Clickable 3-Vehicle Switcher with Collection Crown Stamps -->
+          <!-- Compact 8-Vehicle Garage Picker Pill + Quick Next Arrow -->
           <div class="garage-hud-right">
-            <div class="garage-veh-queue" id="garageVehQueue" role="group" aria-label="Choisir un véhicule">
-              ${VEHICLES.map((v, i) => `
-                <button type="button" class="veh-q-btn" data-veh-idx="${i}" aria-label="${v.name}" title="${v.name}">
-                  ${renderMiniVehicleIcon(v.id)}
-                  <span class="veh-q-stamp" aria-hidden="true">★</span>
-                </button>
-              `).join('')}
+            <div class="garage-fleet-pill" id="garageFleetPill">
+              <button type="button" class="fleet-open-btn" id="garageFleetBtn" aria-label="Choisir un véhicule parmi 8" title="Choisir un véhicule">
+                <span class="fleet-cur-icon" id="fleetCurIcon" aria-hidden="true"></span>
+                <span class="fleet-count" id="fleetCount">1/8</span>
+              </button>
+              <button type="button" class="fleet-next-btn" id="garageNextBtn" aria-label="Véhicule suivant" title="Véhicule suivant">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 4l6 6-6 6"/>
+                </svg>
+              </button>
             </div>
           </div>
         </div>
@@ -324,6 +327,25 @@ export class GarageGameController {
 
         <!-- Floating Tool Ghost during direct Drag-and-Transport from dock to vehicle! -->
         <div class="drag-tool-ghost" id="dragToolGhost" hidden aria-hidden="true"></div>
+
+        <!-- 8-Vehicle Visual Garage Picker Modal (4x2 landscape grid for 3yo!) -->
+        <div class="fleet-overlay" id="fleetOverlay" hidden>
+          <div class="fleet-sheet" role="dialog" aria-modal="true" aria-label="Choisir un véhicule">
+            <div class="fleet-head">
+              <span class="fleet-title">Mon Garage</span>
+              <button type="button" class="fleet-close-btn" id="fleetCloseBtn" aria-label="Fermer">✕</button>
+            </div>
+            <div class="fleet-grid" id="fleetGrid">
+              ${VEHICLES.map((v, i) => `
+                <button type="button" class="fleet-card" data-veh-idx="${i}" aria-label="${v.name}">
+                  <span class="fleet-card-stamp" aria-hidden="true">★</span>
+                  <span class="fleet-card-icon" aria-hidden="true">${renderMiniVehicleIcon(v.id)}</span>
+                  <span class="fleet-card-name">${v.name}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
       </div>
     `;
 
@@ -331,7 +353,13 @@ export class GarageGameController {
     this.backBtn = this.root.querySelector('#garageBackBtn');
     this.homeHoldFg = this.root.querySelector('#homeHoldFg');
     this.progressStarsEl = this.root.querySelector('#garageProgressStars');
-    this.vehQueueEl = this.root.querySelector('#garageVehQueue');
+    this.fleetBtn = this.root.querySelector('#garageFleetBtn');
+    this.fleetCurIcon = this.root.querySelector('#fleetCurIcon');
+    this.fleetCountEl = this.root.querySelector('#fleetCount');
+    this.fleetNextBtn = this.root.querySelector('#garageNextBtn');
+    this.fleetOverlay = this.root.querySelector('#fleetOverlay');
+    this.fleetCloseBtn = this.root.querySelector('#fleetCloseBtn');
+    this.fleetGrid = this.root.querySelector('#fleetGrid');
     this.vehicleRig = this.root.querySelector('#vehicleRig');
     this.vehicleHost = this.root.querySelector('#vehicleSvgHost');
     this.mudCanvas = this.root.querySelector('#mudCanvas');
@@ -397,18 +425,43 @@ export class GarageGameController {
       }
     });
 
-    // 2. Clickable Vehicle Queue Switcher!
-    this.vehQueueEl.querySelectorAll('.veh-q-btn').forEach((btn) => {
+    // 2. Compact 8-Vehicle Garage Picker & Quick Next Switcher!
+    this.fleetBtn.addEventListener('click', () => {
+      if (this.departing) return;
+      unlockGarageAudio();
+      playToolSelect();
+      this._updateCollectionBadges();
+      this.fleetOverlay.hidden = false;
+    });
+
+    this.fleetNextBtn.addEventListener('click', () => {
+      if (this.departing) return;
+      unlockGarageAudio();
+      playToolSelect();
+      this._loadVehicle(this.vehicleIndex + 1);
+    });
+
+    this.fleetCloseBtn.addEventListener('click', () => {
+      this.fleetOverlay.hidden = true;
+    });
+
+    this.fleetOverlay.addEventListener('click', (e) => {
+      if (e.target === this.fleetOverlay) {
+        this.fleetOverlay.hidden = true;
+      }
+    });
+
+    this.fleetGrid.querySelectorAll('.fleet-card').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (this.departing) return;
         const targetIdx = Number(btn.dataset.vehIdx);
+        this.fleetOverlay.hidden = true;
+        if (this.departing) return;
+        unlockGarageAudio();
         if (targetIdx === this.vehicleIndex) {
-          unlockGarageAudio();
           playVehicleGiggle();
           this._triggerVehicleHop();
           return;
         }
-        unlockGarageAudio();
         playToolSelect();
         this._loadVehicle(targetIdx);
       });
@@ -527,6 +580,11 @@ export class GarageGameController {
           }
         }
 
+        // Immediately check if the last mud smudge was just wiped on drag-drop release!
+        if (toolId === 'sponge' && drag.scrubbingCarried && !this.tasks.mud) {
+          this._checkMudCompletion();
+        }
+
         // If a task just completed while finger was down, release tool cleanly now
         if (this.pendingToolRelease) {
           this.pendingToolRelease = false;
@@ -607,6 +665,9 @@ export class GarageGameController {
       this.isScrubbing = false;
       this.lastScrubPt = null;
       this.liveSponge.classList.remove('is-scrubbing');
+      if (!this.tasks.mud) {
+        this._checkMudCompletion();
+      }
       if (this.pendingToolRelease) {
         this.pendingToolRelease = false;
         this._selectTool(null);
@@ -844,11 +905,20 @@ export class GarageGameController {
   }
 
   _updateCollectionBadges() {
-    this.vehQueueEl.querySelectorAll('.veh-q-btn').forEach((btn, i) => {
-      const v = VEHICLES[i];
-      btn.classList.toggle('is-current', i === this.vehicleIndex);
-      btn.classList.toggle('is-collected', Boolean(v && this.collection[v.id] > 0));
-    });
+    const veh = this._currentVehicle();
+    if (this.fleetCurIcon && veh) {
+      this.fleetCurIcon.innerHTML = renderMiniVehicleIcon(veh.id);
+    }
+    if (this.fleetCountEl) {
+      this.fleetCountEl.textContent = `${this.vehicleIndex + 1}/${VEHICLES.length}`;
+    }
+    if (this.fleetGrid) {
+      this.fleetGrid.querySelectorAll('.fleet-card').forEach((btn, i) => {
+        const v = VEHICLES[i];
+        btn.classList.toggle('is-current', i === this.vehicleIndex);
+        btn.classList.toggle('is-collected', Boolean(v && this.collection[v.id] > 0));
+      });
+    }
   }
 
   _selectTool(toolId, { fromDrag = false } = {}) {
@@ -1145,12 +1215,28 @@ export class GarageGameController {
     const { width, height } = this.mudCanvas;
     if (!width || !height) return 0;
     const data = this.mudCtx.getImageData(0, 0, width, height).data;
+    // Fine 2D grid scan (~3 CSS px step) so no visible mud smudge can ever slip through!
+    const step = Math.max(3, Math.round(3 * this.dpr));
     let count = 0;
-    const stride = Math.max(32, Math.round(32 * this.dpr));
-    for (let i = 3; i < data.length; i += stride) {
-      if (data[i] > 60) count += 1;
+    for (let y = 0; y < height; y += step) {
+      const rowOff = y * width * 4;
+      for (let x = 0; x < width; x += step) {
+        if (data[rowOff + x * 4 + 3] > 28) count += 1;
+      }
     }
     return count;
+  }
+
+  _checkMudCompletion() {
+    if (this.tasks.mud) return false;
+    const remaining = this._countOpaqueMudPixels();
+    const cleanedRatio = 1 - remaining / this.initialMudPixels;
+    // Require genuinely thorough cleaning: >= 98.2% of mud gone AND <= 5 tiny stray sample points!
+    if (cleanedRatio >= 0.982 && remaining <= 5) {
+      this._completeMudTask();
+      return true;
+    }
+    return false;
   }
 
   _eraseMudStroke(p0, p1) {
@@ -1197,12 +1283,8 @@ export class GarageGameController {
     }
 
     this.scrubCheckCounter += 1;
-    if (this.scrubCheckCounter % 5 === 0) {
-      const remaining = this._countOpaqueMudPixels();
-      const cleanedRatio = 1 - remaining / this.initialMudPixels;
-      if (cleanedRatio >= 0.76) {
-        this._completeMudTask();
-      }
+    if (this.scrubCheckCounter % 3 === 0) {
+      this._checkMudCompletion();
     }
   }
 
@@ -1484,7 +1566,7 @@ export class GarageGameController {
       const veh = this._currentVehicle();
       const labels = { firetruck: 'PIN-PON !', tractor: 'POUET-POUET !', rocket: 'WOOOSH !' };
       this.hornArt.innerHTML = renderHornIconSVG(veh.id);
-      this.hornText.textContent = labels[veh.id] || 'TUT-TUT !';
+      this.hornText.textContent = veh.hornLabel || labels[veh.id] || 'TUT-TUT !';
       const bravoPhrase = completedKind === 'mud' ? 'Bravo ! Tout propre !' : 'Bravo ! Tout réparé !';
       this._schedule(() => speakGarageWord(bravoPhrase, { force: true }), 260);
     } else {

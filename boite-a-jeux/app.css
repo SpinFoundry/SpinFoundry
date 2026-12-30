@@ -1326,65 +1326,194 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   fill: #F59E0B;
 }
 
-/* Clickable 3-Vehicle Switcher with Collection Crown Stamps */
-.garage-veh-queue {
+/* Compact 8-Vehicle Garage Picker Pill + Quick Next Arrow (fits cleanly on 740px & iPad!) */
+.garage-fleet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 3px solid var(--ink);
+  box-shadow: 0 4px 0 rgba(61, 38, 22, 0.14);
+}
+
+.fleet-open-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
+  min-height: 38px;
+  padding: 2px 10px 2px 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.88);
-  border: 2.5px solid rgba(61, 38, 22, 0.22);
+  background: #FEF3C7;
+  transition: transform 0.14s ease, background-color 0.15s ease;
 }
 
-.veh-q-btn {
-  position: relative;
-  min-width: clamp(42px, 5.5vw, 52px);
-  min-height: 36px;
-  padding: 4px 6px;
-  border-radius: 999px;
+.fleet-open-btn:active {
+  transform: scale(0.95);
+}
+
+.fleet-cur-icon {
+  width: 36px;
+  height: 22px;
   display: grid;
   place-items: center;
-  opacity: 0.48;
-  transform: scale(0.92);
-  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease;
 }
 
-.veh-q-btn svg {
-  width: clamp(32px, 4.4vw, 40px);
-  height: auto;
+.fleet-cur-icon svg {
+  width: 100%;
+  height: 100%;
   display: block;
 }
 
-.veh-q-btn.is-current {
-  opacity: 1;
-  transform: scale(1.06);
-  background: #FEF3C7;
-  box-shadow: inset 0 0 0 2.5px var(--ink);
+.fleet-count {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink);
+  letter-spacing: -0.02em;
 }
 
-.veh-q-stamp {
+.fleet-next-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: #FFFFFF;
+  transition: transform 0.14s ease, background-color 0.15s ease;
+}
+
+.fleet-next-btn:active {
+  transform: scale(0.9);
+  background: #E0F2FE;
+}
+
+/* 8-Vehicle Visual Garage Picker Modal (4x2 landscape grid) */
+.fleet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: rgba(43, 33, 24, 0.45);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(12px + var(--safe-t)) calc(14px + var(--safe-r)) calc(12px + var(--safe-b)) calc(14px + var(--safe-l));
+}
+
+.fleet-sheet {
+  width: 100%;
+  max-width: 720px;
+  max-height: 92dvh;
+  background: #FFFBF0;
+  border-radius: 28px;
+  border: 4px solid var(--ink);
+  box-shadow: 0 12px 0 var(--ink), 0 24px 46px rgba(61, 38, 22, 0.28);
+  padding: clamp(10px, 2vh, 18px) clamp(12px, 2.2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.8vh, 14px);
+}
+
+.fleet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.fleet-title {
+  font-size: clamp(18px, 3vw, 24px);
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.fleet-close-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 3px solid var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+  font-size: 18px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+
+.fleet-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(8px, 1.5vw, 14px);
+}
+
+.fleet-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: clamp(8px, 1.8vh, 14px) 6px;
+  border-radius: 20px;
+  background: #FFFFFF;
+  border: 3.5px solid var(--ink);
+  box-shadow: 0 5px 0 var(--ink);
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.14s ease, background-color 0.15s ease;
+}
+
+.fleet-card:active {
+  transform: translateY(3px) scale(0.96);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.fleet-card.is-current {
+  background: #FEF3C7;
+  box-shadow: 0 5px 0 var(--ink), 0 0 0 4px #F59E0B;
+}
+
+.fleet-card-icon {
+  width: clamp(54px, 11vw, 76px);
+  height: clamp(34px, 6.8vw, 48px);
+  display: grid;
+  place-items: center;
+}
+
+.fleet-card-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.fleet-card-name {
+  font-size: clamp(11px, 1.6vw, 14px);
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.1;
+  text-align: center;
+}
+
+.fleet-card-stamp {
   position: absolute;
-  top: -4px;
-  right: -2px;
-  font-size: 12px;
-  line-height: 1;
-  color: #F59E0B;
-  text-shadow: 0 1px 0 var(--ink);
+  top: -8px;
+  right: -6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #F59E0B;
+  color: #FFFFFF;
+  border: 2.5px solid var(--ink);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
   opacity: 0;
   transform: scale(0.4);
   transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.veh-q-btn.is-collected .veh-q-stamp {
+.fleet-card.is-collected .fleet-card-stamp {
   opacity: 1;
   transform: scale(1);
-}
-
-@media (max-width: 600px) {
-  .garage-veh-queue {
-    display: none;
-  }
 }
 
 /* Central Illustrated Storybook Car Wash & Repair Bay (Centered composition for 4:3 iPad & Phones!) */
@@ -2011,9 +2140,21 @@ button:focus-visible, a:focus-visible, input:focus-visible {
     height: 26px;
   }
 
-  .veh-q-btn {
-    min-width: 44px;
+  .fleet-open-btn {
     min-height: 36px;
+    padding: 2px 8px 2px 6px;
+  }
+  .fleet-next-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .fleet-card {
+    padding: 6px 4px;
+    gap: 3px;
+  }
+  .fleet-card-icon {
+    width: 52px;
+    height: 32px;
   }
 
   .garage-bay {
