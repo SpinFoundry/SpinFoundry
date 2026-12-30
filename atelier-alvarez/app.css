@@ -539,11 +539,11 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   height: 100dvh;
   max-width: 1120px;
   margin: 0 auto;
-  padding: calc(8px + var(--safe-t)) calc(16px + var(--safe-r)) calc(12px + var(--safe-b)) calc(16px + var(--safe-l));
+  padding: max(8px, var(--safe-t)) max(14px, var(--safe-r)) max(10px, var(--safe-b)) max(14px, var(--safe-l));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: clamp(8px, 1.8vh, 16px);
+  gap: clamp(6px, 1.6vh, 14px);
 }
 
 .mod-hud {
@@ -747,35 +747,45 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .rug-stage {
   flex: 1;
   min-height: 0;
+  width: 100%;
+  container-type: size;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
+  padding: 14px 4px 10px;
 }
 
 .trace-layout {
   width: 100%;
   height: 100%;
+  min-height: 0;
+  max-height: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  gap: clamp(16px, 3vw, 36px);
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: clamp(14px, 3vw, 36px);
   align-items: center;
+  justify-items: center;
   max-width: 860px;
 }
 
 .sand-board {
   position: relative;
-  width: 100%;
-  max-width: 340px;
+  width: min(46cqw, 92cqh, 390px);
+  height: min(46cqw, 92cqh, 390px);
+  max-width: 100%;
+  max-height: 100%;
   aspect-ratio: 1 / 1;
-  max-height: clamp(210px, 68vh, 360px);
   margin: 0 auto;
-  border-radius: 32px;
+  border-radius: clamp(22px, 3vw, 32px);
   background: #FFFDF8;
-  border: 6px solid var(--ink);
-  box-shadow: 0 10px 0 rgba(59, 43, 30, 0.2), inset 0 0 0 4px rgba(255, 255, 255, 0.6);
-  display: grid;
-  place-items: center;
-  padding: 12px;
+  border: clamp(4px, 0.9vh, 6px) solid var(--ink);
+  box-shadow: 0 clamp(6px, 1.4vh, 10px) 0 rgba(59, 43, 30, 0.2), inset 0 0 0 4px rgba(255, 255, 255, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(8px, 2vh, 14px);
 }
 .role-board-vowel { border-color: var(--alvarez-red); background: var(--alvarez-red-soft); }
 .role-board-consonant { border-color: var(--alvarez-blue); background: var(--alvarez-blue-soft); }
@@ -783,89 +793,101 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 .role-tag {
   position: absolute;
-  top: -14px;
+  top: -13px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 3px 14px;
+  padding: 2px 12px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: clamp(11px, 1.9vw, 13px);
   font-weight: 900;
   border: 2.5px solid var(--ink);
+  white-space: nowrap;
+  z-index: 2;
 }
 
 .trace-canvas {
   width: 100%;
   height: 100%;
+  display: block;
   touch-action: none;
   cursor: crosshair;
 }
 
 .board-sound-btn {
   position: absolute;
-  bottom: 10px;
-  right: 10px;
-  width: 42px;
-  height: 42px;
+  bottom: 8px;
+  right: 8px;
+  width: clamp(34px, 8vh, 42px);
+  height: clamp(34px, 8vh, 42px);
   border-radius: 50%;
   background: var(--paper);
   border: 2.5px solid var(--ink);
-  font-size: 18px;
+  font-size: clamp(15px, 3vh, 18px);
   display: grid;
   place-items: center;
 }
 
 .trace-side {
+  width: 100%;
+  max-height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(12px, 2.6vh, 22px);
+  justify-content: center;
+  gap: clamp(8px, 2.2vh, 20px);
 }
 
 .example-card {
   width: 100%;
   max-width: 280px;
-  padding: clamp(12px, 2.5vh, 22px) 16px;
-  border-radius: 28px;
+  min-height: 0;
+  padding: clamp(8px, 2vh, 20px) 14px;
+  border-radius: clamp(20px, 2.8vw, 28px);
   background: var(--paper);
   border: 3.5px solid var(--ink);
-  box-shadow: 0 7px 0 var(--ink);
+  box-shadow: 0 clamp(4px, 1.1vh, 7px) 0 var(--ink);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: clamp(4px, 1.2vh, 8px);
 }
 .example-medallion {
-  width: clamp(66px, 16vh, 108px);
-  height: clamp(66px, 16vh, 108px);
+  width: clamp(54px, 18vh, 108px);
+  height: clamp(54px, 18vh, 108px);
   border-radius: 50%;
   display: grid;
   place-items: center;
 }
-.example-emoji { font-size: clamp(36px, 9.5vh, 62px); }
-.example-word { font-size: clamp(22px, 3.2vw, 30px); }
+.example-emoji { font-size: clamp(30px, 10.5vh, 62px); line-height: 1; }
+.example-word { font-size: clamp(18px, 3.2vw, 30px); line-height: 1.1; }
 
 .trace-actions {
   display: flex;
-  gap: 12px;
+  gap: 10px;
+  flex: none;
 }
 
 /* Sub-mode 2: Find the sound */
 .find-layout {
   width: 100%;
   height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: clamp(6px, 1.6vh, 12px);
 }
 
 .find-tiles {
   flex: 1;
+  min-height: 0;
   width: 100%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(14px, 2.8vw, 32px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: clamp(12px, 2.6vw, 30px);
   align-items: center;
   justify-items: center;
 }
@@ -876,12 +898,13 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   width: 100%;
   max-width: 240px;
   height: 100%;
-  max-height: clamp(160px, 52vh, 250px);
-  border-radius: 32px;
+  max-height: min(100%, 250px);
+  min-height: 0;
+  border-radius: clamp(22px, 3vw, 32px);
   border: 5px solid;
   display: grid;
   place-items: center;
-  font-size: clamp(56px, 15vh, 108px);
+  font-size: clamp(46px, 18vh, 108px);
   font-weight: 900;
   transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -1161,16 +1184,16 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(10px + var(--safe-t)) calc(10px + var(--safe-r)) calc(10px + var(--safe-b)) calc(10px + var(--safe-l));
+  padding: max(6px, var(--safe-t)) max(8px, var(--safe-r)) max(6px, var(--safe-b)) max(8px, var(--safe-l));
 }
 
 .studio-sheet {
   width: 100%;
   max-width: 960px;
   height: 100%;
-  max-height: 94dvh;
+  max-height: calc(100dvh - 12px);
   background: #FAF8F4;
-  border-radius: 26px;
+  border-radius: 24px;
   border: 2.5px solid #E3D6C3;
   box-shadow: 0 26px 56px rgba(0, 0, 0, 0.28);
   display: flex;
@@ -1325,6 +1348,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   justify-content: space-between;
   gap: 10px;
   min-height: 0;
+  overflow-y: auto;
 }
 
 .booth-preview {
@@ -1553,6 +1577,208 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   text-align: center;
   font-weight: 800;
   color: var(--alvarez-green);
+}
+
+/* ==========================================================================
+   COMPACT LANDSCAPE PHONES (height <= 500px — prevents clipping everywhere!)
+   ========================================================================== */
+@media (max-height: 500px) {
+  .studio-sheet {
+    border-radius: 20px;
+  }
+  .studio-head {
+    padding: 6px 12px;
+    gap: 8px;
+  }
+  .studio-title {
+    font-size: 15.5px;
+  }
+  .studio-progress-pill {
+    padding: 2px 8px;
+    font-size: 11px;
+  }
+  .studio-tool-btn {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 11.5px;
+    border-radius: 8px;
+  }
+  .studio-close-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 15px;
+  }
+  .studio-bar {
+    padding: 5px 12px;
+    gap: 6px;
+  }
+  .studio-tab {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .studio-chip {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 11.5px;
+  }
+  .studio-human-banner {
+    padding: 4px 12px;
+    font-size: 11px;
+  }
+  .studio-human-toggle {
+    min-width: 0;
+  }
+  .studio-human-toggle span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .studio-workspace {
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 10px;
+    padding: 8px 12px;
+  }
+  .studio-booth {
+    padding: 10px 12px;
+    gap: 6px;
+    border-radius: 16px;
+    justify-content: flex-start;
+  }
+  .booth-preview {
+    gap: 10px;
+  }
+  .booth-sound-tile {
+    min-width: 52px;
+    height: 52px;
+    padding: 0 8px;
+    border-radius: 14px;
+    border-width: 3px;
+    font-size: 26px;
+  }
+  .booth-word-medallion {
+    width: 50px;
+    height: 50px;
+    font-size: 28px;
+  }
+  .booth-name {
+    font-size: 18px;
+  }
+  .booth-sub {
+    font-size: 11.5px;
+    margin-top: 1px;
+  }
+  .booth-badge {
+    margin-top: 3px;
+    padding: 1px 7px;
+    font-size: 10.5px;
+  }
+  .booth-phrase-quote {
+    font-size: 14.5px;
+    line-height: 1.25;
+  }
+  .booth-tip {
+    padding: 5px 9px;
+    font-size: 11px;
+    line-height: 1.25;
+    border-radius: 9px;
+  }
+  .vu-wrap {
+    height: 7px;
+    flex: none;
+  }
+  .booth-controls {
+    gap: 6px;
+    flex: none;
+  }
+  .booth-rec-btn,
+  .booth-sec-btn,
+  .booth-del-btn {
+    height: 38px;
+    padding: 0 11px;
+    border-radius: 12px;
+    font-size: 13px;
+  }
+  .booth-footer {
+    margin-top: auto;
+    flex: none;
+  }
+  .booth-auto-chk {
+    font-size: 11.5px;
+  }
+  .booth-next-btn {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 10px;
+    font-size: 12px;
+  }
+  .studio-row {
+    padding: 5px 7px;
+    border-radius: 12px;
+  }
+  .row-text {
+    font-size: 13px;
+  }
+
+  /* Compact Lettres Rugueuses & module HUD on short landscape phones */
+  .mod-shell {
+    padding: max(6px, var(--safe-t)) max(12px, var(--safe-r)) max(6px, var(--safe-b)) max(12px, var(--safe-l));
+    gap: 6px;
+  }
+  .wood-btn {
+    height: 40px;
+    min-width: 40px;
+    padding: 0 12px;
+    border-radius: 14px;
+    font-size: 14.5px;
+  }
+  .wood-btn-home { width: 40px; padding: 0; }
+  .wood-btn-ear { width: 44px; padding: 0; font-size: 19px; }
+  .submode-tab {
+    height: 34px;
+    padding: 0 13px;
+    font-size: 13.5px;
+  }
+  .star-pill {
+    height: 40px;
+    padding: 0 11px;
+    font-size: 15px;
+  }
+  .rug-stage {
+    padding: 12px 4px 8px;
+  }
+  .role-tag {
+    top: -11px;
+    font-size: 11px;
+    padding: 2px 10px;
+  }
+  .example-card {
+    padding: 8px 12px;
+    gap: 4px;
+    border-radius: 20px;
+    max-width: 240px;
+  }
+  .example-medallion {
+    width: 62px;
+    height: 62px;
+  }
+  .example-emoji {
+    font-size: 36px;
+  }
+  .example-word {
+    font-size: 20px;
+  }
+  .trace-side {
+    gap: 10px;
+  }
+  .find-feedback {
+    min-height: 32px;
+    font-size: 13px;
+  }
+  .fb-chip {
+    font-size: 22px;
+  }
 }
 
 /* ==========================================================================

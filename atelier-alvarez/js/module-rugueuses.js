@@ -49,16 +49,23 @@ export class ModuleRugueuses {
     this.checkpoints = [];
     this.tracedDone = false;
     this.sparkleTick = 0;
+    this._onResize = () => {
+      if (this.subMode === 'trace' && this.round && !this.tracedDone) {
+        this._setupTraceCanvas(this.round.target);
+      }
+    };
   }
 
   start() {
     this.tracker.autoDifficulty = this.ctx.getStore().autoDifficulty;
+    window.addEventListener('resize', this._onResize);
     this._renderShell();
     this._nextRound();
   }
 
   stop() {
     this._clearTimers();
+    window.removeEventListener('resize', this._onResize);
     stopSpeaking();
     this.celebrations.clear();
   }
@@ -242,9 +249,24 @@ export class ModuleRugueuses {
     this.tracedDone = false;
     this.isDrawing = false;
 
+    this.canvas.style.width = '';
+    this.canvas.style.height = '';
+    const boardEl = this.mount.querySelector('#sandBoard');
     const rect = this.canvas.getBoundingClientRect();
-    const size = Math.max(180, Math.min(rect.width || 240, rect.height || 240));
+    const boardRect = boardEl ? boardEl.getBoundingClientRect() : rect;
+    const rawMin = Math.min(rect.width || boardRect.width || 0, rect.height || boardRect.height || 0);
+    if (rawMin < 60) {
+      requestAnimationFrame(() => {
+        if (this.subMode === 'trace' && this.round && this.round.target.id === soundObj.id) {
+          this._setupTraceCanvas(soundObj);
+        }
+      });
+      return;
+    }
+    const size = Math.max(110, Math.round(rawMin));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.style.width = `${size}px`;
+    this.canvas.style.height = `${size}px`;
     this.canvas.width = Math.round(size * dpr);
     this.canvas.height = Math.round(size * dpr);
     this.c2d.setTransform(dpr, 0, 0, dpr, 0, 0);
