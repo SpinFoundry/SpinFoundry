@@ -1054,9 +1054,31 @@ import {
       )
     );
     if (wallSitTestedDone && !altPartnerHintHtml) {
+      const hasBulgarian = Array.isArray(ex.variants)
+        && ex.variants.some((v) => v.id === 'm_07b_bulgarian_split_squat');
       altPartnerHintHtml = `
         <div class="alt-pair-hint">
-          <span>🏆 Chaise max déjà validée en test aujourd’hui — inutile de refaire 2 séries.</span>
+          <span>🏆 Chaise max déjà validée en test aujourd’hui — basculez sur Split Squat Bulgare ou passez.</span>
+          <div class="flex-row" style="gap:4px;flex-shrink:0;">
+            ${hasBulgarian ? `<button type="button" class="og-btn og-btn-xs og-btn-primary" data-switch-variant="${exIdx}:m_07b_bulgarian_split_squat">Bulgare</button>` : ''}
+            <button type="button" class="og-btn og-btn-xs" data-toggle-skip="${exIdx}">Passer</button>
+          </div>
+        </div>
+      `;
+    }
+    const pushupsTestedDone = Boolean(
+      (ex.exerciseId === 'm_12d_tempo_pushups' || ex.exerciseId === 'm_12e_decline_pushups')
+      && activeWorkout
+      && !completed
+      && !ex.sets.some((s) => s.done)
+      && activeWorkout.exercises.some(
+        (other) => other.exerciseId === 'm_test_pushups_max' && isExerciseCompleted(other)
+      )
+    );
+    if (pushupsTestedDone && !altPartnerHintHtml) {
+      altPartnerHintHtml = `
+        <div class="alt-pair-hint">
+          <span>🏆 Test Pompes max déjà validé aujourd’hui — passez ce bloc ou gardez 1–2 séries légères.</span>
           <button type="button" class="og-btn og-btn-xs" data-toggle-skip="${exIdx}" style="flex-shrink:0;">Passer</button>
         </div>
       `;
@@ -1246,7 +1268,11 @@ import {
         : rowHtml;
     }).join('');
 
-    const canSkip = ex.priority === 'Option' || Boolean(ex.altPair) || wallSitTestedDone;
+    const canSkip = ex.priority === 'Option'
+      || Boolean(ex.altPair)
+      || wallSitTestedDone
+      || pushupsTestedDone
+      || Boolean(overloadAlert?.suggestSkip);
     const optionBadgeHtml = isCardioDue
       ? `<span class="og-badge og-badge-cardio-due">❤️ RECOMMANDÉ (${cardioStatus.neverDone ? 'à lancer' : '> 10 j'})</span>`
       : (ex.isMaxTest

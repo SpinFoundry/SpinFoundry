@@ -50,10 +50,13 @@ export const BODYWEIGHT_EXERCISE_IDS = new Set([
   'm_09_shin_box',
   'm_09b_glute_bridge',
   'm_09c_dead_bug',
+  'm_10b_hamstring_walkout',
   'm_test_pushups_max',
   'm_10_fire_hydrant',
   'm_11_knuckle_raises',
   'm_12_scapular_pushups',
+  'm_12d_tempo_pushups',
+  'm_12e_decline_pushups',
   'm_17_elephant_walk',
   'm_18_thoracic_ext'
 ]);
@@ -304,7 +307,8 @@ export const NO_PROGRESS_EXERCISE_IDS = new Set([
 export const FIXED_WEIGHT_EXERCISE_IDS = new Set([
   'm_05_kb_halo',
   'm_05b_kb_bottoms_up_hold',
-  'm_06_cossack_squat'
+  'm_06_cossack_squat',
+  'm_07b_bulgarian_split_squat'
 ]);
 
 export const MAX_SEC_BY_EXERCISE_ID = {
@@ -313,12 +317,14 @@ export const MAX_SEC_BY_EXERCISE_ID = {
   b_dead_hang: 60,
   m_05b_kb_bottoms_up_hold: 45,
   m_07_wall_sit: 75,
+  m_11b_bird_dog_hold: 45,
+  m_11c_hollow_body_hold: 60,
   m_11b_crow_pose: 45,
   m_12b_pseudo_planche_lean: 30,
   m_12c_lsit: 30
 };
 
-export const CURRENT_PLAN_MIGRATION_VERSION = 7;
+export const CURRENT_PLAN_MIGRATION_VERSION = 8;
 
 export const DEFAULT_PLANS = {
   A: {
@@ -726,7 +732,7 @@ export const DEFAULT_PLANS = {
     id: 'M',
     shortName: 'Séance Maison',
     title: 'Séance Maison — Mobilité, Épaules & Décompression',
-    subtitle: 'Complet ~28–34 min / Rush ~17–21 min • Variantes en rotation auto & guidage vocal sur les exos timés',
+    subtitle: 'Complet ~32–38 min / Rush ~20–24 min • Renfo athlétique, mobilité & décompression • Rotation auto',
     warmup: 'Voix & enchaînement automatique actifs sur tous les exercices timés : utilisez « Lancer le bloc » sur chaque étape ou ▶ sur un exercice.',
     exercises: [
       {
@@ -757,7 +763,7 @@ export const DEFAULT_PLANS = {
         id: 'm_01_band_pull_apart',
         name: 'Band Pull-Apart (paumes vers le haut)',
         block: '#1',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Socle',
         chain: 'tirage',
         autoRotateVariants: true,
@@ -792,7 +798,7 @@ export const DEFAULT_PLANS = {
         id: 'm_02_band_dislocates',
         name: 'Band Dislocates partiels',
         block: '#2',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Socle',
         chain: 'epaules',
         sets: 2, repMin: 8, repMax: 12, restSec: 30,
@@ -804,7 +810,7 @@ export const DEFAULT_PLANS = {
         id: 'm_04_bow_thoracic',
         name: "Tir à l'arc thoracique (suivi du regard)",
         block: '#3',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Socle',
         chain: 'tirage',
         sets: 2, repMin: 6, repMax: 10, restSec: 30,
@@ -816,7 +822,7 @@ export const DEFAULT_PLANS = {
         id: 'm_05_kb_halo',
         name: 'Kettlebell Halo',
         block: '#4',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Socle',
         chain: 'epaules',
         autoRotateVariants: true,
@@ -849,7 +855,7 @@ export const DEFAULT_PLANS = {
         id: 'm_test_pushups_max',
         name: 'Test Perf — Pompes classiques max',
         block: '#5 · TEST',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Option',
         keepInRush: true,
         isMaxTest: true,
@@ -896,7 +902,7 @@ export const DEFAULT_PLANS = {
         id: 'm_06_cossack_squat',
         name: 'Cossack Squat lent',
         block: '#6',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Option',
         chain: 'jambes',
         sets: 2, repMin: 6, repMax: 8, defaultWeight: 6, fixedWeight: true, restSec: 45,
@@ -908,19 +914,42 @@ export const DEFAULT_PLANS = {
         id: 'm_07_wall_sit',
         name: 'Chaise contre le mur',
         block: '#7',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Socle',
         chain: 'jambes',
+        autoRotateVariants: true,
         sets: 2, repMin: 45, repMax: 60, maxSec: 75, defaultReps: 45, restSec: 30,
         isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
-        cue: 'Dos neutre plaqué. (Variante soléaire : montées lentes sur pointes pendant la tenue).',
-        note: 'Mur · 2 × 45–60 s (repos 30 s)'
+        cue: 'Dos neutre plaqué. Version dure : pose le KB 6 kg sur les cuisses, alterne 10 s sur une jambe ou fais des montées soléaires.',
+        note: 'Mur · 2 × 45–60 s (repos 30 s)',
+        variants: [
+          {
+            id: 'm_07_wall_sit',
+            label: 'Chaise au mur',
+            name: 'Chaise contre le mur',
+            chain: 'jambes',
+            sets: 2, repMin: 45, repMax: 60, maxSec: 75, defaultReps: 45, restSec: 30,
+            isTimed: true, isBodyweight: false, fixedWeight: false, perSide: false,
+            cue: 'Dos neutre plaqué. Version dure : pose le KB 6 kg sur les cuisses, alterne 10 s sur une jambe ou fais des montées soléaires.',
+            note: 'Mur · 2 × 45–60 s (repos 30 s)'
+          },
+          {
+            id: 'm_07b_bulgarian_split_squat',
+            label: 'Split Squat Bulgare',
+            name: 'Split Squat Bulgare (canapé + KB 6 kg)',
+            chain: 'jambes',
+            sets: 3, repMin: 8, repMax: 12, defaultReps: 10, defaultWeight: 6, fixedWeight: true, restSec: 60,
+            isTimed: false, isBodyweight: false, perSide: true,
+            cue: 'Pied arrière sur le canapé/chaise, buste légèrement penché en avant, dos neutre L5-S1. Descends lentement (3 s) genou avant aligné avec les orteils, pousse dans le talon. Tiens le KB 6 kg en gobelet ou main opposée (sans poids si besoin).',
+            note: 'Canapé + KB 6 kg · 3 × 8–12 / jambe (tempo lent 3 s)'
+          }
+        ]
       },
       {
         id: 'm_08_tibialis_raises',
         name: 'Tibialis Raises au mur',
         block: '#8',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Option',
         chain: 'jambes',
         sets: 2, repMin: 15, repMax: 20, restSec: 30,
@@ -932,7 +961,7 @@ export const DEFAULT_PLANS = {
         id: 'm_09_shin_box',
         name: 'Shin Box Switches (90/90)',
         block: '#9',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Socle',
         chain: 'jambes',
         autoRotateVariants: true,
@@ -961,33 +990,84 @@ export const DEFAULT_PLANS = {
       },
       {
         id: 'm_09b_glute_bridge',
-        name: 'Pont fessier (Glute Bridge)',
+        name: 'Pont fessier unilatéral (Single-Leg)',
         block: '#10',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Socle',
         chain: 'jambes',
-        sets: 2, repMin: 10, repMax: 12, restSec: 30,
-        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: true,
-        cue: 'Dos au sol, pieds à plat largeur hanches ; rétroversion du bassin, monter en contractant fort les fessiers, pause 2 s en haut sans cambrer L5-S1. (Variante unilatérale si trop facile).',
-        note: 'Sol (dos au sol) · 2 × 10–12 lents (pause 2 s)'
+        autoRotateVariants: true,
+        sets: 3, repMin: 10, repMax: 12, restSec: 45,
+        isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: true,
+        cue: 'Dos au sol, une jambe pliée pied à plat et l’autre genou ramené vers la poitrine (verrouille L5-S1 zéro cambrure). Pousse fort dans le talon, bassin horizontal, pause 2 s en haut. Pose le KB 6 kg sur la hanche si trop facile.',
+        note: 'Sol (dos au sol) · 3 × 10–12 / jambe (pause 2 s)',
+        variants: [
+          {
+            id: 'm_09b_glute_bridge',
+            label: 'Pont unilatéral',
+            name: 'Pont fessier unilatéral (Single-Leg)',
+            sets: 3, repMin: 10, repMax: 12, restSec: 45,
+            isTimed: false, isBodyweight: true, perSide: true,
+            cue: 'Dos au sol, une jambe pliée pied à plat et l’autre genou ramené vers la poitrine (verrouille L5-S1 zéro cambrure). Pousse fort dans le talon, bassin horizontal, pause 2 s en haut. Pose le KB 6 kg sur la hanche si trop facile.',
+            note: 'Sol (dos au sol) · 3 × 10–12 / jambe (pause 2 s)'
+          },
+          {
+            id: 'm_10b_hamstring_walkout',
+            label: 'Hamstring Walkouts',
+            name: 'Hamstring Walkouts (depuis pont)',
+            sets: 3, repMin: 6, repMax: 10, restSec: 45,
+            isTimed: false, isBodyweight: true, perSide: false,
+            cue: 'Démarre en pont fessier (bassin en rétroversion, fessiers serrés, zéro creux L5-S1). Avance par petits pas sur les talons jusqu’à tendre presque les jambes (forte tension ischios), puis reviens pas à pas sans laisser tomber le bassin. Stop dès que les lombaires creusent.',
+            note: 'Sol (dos au sol) · 3 × 6–10 allers-retours lents'
+          }
+        ]
       },
       {
         id: 'm_09c_dead_bug',
-        name: 'Dead Bug lent (contrôle L5-S1)',
+        name: 'Dead Bug pressé (tension / KB 6 kg)',
         block: '#11',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Socle',
         chain: 'gainage',
-        sets: 2, repMin: 8, repMax: 10, restSec: 30,
+        autoRotateVariants: true,
+        sets: 3, repMin: 8, repMax: 10, restSec: 45,
         isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: true,
-        cue: "Dos au sol, bas du dos délicatement plaqué (zéro creux lombaire L5-S1). Allonge doucement bras et jambe opposés sur l'expiration (3 s), sans décoller les lombaires ; réduis l'amplitude de la jambe si le bassin bascule. Option : presse un élastique ou le KB 6 kg bras tendus pour durcir.",
-        note: 'Sol (dos au sol) · 2 × 8–10 / côté lents (anti-extension L5-S1)'
+        cue: 'Version challenge : presse FORT la paume libre contre le genou opposé (isométrie 3 s) OU tiens le KB 6 kg bras tendus vers l’arrière sur chaque allongement de jambe ! Bas du dos collé au sol en continu (zéro creux L5-S1), expiration lente 3–4 s.',
+        note: 'Sol (dos au sol) · 3 × 8–10 / côté (pression main/genou ou KB 6 kg)',
+        variants: [
+          {
+            id: 'm_09c_dead_bug',
+            label: 'Dead Bug pressé',
+            name: 'Dead Bug pressé (tension / KB 6 kg)',
+            sets: 3, repMin: 8, repMax: 10, restSec: 45,
+            isTimed: false, isBodyweight: true, perSide: true,
+            cue: 'Version challenge : presse FORT la paume libre contre le genou opposé (isométrie 3 s) OU tiens le KB 6 kg bras tendus vers l’arrière sur chaque allongement de jambe ! Bas du dos collé au sol en continu (zéro creux L5-S1), expiration lente 3–4 s.',
+            note: 'Sol (dos au sol) · 3 × 8–10 / côté (pression main/genou ou KB 6 kg)'
+          },
+          {
+            id: 'm_11b_bird_dog_hold',
+            label: 'Bird-Dog Hold',
+            name: 'Bird-Dog Hold (anti-rotation L5-S1)',
+            sets: 3, repMin: 25, repMax: 35, defaultReps: 30, maxSec: 45, restSec: 30,
+            isTimed: true, isBodyweight: false, perSide: true,
+            cue: 'À 4 pattes, allonge bras et jambe opposés : poing serré, talon qui pousse loin derrière (jambe alignée, ne lève pas trop haut pour L5-S1), bassin strictement horizontal. Version dure : décolle le genou d’appui de 2 cm (Bear Bird-Dog Hold) !',
+            note: 'Sol (4 pattes) · 3 × 25–35 s / côté (option genou décollé)'
+          },
+          {
+            id: 'm_11c_hollow_body_hold',
+            label: 'Hollow Body',
+            name: 'Hollow Body Hold (gainage gymnique)',
+            sets: 3, repMin: 25, repMax: 35, defaultReps: 25, maxSec: 60, restSec: 45,
+            isTimed: true, isBodyweight: false, perSide: false,
+            cue: 'Dos au sol, lombaires PLAQUÉES (zéro espace sous L5-S1). Décolle omoplates et jambes tendues pointées devant. Dose : 1) genoux groupés, 2) 1 jambe tendue, 3) jambes tendues bas + bras tendus derrière. Stop immédiat dès que le bas du dos décolle.',
+            note: 'Sol (dos au sol) · 3 × 25–35 s (gainage gymnique dur)'
+          }
+        ]
       },
       {
         id: 'm_12_scapular_pushups',
         name: 'Scapular Push-ups',
         block: '#12',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Socle',
         chain: 'poussee',
         sets: 2, repMin: 12, repMax: 12, restSec: 30,
@@ -996,10 +1076,43 @@ export const DEFAULT_PLANS = {
         note: 'Poignées (sol) · 2 × 12 lents'
       },
       {
+        id: 'm_12d_tempo_pushups',
+        name: 'Pompes tempo lent (poignées neutres)',
+        block: '#12b',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        priority: 'Socle',
+        chain: 'poussee',
+        autoRotateVariants: true,
+        sets: 3, repMin: 8, repMax: 12, restSec: 60,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: true,
+        cue: 'Sur poignées en prise neutre (épargne poignets & épaule droite). Descente contrôlée 3 s, pause 1 s poitrine basse sans rebond, remontée explosive 1 s. Garde RIR 2 (ne va pas à l’échec — construit ton volume pour le Test Pompes max). Corps gainé zéro creux L5-S1.',
+        note: 'Poignées (sol) · 3 × 8–12 tempo 3-1-1 (RIR 2)',
+        variants: [
+          {
+            id: 'm_12d_tempo_pushups',
+            label: 'Pompes tempo (3-1-1)',
+            name: 'Pompes tempo lent (poignées neutres)',
+            sets: 3, repMin: 8, repMax: 12, restSec: 60,
+            isTimed: false, isBodyweight: true, perSide: false,
+            cue: 'Sur poignées en prise neutre (épargne poignets & épaule droite). Descente contrôlée 3 s, pause 1 s poitrine basse sans rebond, remontée explosive 1 s. Garde RIR 2 (ne va pas à l’échec — construit ton volume pour le Test Pompes max). Corps gainé zéro creux L5-S1.',
+            note: 'Poignées (sol) · 3 × 8–12 tempo 3-1-1 (RIR 2)'
+          },
+          {
+            id: 'm_12e_decline_pushups',
+            label: 'Pieds surélevés',
+            name: 'Pompes pieds surélevés (canapé)',
+            sets: 3, repMin: 8, repMax: 10, restSec: 60,
+            isTimed: false, isBodyweight: true, perSide: false,
+            cue: 'Pieds sur le canapé/chaise, mains sur poignées en prise neutre. Gainage hollow body strict (fessiers serrés, zéro creux L5-S1). Descente contrôlée 2–3 s, coudes à ~45°. Si l’épaule droite tire, bascule sur Pompes tempo au sol.',
+            note: 'Canapé + poignées · 3 × 8–10 contrôlées (RIR 2)'
+          }
+        ]
+      },
+      {
         id: 'm_11_knuckle_raises',
         name: 'First Knuckle Raises',
         block: '#13',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Option',
         chain: 'bras',
         sets: 2, repMin: 10, repMax: 10, restSec: 30,
@@ -1011,7 +1124,7 @@ export const DEFAULT_PLANS = {
         id: 'm_12b_pseudo_planche_lean',
         name: 'Pseudo-Planche Lean',
         block: '#14',
-        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
         priority: 'Option',
         chain: 'poussee',
         autoRotateVariants: true,
@@ -1355,7 +1468,42 @@ export function hydratePlanDefaults(plans) {
     });
   };
 
-  // Incremental non-destructive migrations for already-migrated plans (v1..v6 -> v7)
+  const upgradeMaisonAthleticV8 = () => {
+    const listMRef = plans.M?.exercises;
+    if (!Array.isArray(listMRef)) return;
+    const upgradeIds = new Set(['m_07_wall_sit', 'm_09b_glute_bridge', 'm_09c_dead_bug']);
+    const defById = new Map(DEFAULT_PLANS.M.exercises.map((d) => [d.id, d]));
+
+    for (let i = 0; i < listMRef.length; i++) {
+      const ex = listMRef[i];
+      if (upgradeIds.has(ex.id) && defById.has(ex.id)) {
+        listMRef[i] = JSON.parse(JSON.stringify(defById.get(ex.id)));
+      }
+    }
+
+    const hasPushupsSlot = listMRef.some((e) =>
+      e.id === 'm_12d_tempo_pushups' || e.id === 'm_12e_decline_pushups'
+      || (Array.isArray(e.variants) && e.variants.some((v) => v.id === 'm_12d_tempo_pushups' || v.id === 'm_12e_decline_pushups'))
+    );
+    if (!hasPushupsSlot && defById.has('m_12d_tempo_pushups')) {
+      const copy = JSON.parse(JSON.stringify(defById.get('m_12d_tempo_pushups')));
+      const scapIdx = listMRef.findIndex((e) => e.id === 'm_12_scapular_pushups');
+      const knuckleIdx = listMRef.findIndex((e) => e.id === 'm_11_knuckle_raises');
+      const pplIdx = listMRef.findIndex((e) => e.id === 'm_12b_pseudo_planche_lean');
+      if (scapIdx !== -1) listMRef.splice(scapIdx + 1, 0, copy);
+      else if (knuckleIdx !== -1) listMRef.splice(knuckleIdx, 0, copy);
+      else if (pplIdx !== -1) listMRef.splice(pplIdx, 0, copy);
+      else listMRef.push(copy);
+    }
+
+    const newStage1 = '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)';
+    listMRef.forEach((ex) => {
+      if ((ex.stage || '').startsWith('1. SOCLE ACTIF')) ex.stage = newStage1;
+    });
+    plans.M.subtitle = DEFAULT_PLANS.M.subtitle;
+  };
+
+  // Incremental non-destructive migrations for already-migrated plans (v1..v7 -> v8)
   if (currentVer >= 1) {
     if (currentVer < 2) {
       const curThoracic = (plans.M?.exercises || []).find((e) => e.id === 'm_18_thoracic_ext');
@@ -1377,6 +1525,9 @@ export function hydratePlanDefaults(plans) {
     }
     if (currentVer < 7) {
       insertPerfTestM();
+    }
+    if (currentVer < 8) {
+      upgradeMaisonAthleticV8();
     }
     plans.migrationVersion = CURRENT_PLAN_MIGRATION_VERSION;
     return;
@@ -1586,6 +1737,7 @@ export function hydratePlanDefaults(plans) {
     insertLsitM();
     rationalizeMaisonV6();
     insertPerfTestM();
+    upgradeMaisonAthleticV8();
   }
 
   // Re-run flag backfill for any newly inserted exercises & stamp migrationVersion

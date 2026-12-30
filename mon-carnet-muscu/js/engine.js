@@ -1590,6 +1590,8 @@ const SHOULDER_HIGH_IDS = new Set([
   'b_plank_pull',
   'm_11b_crow_pose',
   'm_12b_pseudo_planche_lean',
+  'm_12d_tempo_pushups',
+  'm_12e_decline_pushups',
   'm_test_pushups_max'
 ]);
 const SHOULDER_PAIN_WATCH_IDS = new Set([
@@ -1626,6 +1628,10 @@ const L5S1_PAIN_WATCH_IDS = new Set([
   'b_leg_ext',
   'm_09b_glute_bridge',
   'm_09c_dead_bug',
+  'm_07b_bulgarian_split_squat',
+  'm_10b_hamstring_walkout',
+  'm_11b_bird_dog_hold',
+  'm_11c_hollow_body_hold',
   'm_12b_pseudo_planche_lean',
   'm_12c_lsit',
   'm_test_wall_sit_max',
@@ -1648,8 +1654,7 @@ const FOREARM_GRIP_IDS = new Set([
 ]);
 const MAISON_LEVERAGE_IDS = new Set([
   'm_11b_crow_pose',
-  'm_12b_pseudo_planche_lean',
-  'm_test_pushups_max'
+  'm_12b_pseudo_planche_lean'
 ]);
 const CHAIN_SHORT_FR = {
   poussee: 'Poussée',
@@ -1945,13 +1950,14 @@ export function computeExerciseOverloadAlert(ctx, exerciseId, planExo = null) {
     const p = ctx.shoulderHigh.recentPain;
     const when = p.daysAgo === 0 ? "aujourd'hui" : `il y a ${p.daysAgo} j`;
     const suggestNeutral = exerciseId === 'b_assisted_dip';
+    const isMaisonPushup = exerciseId === 'm_12d_tempo_pushups' || exerciseId === 'm_12e_decline_pushups';
     return {
       severity: 'danger',
       zone: 'shoulder',
       title: 'Vigilance Épaule droite',
-      reason: `Gêne signalée ${when} sur ${p.exoName} — ${suggestNeutral ? 'basculez sur Convergente neutre' : (MAISON_LEVERAGE_IDS.has(exerciseId) ? 'évitez ce levier lourd aujourd’hui' : 'réduisez la charge et l’amplitude arrière')}.`,
+      reason: `Gêne signalée ${when} sur ${p.exoName} — ${suggestNeutral ? 'basculez sur Convergente neutre' : (isMaisonPushup ? 'passez ce bloc Pompes aujourd’hui' : (MAISON_LEVERAGE_IDS.has(exerciseId) ? 'évitez ce levier lourd aujourd’hui' : 'réduisez la charge et l’amplitude arrière'))}.`,
       suggestedVariantId: suggestNeutral ? 'b_neutral_chest_press' : null,
-      suggestSkip: isOption
+      suggestSkip: isOption || isMaisonPushup
     };
   }
   if (isL5S1Heavy && ctx.l5s1Heavy.recentPain) {
@@ -1979,6 +1985,16 @@ export function computeExerciseOverloadAlert(ctx, exerciseId, planExo = null) {
         zone: 'shoulder',
         title: `Sur-sollicitation Épaule / Poignets (${hTxt})`,
         reason: `Épaule déjà chargée il y a ${hTxt} (${ctx.shoulderHigh.lastExoName}) — évitez de cumuler ce levier lourd aujourd’hui (gardez #12 Scapular Push-ups ou passez).`,
+        suggestSkip: true
+      };
+    }
+    if (exerciseId === 'm_12d_tempo_pushups' || exerciseId === 'm_12e_decline_pushups') {
+      return {
+        severity: ctx.shoulderHigh.lastHours < 24 ? 'danger' : 'warn',
+        zone: 'shoulder',
+        title: `Pecs/Épaule chargés il y a ${hTxt}`,
+        reason: `Déjà sollicités récemment (${ctx.shoulderHigh.lastExoName}) — passez ce bloc Pompes aujourd’hui ou allégez à 1–2 séries très propres.`,
+        suggestedVariantId: exerciseId === 'm_12e_decline_pushups' ? 'm_12d_tempo_pushups' : null,
         suggestSkip: true
       };
     }
@@ -2708,14 +2724,20 @@ const EXERCISE_ANATOMY_MAP = {
   m_05b_kb_bottoms_up_hold: { shoulders: 1, forearms: 0.7, core: 0.4 },
   m_06_cossack_squat: { quads: 0.8, glutes: 0.8, hamstrings: 0.4 },
   m_07_wall_sit: { quads: 1, glutes: 0.4, calves: 0.3 },
+  m_07b_bulgarian_split_squat: { quads: 1, glutes: 0.9, hamstrings: 0.35 },
   m_08_tibialis_raises: { calves: 0.9 },
   m_09_shin_box: { glutes: 0.5 },
   m_09b_glute_bridge: { glutes: 1, hamstrings: 0.5, core: 0.4 },
+  m_10b_hamstring_walkout: { hamstrings: 1, glutes: 0.8, core: 0.4 },
   m_09c_dead_bug: { core: 1, quads: 0.25 },
+  m_11b_bird_dog_hold: { core: 1, glutes: 0.5, upper_back: 0.35, shoulders: 0.3 },
+  m_11c_hollow_body_hold: { core: 1, quads: 0.4 },
   m_10_fire_hydrant: { glutes: 0.8 },
   m_11_knuckle_raises: { forearms: 0.9 },
   m_11b_crow_pose: { core: 0.9, shoulders: 0.8, triceps: 0.6, forearms: 0.9 },
   m_12_scapular_pushups: { shoulders: 0.7, chest: 0.4, core: 0.4 },
+  m_12d_tempo_pushups: { chest: 1, triceps: 0.7, shoulders: 0.5, core: 0.3 },
+  m_12e_decline_pushups: { chest: 1, shoulders: 0.7, triceps: 0.7, core: 0.35 },
   m_12b_pseudo_planche_lean: { shoulders: 1, chest: 0.7, core: 0.8, forearms: 0.8 },
   m_12c_lsit: { core: 1, quads: 0.7, triceps: 0.6, shoulders: 0.6, forearms: 0.5 },
   m_test_pushups_max: { chest: 1, triceps: 0.7, shoulders: 0.6, core: 0.3 },
