@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>La Boîte à Jeux — Éveil &amp; Jeux pour Tout-Petits</title>
-  <meta name="description" content="Boîte à jeux PWA en mode paysage pour les 3 ans : écho musical visuel et sonore avec vrais instruments acoustiques (Boom, Tchak, Ding), difficulté adaptative et animations rigolotes.">
+  <meta name="description" content="Boîte à jeux PWA en mode paysage pour les 3 ans : Écho Musical avec vrais instruments acoustiques et Station de Lavage & Réparation de véhicules.">
   <link rel="canonical" href="https://spinfoundry.pages.dev/boite-a-jeux/">
 
   <!-- PWA (Android Chrome, iOS Safari, iPadOS) -->
@@ -193,34 +193,85 @@
           </div>
         </button>
 
-        <!-- Handcrafted Storybook Surprise Gift Box (tappable with acoustic woodblock knock!) -->
-        <button type="button" class="game-card game-card-mystery" id="mysteryBoxBtn" aria-label="Bientôt d'autres jeux dans la boîte">
-          <div class="mystery-art" aria-hidden="true">
-            <svg viewBox="0 0 130 120" width="110" height="102">
-              <ellipse cx="65" cy="108" rx="44" ry="8" fill="#3D2616" opacity="0.1"/>
-              <!-- Box body -->
-              <rect x="24" y="48" width="82" height="56" rx="14" fill="#FDE68A" stroke="#3D2616" stroke-width="4"/>
-              <rect x="57" y="48" width="16" height="56" fill="#F25C43" stroke="#3D2616" stroke-width="3.5"/>
-              <!-- Cute curious eyes on the box -->
-              <circle cx="41" cy="76" r="3.4" fill="#3D2616"/>
-              <circle cx="89" cy="76" r="3.4" fill="#3D2616"/>
-              <ellipse cx="35" cy="82" rx="4.5" ry="2.5" fill="#FDA4AF" opacity="0.8"/>
-              <ellipse cx="95" cy="82" rx="4.5" ry="2.5" fill="#FDA4AF" opacity="0.8"/>
-              <!-- Box lid (bounces on tap!) -->
-              <g class="mystery-lid">
-                <rect x="18" y="32" width="94" height="20" rx="9" fill="#FBBF24" stroke="#3D2616" stroke-width="4"/>
-                <rect x="57" y="32" width="16" height="20" fill="#EF4444" stroke="#3D2616" stroke-width="3.5"/>
-                <!-- Ribbon bow -->
-                <path d="M65 32 C50 14 34 22 46 32 Z" fill="#F25C43" stroke="#3D2616" stroke-width="3.5" stroke-linejoin="round"/>
-                <path d="M65 32 C80 14 96 22 84 32 Z" fill="#F25C43" stroke="#3D2616" stroke-width="3.5" stroke-linejoin="round"/>
-                <circle cx="65" cy="31" r="6" fill="#EF4444" stroke="#3D2616" stroke-width="3.2"/>
+        <!-- Featured Game 2: Station de Lavage & Réparation (Sago Mini / Bimi Boo inspired) -->
+        <button type="button" class="game-card game-card-featured game-card-garage" data-launch="garage">
+          <div class="card-sheen" aria-hidden="true"></div>
+          <div class="game-card-art">
+            <svg viewBox="0 0 320 146" aria-hidden="true">
+              <!-- Soft sunny sky halo -->
+              <ellipse cx="160" cy="86" rx="134" ry="52" fill="#E0F2FE" opacity="0.82"/>
+
+              <!-- Floating glossy soap bubbles & sparkles -->
+              <g class="card-float-notes">
+                <circle cx="48" cy="36" r="11" fill="#FFFFFF" stroke="#38BDF8" stroke-width="2.6"/>
+                <circle cx="44" cy="32" r="3" fill="#BAE6FD"/>
+                <circle cx="272" cy="34" r="13" fill="#FFFFFF" stroke="#38BDF8" stroke-width="2.6"/>
+                <circle cx="268" cy="29" r="3.5" fill="#BAE6FD"/>
+                <circle cx="242" cy="22" r="7" fill="#FFFFFF" stroke="#7DD3FC" stroke-width="2.2"/>
+                <text x="88" y="26" font-size="18" font-weight="900" fill="#F59E0B">✦</text>
+                <text x="206" y="28" font-size="16" font-weight="900" fill="#10B981">✦</text>
               </g>
-              <!-- Little sparkle stars -->
-              <text x="12" y="26" font-size="18" fill="#F59E0B">✦</text>
-              <text x="104" y="24" font-size="16" fill="#0EA5E9">✦</text>
+
+              <!-- Cute smiling mini Fire Truck getting washed -->
+              <g transform="translate(52, 22)">
+                <ellipse cx="108" cy="108" rx="92" ry="9" fill="#3D2616" opacity="0.12"/>
+                <!-- Ladder -->
+                <rect x="24" y="28" width="90" height="10" rx="5" fill="#FACC15" stroke="#3D2616" stroke-width="3"/>
+                <line x1="42" y1="28" x2="42" y2="38" stroke="#3D2616" stroke-width="2.5"/>
+                <line x1="64" y1="28" x2="64" y2="38" stroke="#3D2616" stroke-width="2.5"/>
+                <line x1="86" y1="28" x2="86" y2="38" stroke="#3D2616" stroke-width="2.5"/>
+                <!-- Siren -->
+                <path d="M138 30 C138 18 156 18 156 30 Z" fill="#38BDF8" stroke="#3D2616" stroke-width="3"/>
+                <!-- Truck body -->
+                <rect x="18" y="40" width="106" height="52" rx="12" fill="#EF4444" stroke="#3D2616" stroke-width="3.6"/>
+                <path d="M118 34 L168 34 Q186 34 190 54 L195 76 Q196 86 190 92 L118 92 Z"
+                      fill="#F25C43" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
+                <!-- Yellow stripe -->
+                <rect x="20" y="70" width="172" height="9" rx="4" fill="#FEF08A" stroke="#3D2616" stroke-width="2.4"/>
+                <!-- Smiling windshield -->
+                <path d="M130 42 L166 42 Q178 42 181 56 L183 64 L130 64 Z"
+                      fill="#E0F2FE" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+                <path d="M142 54 Q147 48 152 54" fill="none" stroke="#3D2616" stroke-width="2.6" stroke-linecap="round"/>
+                <path d="M162 54 Q167 48 172 54" fill="none" stroke="#3D2616" stroke-width="2.6" stroke-linecap="round"/>
+                <path d="M151 58 Q157 63 163 58" fill="none" stroke="#3D2616" stroke-width="2.4" stroke-linecap="round"/>
+                <!-- Cute mud splash + foam bubble contrast -->
+                <circle cx="52" cy="58" r="10" fill="#7C4D2B" opacity="0.88"/>
+                <circle cx="62" cy="63" r="6" fill="#6B3F22" opacity="0.85"/>
+                <circle cx="96" cy="54" r="9" fill="#FFFFFF" stroke="#38BDF8" stroke-width="2.2"/>
+                <circle cx="106" cy="60" r="6" fill="#FFFFFF" stroke="#38BDF8" stroke-width="2"/>
+                <!-- Bumper -->
+                <rect x="14" y="88" width="186" height="9" rx="4.5" fill="#E2E8F0" stroke="#3D2616" stroke-width="3"/>
+                <!-- Wheels -->
+                <circle cx="56" cy="96" r="18" fill="#334155" stroke="#3D2616" stroke-width="3.6"/>
+                <circle cx="56" cy="96" r="8" fill="#F8FAFC" stroke="#3D2616" stroke-width="2.8"/>
+                <circle cx="162" cy="96" r="18" fill="#334155" stroke="#3D2616" stroke-width="3.6"/>
+                <circle cx="162" cy="96" r="8" fill="#F8FAFC" stroke="#3D2616" stroke-width="2.8"/>
+              </g>
+
+              <!-- Mini tactile sponge & wrench badges -->
+              <g transform="translate(22, 92)">
+                <rect x="0" y="0" width="34" height="24" rx="8" fill="#FDE047" stroke="#3D2616" stroke-width="3"/>
+                <circle cx="10" cy="9" r="2.2" fill="#CA8A04"/>
+                <circle cx="22" cy="14" r="2.5" fill="#CA8A04"/>
+                <circle cx="25" cy="7" r="1.8" fill="#CA8A04"/>
+              </g>
+              <g transform="translate(262, 90)">
+                <circle cx="16" cy="14" r="15" fill="#E0F2FE" stroke="#3D2616" stroke-width="3"/>
+                <g transform="translate(6, 5) scale(0.24) rotate(-25 48 38)">
+                  <rect x="28" y="31" width="54" height="15" rx="7.5" fill="#0EA5E9" stroke="#3D2616" stroke-width="7"/>
+                  <path d="M36 24 C22 14 8 22 9 38 C10 54 24 60 36 52 L39 46 L23 46 L18 38 L23 30 L39 30 Z"
+                        fill="#E2E8F0" stroke="#3D2616" stroke-width="7" stroke-linejoin="round"/>
+                </g>
+              </g>
             </svg>
           </div>
-          <span class="mystery-label">Bientôt d'autres jeux !</span>
+          <div class="game-card-meta">
+            <h2 class="game-card-title">Station de Lavage</h2>
+            <span class="game-card-play game-card-play-garage" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              Jouer
+            </span>
+          </div>
         </button>
       </section>
 

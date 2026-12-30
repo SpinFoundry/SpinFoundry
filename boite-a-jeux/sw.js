@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'boite-a-jeux-';
-const CACHE_NAME = 'boite-a-jeux-v4';
+const CACHE_NAME = 'boite-a-jeux-v6';
 const SHELL_FETCH_TIMEOUT_MS = 2500;
 const SHELL_ASSETS = [
   '/boite-a-jeux/',
@@ -10,6 +10,10 @@ const SHELL_ASSETS = [
   '/boite-a-jeux/js/echo-engine.js',
   '/boite-a-jeux/js/celebrations.js',
   '/boite-a-jeux/js/echo-game.js',
+  '/boite-a-jeux/js/garage-audio.js',
+  '/boite-a-jeux/js/garage-tools.js',
+  '/boite-a-jeux/js/garage-vehicles.js',
+  '/boite-a-jeux/js/garage-game.js',
   '/boite-a-jeux/audio/boom.mp3',
   '/boite-a-jeux/audio/tchak.mp3',
   '/boite-a-jeux/audio/ding.mp3',

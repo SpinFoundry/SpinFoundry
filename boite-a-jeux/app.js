@@ -13,6 +13,7 @@ import {
 import { getLevelConfig, clampLevel } from './js/echo-engine.js';
 import { CelebrationStage } from './js/celebrations.js';
 import { EchoGameController } from './js/echo-game.js';
+import { GarageGameController } from './js/garage-game.js';
 
 const STORAGE_KEY = 'spinfoundry_boite_a_jeux_v1';
 
@@ -115,6 +116,9 @@ function initApp() {
   const fullscreenBtn = document.getElementById('fullscreenBtn');
 
   let echoController = null;
+  let garageController = null;
+  let echoMountEl = null;
+  let garageMountEl = null;
   let deferredInstallPrompt = null;
 
   // Attempt landscape lock immediately (works automatically in installed PWA on Android)
@@ -215,7 +219,12 @@ function initApp() {
   // =========================================================================
   function ensureEchoController() {
     if (!echoController) {
-      echoController = new EchoGameController(gameMount, celebrationStage, {
+      echoMountEl = document.createElement('div');
+      echoMountEl.className = 'game-mount-slot';
+      echoMountEl.hidden = true;
+      gameMount.appendChild(echoMountEl);
+
+      echoController = new EchoGameController(echoMountEl, celebrationStage, {
         onBack: () => showHome(),
         onStateChange: (snap) => {
           store.stars = snap.stars;
@@ -235,6 +244,30 @@ function initApp() {
       });
     }
     return echoController;
+  }
+
+  function ensureGarageController() {
+    if (!garageController) {
+      garageMountEl = document.createElement('div');
+      garageMountEl.className = 'game-mount-slot';
+      garageMountEl.hidden = true;
+      gameMount.appendChild(garageMountEl);
+
+      garageController = new GarageGameController(garageMountEl, celebrationStage, {
+        onBack: () => showHome(),
+        getStars: () => store.stars,
+        onStarEarned: () => {
+          store.stars += 1;
+          saveStore(store);
+          if (echoController) {
+            echoController.hydrate({ stars: store.stars });
+          }
+          syncDisplays();
+          return store.stars;
+        }
+      });
+    }
+    return garageController;
   }
 
   function syncDisplays() {
@@ -261,10 +294,15 @@ function initApp() {
     });
   }
 
+  function stopAllGames() {
+    if (echoController) echoController.stop();
+    if (garageController) garageController.stop();
+    if (echoMountEl) echoMountEl.hidden = true;
+    if (garageMountEl) garageMountEl.hidden = true;
+  }
+
   function showHome() {
-    if (echoController) {
-      echoController.stop();
-    }
+    stopAllGames();
     gameScreen.hidden = true;
     homeScreen.hidden = false;
     syncDisplays();
@@ -273,10 +311,21 @@ function initApp() {
   function launchGame(gameId) {
     unlockAudio();
     tryLockLandscape();
+    stopAllGames();
+
     if (gameId === 'echo-musical') {
       const ctrl = ensureEchoController();
+      ctrl.hydrate({ stars: store.stars });
       homeScreen.hidden = true;
       gameScreen.hidden = false;
+      echoMountEl.hidden = false;
+      syncDisplays();
+      ctrl.start();
+    } else if (gameId === 'garage') {
+      const ctrl = ensureGarageController();
+      homeScreen.hidden = true;
+      gameScreen.hidden = false;
+      garageMountEl.hidden = false;
       syncDisplays();
       ctrl.start();
     }
@@ -427,6 +476,9 @@ function initApp() {
     saveStore(store);
     if (echoController) {
       echoController.resetStars();
+    }
+    if (garageController && garageController.starCountEl) {
+      garageController.starCountEl.textContent = '0';
     }
     syncDisplays();
   });

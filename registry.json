@@ -102,7 +102,7 @@
     {
       "id": "boite-a-jeux",
       "title": "La Boîte à Jeux : Éveil & Écho Musical (3 ans)",
-      "description": "Boîte à jeux douce et intuitive pour les tout-petits. Premier jeu : un Jacques a dit musical (tambour grave Boom, tambour moyen Tchak, cloche Ding) à difficulté automatiquement adaptative et animations rigolotes.",
+      "description": "Boîte à jeux PWA en mode paysage pour les 3 ans : Écho Musical adaptatif (Boom, Tchak, Ding) et Station de Lavage & Réparation tactile (éponge, pompe à air, clé à molette, klaxon).",
       "category": "games",
       "path": "/boite-a-jeux/",
       "dateAdded": "2026-12-29"

@@ -59,7 +59,7 @@ SpinFoundry is my personal toolbox: a collection of hyper-specific micro-apps cr
 | **Papa Raconte** | 🕹️ Mini-Games & Puzzles | [`/papa-raconte/`](https://spinfoundry.pages.dev/papa-raconte/) | Illustrated bedtime audio books recorded page by page with synced Kid Mode playback. |
 | **Polyptyque Modulaire** | 🛠️ Dev & Design | [`/polyptyque-modulaire/`](https://spinfoundry.pages.dev/polyptyque-modulaire/) | Modular wood-panel painting composer with window-grid preview and 1:1 PNG/PDF exports. |
 | **MyMediaShelf** | 🕹️ Mini-Games & Puzzles | [`/ma-mediatheque/`](https://spinfoundry.pages.dev/ma-mediatheque/) | Personal media tracker & diary for movies, series, anime, books, and games with D1 sync. |
-| **La Boîte à Jeux** | 🕹️ Mini-Games & Puzzles | [`/boite-a-jeux/`](https://spinfoundry.pages.dev/boite-a-jeux/) | Toddler toybox (age 3+) starting with an adaptive visual & sonic echo game (Boom, Tchak, Ding) and playful celebrations. |
+| **La Boîte à Jeux** | 🕹️ Mini-Games & Puzzles | [`/boite-a-jeux/`](https://spinfoundry.pages.dev/boite-a-jeux/) | Landscape toddler PWA (age 3+) with Écho Musical (adaptive Boom/Tchak/Ding) and Station de Lavage & Réparation (tactile sponge, air pump, wrench, horn). |
 | **L'Atelier des Sons (Céline Alvarez)** | 🕹️ Mini-Games & Puzzles | [`/atelier-alvarez/`](https://spinfoundry.pages.dev/atelier-alvarez/) | Landscape Montessori reading PWA (age 3+) with 3 progressive modules and Céline Alvarez color coding (red vowels, blue consonants, green digraphs, grey silent letters). |
 
 ---

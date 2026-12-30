@@ -1,0 +1,302 @@
+/**
+ * La Boîte à Jeux — Station de Lavage & Réparation
+ * Handcrafted Sago Mini / Bimi Boo Storybook SVG Illustrations:
+ *   - Sponge, Bicycle Air Pump, Mechanic Wrench (for dock & live on-vehicle manipulation)
+ *   - Horn / Siren / Rocket Launch Finale Badges
+ *   - Sunlit Storybook Car Wash & Garage Bay Scenery
+ * Zero raw OS emojis — unified bold #3D2616 ink outlines & glossy highlights.
+ */
+
+export function renderToolSVG(toolId, className = 'tool-svg') {
+  if (toolId === 'sponge') {
+    return `
+      <svg class="${className}" viewBox="0 0 96 76" aria-hidden="true">
+        <!-- Soft drop shadow -->
+        <ellipse cx="48" cy="66" rx="34" ry="6" fill="#3D2616" opacity="0.12"/>
+        <!-- Soft mint scrubbing pad layer peeking at bottom -->
+        <rect x="13" y="34" width="66" height="26" rx="11" fill="#34D399" stroke="#3D2616" stroke-width="4" transform="rotate(-7 46 46)"/>
+        <!-- Plump yellow foamy sponge body -->
+        <rect x="12" y="18" width="68" height="34" rx="12" fill="#FDE047" stroke="#3D2616" stroke-width="4" transform="rotate(-7 46 35)"/>
+        <!-- Glossy highlight -->
+        <path d="M22 25 Q42 19 64 21" fill="none" stroke="#FEF9C3" stroke-width="4.5" stroke-linecap="round"/>
+        <!-- Cute sponge pores -->
+        <g fill="#CA8A04" opacity="0.72" transform="rotate(-7 46 35)">
+          <circle cx="27" cy="31" r="3.4"/>
+          <circle cx="43" cy="39" r="4"/>
+          <circle cx="58" cy="29" r="3"/>
+          <circle cx="66" cy="39" r="2.6"/>
+          <circle cx="31" cy="43" r="2.5"/>
+          <circle cx="51" cy="34" r="2.2"/>
+        </g>
+        <!-- Glossy white & sky-blue soap foam bubbles clinging to the corner -->
+        <circle cx="75" cy="18" r="10.5" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="3"/>
+        <path d="M71 14 Q74 11 78 13" fill="none" stroke="#BAE6FD" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="84" cy="30" r="6.5" fill="#FFFFFF" stroke="#38BDF8" stroke-width="2.5"/>
+        <circle cx="62" cy="12" r="5.5" fill="#FFFFFF" stroke="#38BDF8" stroke-width="2.4"/>
+        <circle cx="17" cy="20" r="5.5" fill="#FFFFFF" stroke="#38BDF8" stroke-width="2.4"/>
+      </svg>
+    `;
+  }
+
+  if (toolId === 'pump') {
+    return `
+      <svg class="${className}" viewBox="0 0 96 76" aria-hidden="true">
+        <ellipse cx="44" cy="68" rx="30" ry="5.5" fill="#3D2616" opacity="0.12"/>
+        <!-- Curved flexible air hose + brass nozzle -->
+        <path d="M51 56 C70 56 76 42 74 28 C73 21 79 18 84 22" fill="none" stroke="#3D2616" stroke-width="8" stroke-linecap="round"/>
+        <path d="M51 56 C70 56 76 42 74 28 C73 21 79 18 84 22" fill="none" stroke="#475569" stroke-width="3.6" stroke-linecap="round"/>
+        <rect x="78" y="18" width="12" height="9" rx="3" fill="#FACC15" stroke="#3D2616" stroke-width="3" transform="rotate(28 84 22)"/>
+        <!-- Piston rod + red T-handle -->
+        <rect x="37" y="12" width="10" height="22" rx="3" fill="#CBD5E1" stroke="#3D2616" stroke-width="3.5"/>
+        <rect x="20" y="6" width="44" height="12" rx="6" fill="#F25C43" stroke="#3D2616" stroke-width="4"/>
+        <line x1="27" y1="10" x2="57" y2="10" stroke="#FCA5A5" stroke-width="2.5" stroke-linecap="round"/>
+        <!-- Main bright red/amber pump cylinder -->
+        <rect x="30" y="26" width="24" height="36" rx="7" fill="#EF4444" stroke="#3D2616" stroke-width="4"/>
+        <rect x="34" y="30" width="6" height="26" rx="3" fill="#FCA5A5" opacity="0.65"/>
+        <!-- Pressure gauge dial on pump body -->
+        <circle cx="42" cy="43" r="6.5" fill="#FEF9C3" stroke="#3D2616" stroke-width="2.6"/>
+        <line x1="42" y1="43" x2="46" y2="39.5" stroke="#EF4444" stroke-width="2.2" stroke-linecap="round"/>
+        <!-- Sturdy yellow foot base -->
+        <rect x="18" y="57" width="48" height="11" rx="5.5" fill="#FACC15" stroke="#3D2616" stroke-width="4"/>
+      </svg>
+    `;
+  }
+
+  // Mechanic wrench
+  return `
+    <svg class="${className}" viewBox="0 0 96 76" aria-hidden="true">
+      <ellipse cx="48" cy="66" rx="32" ry="5.5" fill="#3D2616" opacity="0.12"/>
+      <g transform="rotate(-24 48 38)">
+        <!-- Metallic wrench shaft -->
+        <rect x="28" y="31" width="54" height="15" rx="7.5" fill="#CBD5E1" stroke="#3D2616" stroke-width="4"/>
+        <!-- Chunky blue ergonomic rubber grip -->
+        <rect x="46" y="29" width="36" height="19" rx="9.5" fill="#0EA5E9" stroke="#3D2616" stroke-width="4"/>
+        <line x1="54" y1="34" x2="74" y2="34" stroke="#BAE6FD" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="74" cy="38.5" r="3" fill="#E0F2FE" stroke="#3D2616" stroke-width="2"/>
+        <!-- Bold open C-jaw head -->
+        <path d="M36 24 C22 14 8 22 9 38 C10 54 24 60 36 52 L39 46 L23 46 L18 38 L23 30 L39 30 Z"
+              fill="#E2E8F0" stroke="#3D2616" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M22 25 Q15 28 14 35" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+      </g>
+    </svg>
+  `;
+}
+
+/**
+ * Live attached Bicycle Pump SVG placed beside the flat tire when Pump is active.
+ * The `.pump-plunger` group translates down/up physically on every pump stroke!
+ */
+export function renderLivePumpSVG() {
+  return `
+    <svg class="live-pump-svg" viewBox="0 0 110 118" aria-hidden="true">
+      <!-- Flexible hose curving toward the tire -->
+      <path class="pump-hose" d="M62 94 C86 94 94 78 104 72" fill="none" stroke="#3D2616" stroke-width="8" stroke-linecap="round"/>
+      <path d="M62 94 C86 94 94 78 104 72" fill="none" stroke="#475569" stroke-width="3.6" stroke-linecap="round"/>
+      <!-- Animated air puff cloud at nozzle -->
+      <g class="pump-air-puff">
+        <circle cx="102" cy="64" r="7" fill="#FFFFFF" stroke="#38BDF8" stroke-width="2.5"/>
+        <circle cx="96" cy="54" r="4.5" fill="#E0F2FE" stroke="#38BDF8" stroke-width="2"/>
+      </g>
+      <!-- Moving plunger handle group -->
+      <g class="pump-plunger">
+        <rect x="40" y="18" width="12" height="36" rx="4" fill="#CBD5E1" stroke="#3D2616" stroke-width="3.8"/>
+        <rect x="18" y="8" width="56" height="16" rx="8" fill="#F25C43" stroke="#3D2616" stroke-width="4.2"/>
+        <line x1="27" y1="13" x2="65" y2="13" stroke="#FCA5A5" stroke-width="3" stroke-linecap="round"/>
+      </g>
+      <!-- Downward bounce cue arrow above handle (crisp outlined pill contrast on any chassis!) -->
+      <g class="pump-down-arrow">
+        <path d="M46 -3 L46 6 M39 1 L46 7 L53 1" fill="none" stroke="#3D2616" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M46 -3 L46 6 M39 1 L46 7 L53 1" fill="none" stroke="#FDE047" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <!-- Main pump cylinder -->
+      <rect x="32" y="42" width="28" height="54" rx="8" fill="#EF4444" stroke="#3D2616" stroke-width="4.2"/>
+      <rect x="37" y="48" width="6" height="40" rx="3" fill="#FCA5A5" opacity="0.65"/>
+      <!-- Dial gauge -->
+      <circle cx="46" cy="66" r="8" fill="#FEF9C3" stroke="#3D2616" stroke-width="2.8"/>
+      <line class="pump-gauge-needle" x1="46" y1="66" x2="42" y2="61" stroke="#EF4444" stroke-width="2.4" stroke-linecap="round"/>
+      <!-- Foot base -->
+      <rect x="16" y="92" width="60" height="14" rx="7" fill="#FACC15" stroke="#3D2616" stroke-width="4.2"/>
+    </svg>
+  `;
+}
+
+/**
+ * Live attached Wrench SVG gripping the loose bolt when Wrench is active.
+ * Pivots right around the bolt center (22, 32) on every twist/turn!
+ */
+export function renderLiveWrenchSVG() {
+  return `
+    <svg class="live-wrench-svg" viewBox="0 0 118 64" aria-hidden="true">
+      <g class="live-wrench-body">
+        <rect x="30" y="24" width="76" height="16" rx="8" fill="#CBD5E1" stroke="#3D2616" stroke-width="4"/>
+        <rect x="56" y="22" width="52" height="20" rx="10" fill="#0EA5E9" stroke="#3D2616" stroke-width="4"/>
+        <line x1="66" y1="27" x2="96" y2="27" stroke="#BAE6FD" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="98" cy="32" r="3.4" fill="#E0F2FE" stroke="#3D2616" stroke-width="2.2"/>
+        <!-- C-jaw gripping the bolt at (22, 32) -->
+        <path d="M40 16 C24 4 6 14 7 32 C8 50 26 58 40 48 L43 41 L24 41 L18 32 L24 23 L43 23 Z"
+              fill="#E2E8F0" stroke="#3D2616" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M24 16 Q16 19 14 27" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+      </g>
+    </svg>
+  `;
+}
+
+/**
+ * Illustrated Finale Horn Button Icon per Vehicle (zero system emojis!)
+ */
+export function renderHornIconSVG(vehicleId) {
+  if (vehicleId === 'firetruck') {
+    return `
+      <svg class="horn-svg" viewBox="0 0 56 56" aria-hidden="true">
+        <line x1="28" y1="6" x2="28" y2="14" stroke="#3D2616" stroke-width="3.6" stroke-linecap="round"/>
+        <line x1="11" y1="13" x2="17" y2="19" stroke="#3D2616" stroke-width="3.6" stroke-linecap="round"/>
+        <line x1="45" y1="13" x2="39" y2="19" stroke="#3D2616" stroke-width="3.6" stroke-linecap="round"/>
+        <path d="M15 39 C15 21 41 21 41 39 Z" fill="#38BDF8" stroke="#3D2616" stroke-width="3.8"/>
+        <path d="M22 35 Q23 26 29 25" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+        <rect x="10" y="38" width="36" height="10" rx="5" fill="#EF4444" stroke="#3D2616" stroke-width="3.8"/>
+      </svg>
+    `;
+  }
+  if (vehicleId === 'rocket') {
+    return `
+      <svg class="horn-svg" viewBox="0 0 56 56" aria-hidden="true">
+        <path d="M16 42 L10 48 L19 46 Z" fill="#F97316" stroke="#3D2616" stroke-width="2.6" stroke-linejoin="round"/>
+        <path d="M22 34 L14 38 L18 28 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M30 42 L26 48 L36 44 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M19 37 Q24 14 45 10 Q42 32 23 41 Z" fill="#FFFFFF" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
+        <path d="M35 13 Q41 11 45 10 Q44 15 41 21 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+        <circle cx="30" cy="27" r="5" fill="#38BDF8" stroke="#3D2616" stroke-width="2.8"/>
+      </svg>
+    `;
+  }
+  // Classic brass bulb horn for tractor!
+  return `
+    <svg class="horn-svg" viewBox="0 0 56 56" aria-hidden="true">
+      <circle cx="15" cy="31" r="10" fill="#EF4444" stroke="#3D2616" stroke-width="3.6"/>
+      <path d="M23 28 L44 16 L46 44 L23 34 Z" fill="#FACC15" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
+      <ellipse cx="45" cy="30" rx="5" ry="14" fill="#F59E0B" stroke="#3D2616" stroke-width="3.4"/>
+      <path d="M51 23 L54 20 M52 30 L55 30 M51 37 L54 40" stroke="#3D2616" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+  `;
+}
+
+/**
+ * Tiny Clean Silhouette Badges for the 3-Vehicle Queue Indicator in Top-Right HUD
+ */
+export function renderMiniVehicleIcon(vehicleId) {
+  if (vehicleId === 'firetruck') {
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><rect x="3" y="6" width="20" height="11" rx="3" fill="#EF4444" stroke="#3D2616" stroke-width="2"/><path d="M22 5 L30 5 L33 12 L33 17 L22 17 Z" fill="#F25C43" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><circle cx="10" cy="18" r="3" fill="#334155"/><circle cx="27" cy="18" r="3" fill="#334155"/></svg>`;
+  }
+  if (vehicleId === 'tractor') {
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><rect x="8" y="4" width="11" height="8" rx="2" fill="#BAE6FD" stroke="#3D2616" stroke-width="2"/><path d="M6 11 L30 10 L31 17 L6 17 Z" fill="#22C55E" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="16" r="4.5" fill="#334155"/><circle cx="27" cy="17.5" r="2.8" fill="#334155"/></svg>`;
+  }
+  return `<svg viewBox="0 0 36 22" aria-hidden="true"><path d="M10 7 L6 2 L15 6 Z M10 15 L6 20 L15 16 Z" fill="#EF4444" stroke="#3D2616" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 11 Q19 3 32 11 Q19 19 7 11 Z" fill="#FFFFFF" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><path d="M25 7.5 Q29 9 32 11 Q29 13 25 14.5 Z" fill="#EF4444"/><circle cx="18" cy="11" r="2.8" fill="#38BDF8" stroke="#3D2616" stroke-width="1.4"/></svg>`;
+}
+
+/**
+ * Full Storybook Car Wash & Repair Bay Scenery SVG
+ * Soft pastel low-contrast background so the vehicle remains 100% the bright hero!
+ */
+export function renderGarageScenerySVG() {
+  return `
+    <svg class="garage-scenery-svg" viewBox="0 0 1000 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="bayWallGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#E8F6FF"/>
+          <stop offset="68%" stop-color="#FFFDF5"/>
+          <stop offset="100%" stop-color="#F7EFE0"/>
+        </linearGradient>
+        <linearGradient id="bayFloorGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#E7DFD1"/>
+          <stop offset="100%" stop-color="#D5C8B4"/>
+        </linearGradient>
+      </defs>
+
+      <!-- Sunlit Wash Bay Interior Wall -->
+      <rect x="0" y="0" width="1000" height="330" fill="url(#bayWallGrad)"/>
+
+      <!-- Soft arched garage opening looking onto bright sky -->
+      <path d="M165 326 L165 92 Q165 36 235 36 L765 36 Q835 36 835 92 L835 326 Z"
+            fill="#F3FAFF" stroke="#DFD1BA" stroke-width="6"/>
+      <!-- Soft pastel sky clouds visible outside the wash arch -->
+      <g fill="#FFFFFF" opacity="0.86">
+        <path d="M225 186 C225 170 241 160 259 164 C269 148 293 150 301 166 C315 164 327 174 325 188 Z"/>
+        <path d="M685 178 C685 164 699 156 715 160 C725 146 747 148 753 162 C765 160 775 170 773 182 Z"/>
+      </g>
+
+      <!-- Subtle pastel wall tiles on left & right pillars -->
+      <g stroke="#E7DBC7" stroke-width="2" opacity="0.55">
+        <line x1="0" y1="145" x2="162" y2="145"/>
+        <line x1="0" y1="208" x2="162" y2="208"/>
+        <line x1="0" y1="270" x2="162" y2="270"/>
+        <line x1="838" y1="145" x2="1000" y2="145"/>
+        <line x1="838" y1="208" x2="1000" y2="208"/>
+        <line x1="838" y1="270" x2="1000" y2="270"/>
+      </g>
+
+      <!-- Subtle side garage props (low contrast so vehicle stays the clear hero) -->
+      <g opacity="0.76" transform="translate(46, 250)">
+        <path d="M12 24 L52 24 L46 72 L18 72 Z" fill="#7DD3FC" stroke="#648B9F" stroke-width="3.5" stroke-linejoin="round"/>
+        <ellipse cx="32" cy="24" rx="20" ry="6" fill="#E0F2FE" stroke="#648B9F" stroke-width="3"/>
+        <circle cx="24" cy="18" r="7" fill="#FFFFFF" stroke="#7DD3FC" stroke-width="2"/>
+        <circle cx="38" cy="16" r="9" fill="#FFFFFF" stroke="#7DD3FC" stroke-width="2"/>
+      </g>
+      <g opacity="0.76" transform="translate(888, 254)">
+        <rect x="6" y="58" width="52" height="12" rx="5" fill="#FDBA74" stroke="#B6763E" stroke-width="3"/>
+        <path d="M15 58 L27 12 Q32 6 37 12 L49 58 Z" fill="#FB923C" stroke="#B6763E" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M21 38 L43 38 L46 47 L18 47 Z" fill="#FFFFFF" opacity="0.9"/>
+      </g>
+
+      <!-- Grounded Wash-Bay Concrete Floor -->
+      <rect x="0" y="324" width="1000" height="96" fill="url(#bayFloorGrad)"/>
+      <line x1="0" y1="324" x2="1000" y2="324" stroke="#C5B49A" stroke-width="4"/>
+
+      <!-- Yellow/White garage bay guide stripes on left & right -->
+      <rect x="148" y="336" width="52" height="10" rx="5" fill="#FDE047" opacity="0.78"/>
+      <rect x="800" y="336" width="52" height="10" rx="5" fill="#FDE047" opacity="0.78"/>
+
+      <!-- Central water drain grate under the vehicle -->
+      <rect x="330" y="358" width="340" height="22" rx="11" fill="#C4B5A0" stroke="#A6957E" stroke-width="3"/>
+      <g stroke="#92806A" stroke-width="3.5" stroke-linecap="round">
+        <line x1="360" y1="364" x2="360" y2="374"/>
+        <line x1="395" y1="364" x2="395" y2="374"/>
+        <line x1="430" y1="364" x2="430" y2="374"/>
+        <line x1="465" y1="364" x2="465" y2="374"/>
+        <line x1="500" y1="364" x2="500" y2="374"/>
+        <line x1="535" y1="364" x2="535" y2="374"/>
+        <line x1="570" y1="364" x2="570" y2="374"/>
+        <line x1="605" y1="364" x2="605" y2="374"/>
+        <line x1="640" y1="364" x2="640" y2="374"/>
+      </g>
+    </svg>
+
+    <!-- Always-visible top striped car-wash awning + overhead shower nozzles! -->
+    <svg class="garage-awning-svg" viewBox="0 0 1000 66" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+      <!-- Overhead shower bar tucked right below the awning -->
+      <rect x="290" y="28" width="420" height="11" rx="5.5" fill="#BAE6FD" stroke="#7BAAC2" stroke-width="2.6"/>
+      <g fill="#7DD3FC" stroke="#7BAAC2" stroke-width="2.4">
+        <rect x="355" y="38" width="20" height="12" rx="4.5"/>
+        <rect x="490" y="38" width="20" height="12" rx="4.5"/>
+        <rect x="625" y="38" width="20" height="12" rx="4.5"/>
+      </g>
+      <g fill="#7DD3FC" opacity="0.65">
+        <circle cx="365" cy="58" r="2.8"/>
+        <circle cx="500" cy="60" r="3"/>
+        <circle cx="635" cy="58" r="2.8"/>
+      </g>
+      <!-- Cheerful scalloped car-wash striped awning -->
+      <g>
+        <path d="M0 0 L100 0 L100 20 Q50 34 0 20 Z" fill="#F87171" stroke="#C76A5B" stroke-width="2.2"/>
+        <path d="M100 0 L200 0 L200 20 Q150 34 100 20 Z" fill="#FFFDF7" stroke="#DFD1BA" stroke-width="2.2"/>
+        <path d="M200 0 L300 0 L300 20 Q250 34 200 20 Z" fill="#38BDF8" stroke="#4D99BD" stroke-width="2.2"/>
+        <path d="M300 0 L400 0 L400 20 Q350 34 300 20 Z" fill="#FFFDF7" stroke="#DFD1BA" stroke-width="2.2"/>
+        <path d="M400 0 L500 0 L500 20 Q450 34 400 20 Z" fill="#FBBF24" stroke="#C79434" stroke-width="2.2"/>
+        <path d="M500 0 L600 0 L600 20 Q550 34 500 20 Z" fill="#FFFDF7" stroke="#DFD1BA" stroke-width="2.2"/>
+        <path d="M600 0 L700 0 L700 20 Q650 34 600 20 Z" fill="#38BDF8" stroke="#4D99BD" stroke-width="2.2"/>
+        <path d="M700 0 L800 0 L800 20 Q750 34 700 20 Z" fill="#FFFDF7" stroke="#DFD1BA" stroke-width="2.2"/>
+        <path d="M800 0 L900 0 L900 20 Q850 34 800 20 Z" fill="#F87171" stroke="#C76A5B" stroke-width="2.2"/>
+        <path d="M900 0 L1000 0 L1000 20 Q950 34 900 20 Z" fill="#FFFDF7" stroke="#DFD1BA" stroke-width="2.2"/>
+      </g>
+    </svg>
+  `;
+}
