@@ -23,6 +23,7 @@ import {
   renderHornIconSVG,
   renderProgressStarSVG,
   renderMiniVehicleIcon,
+  renderGoodbyeMiloSVG,
   renderGarageScenerySVG
 } from './garage-tools.js';
 import {
@@ -37,6 +38,7 @@ import {
   playToolSelect,
   playVehicleArrive,
   playHornPreview,
+  playGarageGoodbyeLullaby,
   playVehicleHorn
 } from './garage-audio.js';
 
@@ -75,12 +77,20 @@ export class GarageGameController {
     this.celebrations = celebrationStage;
     this.onBack = callbacks.onBack || (() => {});
     this.onStarEarned = callbacks.onStarEarned || (() => 0);
+    this.maxVehicles = Math.max(0, Number(callbacks.maxVehicles) || 0);
 
     this.vehicleIndex = 0;
     this.visitCount = 0;
     this.celebrationIdx = 0;
     this.collection = loadCollection();
     this.hasLoadedOnce = false;
+
+    // Session screen-time tracking
+    this.sessionRepairedCount = 0;
+    this.sessionVehicles = [];
+    this.sessionComplete = false;
+    this.replayHoldStart = 0;
+    this.replayHoldRaf = null;
 
     this.selectedTool = null; // Starts unselected so the 3yo actively chooses!
     this.tasks = { mud: false, tire: false, wrench: false };
@@ -346,6 +356,33 @@ export class GarageGameController {
             </div>
           </div>
         </div>
+
+        <!-- Joyful Zero-Frustration Session Closing Screen ("Le garage fait dodo !") -->
+        <div class="garage-end-overlay" id="garageEndOverlay" hidden>
+          <div class="garage-end-card" role="dialog" aria-modal="true" aria-labelledby="garageEndTitle">
+            <div class="garage-end-awning" aria-hidden="true"></div>
+            <div class="garage-end-body">
+              <button type="button" class="end-milo-btn" id="endMiloBtn" aria-label="Milo dit au revoir">
+                ${renderGoodbyeMiloSVG()}
+              </button>
+              <div class="end-content">
+                <h2 class="end-title" id="garageEndTitle">Le garage fait dodo !</h2>
+                <p class="end-sub" id="garageEndSub">Tous les véhicules sont tout propres !</p>
+                <div class="end-parade" id="garageEndParade" aria-label="Véhicules lavés — touche-les pour dire au revoir"></div>
+                <div class="end-actions">
+                  <button type="button" class="end-home-btn" id="garageEndHomeBtn">
+                    <span aria-hidden="true">🏠</span>
+                    <span>Boîte à Jeux</span>
+                  </button>
+                  <button type="button" class="end-replay-btn" id="garageEndReplayBtn" title="Parents : maintenir 1,2s pour rejouer">
+                    <span class="end-replay-fill" id="endReplayFill" aria-hidden="true"></span>
+                    <span class="end-replay-txt">🔄 Rejouer (maintenir)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     `;
 
@@ -360,6 +397,13 @@ export class GarageGameController {
     this.fleetOverlay = this.root.querySelector('#fleetOverlay');
     this.fleetCloseBtn = this.root.querySelector('#fleetCloseBtn');
     this.fleetGrid = this.root.querySelector('#fleetGrid');
+    this.endOverlay = this.root.querySelector('#garageEndOverlay');
+    this.endMiloBtn = this.root.querySelector('#endMiloBtn');
+    this.endSubEl = this.root.querySelector('#garageEndSub');
+    this.endParadeEl = this.root.querySelector('#garageEndParade');
+    this.endHomeBtn = this.root.querySelector('#garageEndHomeBtn');
+    this.endReplayBtn = this.root.querySelector('#garageEndReplayBtn');
+    this.endReplayFill = this.root.querySelector('#endReplayFill');
     this.vehicleRig = this.root.querySelector('#vehicleRig');
     this.vehicleHost = this.root.querySelector('#vehicleSvgHost');
     this.mudCanvas = this.root.querySelector('#mudCanvas');
@@ -794,12 +838,91 @@ export class GarageGameController {
       this._handleHornPress();
     });
 
+    // 8. Joyful Closing Screen Interactions (tappable Milo + Farewell Parade + Home + Hold-Replay)
+    this.endMiloBtn.addEventListener('click', () => {
+      unlockGarageAudio();
+      playVehicleGiggle();
+      this.endMiloBtn.classList.remove('is-waving-pop');
+      void this.endMiloBtn.offsetWidth;
+      this.endMiloBtn.classList.add('is-waving-pop');
+      const r = this.endMiloBtn.getBoundingClientRect();
+      this.celebrations.burstAt(r.left + r.width * 0.5, r.top + r.height * 0.35, '#FACC15', 14);
+    });
+
+    this.endHomeBtn.addEventListener('click', () => {
+      this._resetSessionState();
+      this.stop();
+      this.onBack();
+    });
+
+    const REPLAY_HOLD_MS = 1200;
+    const resetReplayHold = () => {
+      if (this.replayHoldRaf) {
+        cancelAnimationFrame(this.replayHoldRaf);
+        this.replayHoldRaf = null;
+      }
+      this.replayHoldStart = 0;
+      this.endReplayFill.style.transform = 'scaleX(0)';
+    };
+    const stepReplayHold = (ts) => {
+      if (!this.replayHoldStart) return;
+      const pct = Math.min(1, (ts - this.replayHoldStart) / REPLAY_HOLD_MS);
+      this.endReplayFill.style.transform = `scaleX(${pct.toFixed(3)})`;
+      if (pct >= 1) {
+        resetReplayHold();
+        unlockGarageAudio();
+        playToolSelect();
+        this._resetSessionState();
+        this._loadVehicle(this.vehicleIndex + 1);
+        return;
+      }
+      this.replayHoldRaf = requestAnimationFrame(stepReplayHold);
+    };
+    this.endReplayBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.replayHoldStart = performance.now();
+      this.replayHoldRaf = requestAnimationFrame(stepReplayHold);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => {
+      this.endReplayBtn.addEventListener(ev, resetReplayHold);
+    });
+    this.endReplayBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this._resetSessionState();
+        this._loadVehicle(this.vehicleIndex + 1);
+      }
+    });
+
     window.addEventListener('resize', this._onResize);
+  }
+
+  setMaxVehicles(limit) {
+    this.maxVehicles = Math.max(0, Number(limit) || 0);
+    if (this.maxVehicles === 0 && this.sessionComplete) {
+      this._resetSessionState();
+      this._loadVehicle(this.vehicleIndex);
+      return;
+    }
+    this._updateCollectionBadges();
+  }
+
+  _resetSessionState() {
+    this.sessionRepairedCount = 0;
+    this.sessionVehicles = [];
+    this.sessionComplete = false;
+    if (this.endOverlay) this.endOverlay.hidden = true;
   }
 
   start() {
     this._clearTimers();
     this._updateCollectionBadges();
+    // If previous session finished completely, start a fresh session cleanly!
+    if (this.sessionComplete) {
+      this._resetSessionState();
+      this._loadVehicle(this.vehicleIndex + 1);
+      return;
+    }
     // P0: Preserve mid-round state if the user accidentally popped Home and came right back!
     if (this.hasLoadedOnce && !this.departing && this._completedCount() < 3) {
       this._resizeCanvasesPreservingMud();
@@ -853,6 +976,7 @@ export class GarageGameController {
     this.foamBubbles = [];
     this.hornBtn.hidden = true;
     this.transitionPill.hidden = true;
+    if (this.endOverlay) this.endOverlay.hidden = true;
     this.dockEl.hidden = false;
 
     const needle = this.livePump.querySelector('.pump-gauge-needle');
@@ -902,6 +1026,15 @@ export class GarageGameController {
 
     this._markRealProgress();
     this._startHintWatcher();
+
+    // Gentle early-childhood anticipation cue when rolling in the final vehicle of a timed session!
+    if (this.maxVehicles > 0 && this.sessionRepairedCount === this.maxVehicles - 1) {
+      this._schedule(() => {
+        if (!this.departing && !this.sessionComplete) {
+          speakGarageWord('Le dernier véhicule !', { force: true });
+        }
+      }, 650);
+    }
   }
 
   _updateCollectionBadges() {
@@ -910,7 +1043,14 @@ export class GarageGameController {
       this.fleetCurIcon.innerHTML = renderMiniVehicleIcon(veh.id);
     }
     if (this.fleetCountEl) {
-      this.fleetCountEl.textContent = `${this.vehicleIndex + 1}/${VEHICLES.length}`;
+      if (this.maxVehicles > 0) {
+        const curNum = Math.min(this.maxVehicles, this.sessionRepairedCount + 1);
+        this.fleetCountEl.textContent = `${curNum}/${this.maxVehicles}`;
+        this.fleetBtn.classList.toggle('is-last-vehicle', curNum === this.maxVehicles);
+      } else {
+        this.fleetCountEl.textContent = `${this.vehicleIndex + 1}/${VEHICLES.length}`;
+        this.fleetBtn.classList.remove('is-last-vehicle');
+      }
     }
     if (this.fleetGrid) {
       this.fleetGrid.querySelectorAll('.fleet-card').forEach((btn, i) => {
@@ -1619,13 +1759,22 @@ export class GarageGameController {
     this.honkStage = 2;
     this.hornBtn.hidden = true;
 
-    // Show warm pre-reader transition pill with incoming vehicle SVG icon (never an empty dead void!)
+    const veh = this._currentVehicle();
+    this.sessionRepairedCount += 1;
+    this.sessionVehicles.push(veh);
+    const reachedLimit = this.maxVehicles > 0 && this.sessionRepairedCount >= this.maxVehicles;
+
+    // Show warm pre-reader transition pill (next vehicle OR cozy closing notice!)
     const nextVeh = VEHICLES[(this.vehicleIndex + 1) % VEHICLES.length];
-    this.transVehIcon.innerHTML = renderMiniVehicleIcon(nextVeh.id);
-    this.transLabel.textContent = `${nextVeh.name} arrive…`;
+    if (reachedLimit) {
+      this.transVehIcon.innerHTML = renderMiniVehicleIcon(veh.id);
+      this.transLabel.textContent = 'Bravo ! Tous les véhicules sont propres !';
+    } else {
+      this.transVehIcon.innerHTML = renderMiniVehicleIcon(nextVeh.id);
+      this.transLabel.textContent = `${nextVeh.name} arrive…`;
+    }
     this.transitionPill.hidden = false;
 
-    const veh = this._currentVehicle();
     this.collection[veh.id] = (this.collection[veh.id] || 0) + 1;
     saveCollection(this.collection);
     this._updateCollectionBadges();
@@ -1640,7 +1789,55 @@ export class GarageGameController {
     this.vehicleRig.classList.add(veh.departure === 'blastoff' ? 'is-departing-blastoff' : 'is-departing-drive');
 
     this._schedule(() => {
-      this._loadVehicle(this.vehicleIndex + 1);
+      if (reachedLimit) {
+        this._showSessionEndScreen();
+      } else {
+        this._loadVehicle(this.vehicleIndex + 1);
+      }
     }, Math.max(1850, Math.min(2200, dur - 250)));
+  }
+
+  _showSessionEndScreen() {
+    this._clearTimers();
+    this.celebrations.clear();
+    this.sessionComplete = true;
+    this.departing = false;
+    this.transitionPill.hidden = true;
+
+    const count = this.sessionVehicles.length;
+    this.endSubEl.textContent = count > 1
+      ? `${count} véhicules tout propres ! Touche-les pour leur dire au revoir !`
+      : 'Ton véhicule est tout propre ! Touche-le pour lui dire au revoir !';
+
+    // Build interactive farewell parade of the exact vehicles washed in this session!
+    this.endParadeEl.innerHTML = this.sessionVehicles
+      .map((v, idx) => `
+        <button type="button" class="end-parade-item" data-parade-idx="${idx}" style="--parade-delay:${idx * 90}ms" aria-label="Dire au revoir à ${v.name}">
+          <span class="end-parade-star" aria-hidden="true">★</span>
+          <span class="end-parade-icon" aria-hidden="true">${renderMiniVehicleIcon(v.id)}</span>
+          <span class="end-parade-name">${v.name.split(' ')[0]}</span>
+        </button>
+      `)
+      .join('');
+
+    this.endParadeEl.querySelectorAll('.end-parade-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = this.sessionVehicles[Number(btn.dataset.paradeIdx)];
+        if (!v) return;
+        unlockGarageAudio();
+        playHornPreview(v.id);
+        btn.classList.remove('is-honking');
+        void btn.offsetWidth;
+        btn.classList.add('is-honking');
+        const r = btn.getBoundingClientRect();
+        this.celebrations.burstAt(r.left + r.width / 2, r.top + r.height * 0.35, v.accent || '#F59E0B', 10);
+      });
+    });
+
+    this.endOverlay.hidden = false;
+    playGarageGoodbyeLullaby();
+    this._schedule(() => {
+      speakGarageWord('Bravo ! Le garage fait dodo ! À bientôt !', { force: true });
+    }, 350);
   }
 }

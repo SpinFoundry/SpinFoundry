@@ -34,16 +34,17 @@ export const INSTRUMENT_META = {
 };
 
 export const LEVELS = {
-  1: { level: 1, length: 1, stepMs: 920, noteMs: 560, streakToAdvance: 2, label: '1 son · Tout doux' },
-  2: { level: 2, length: 2, stepMs: 880, noteMs: 520, streakToAdvance: 3, label: '2 sons · Facile' },
-  3: { level: 3, length: 3, stepMs: 810, noteMs: 480, streakToAdvance: 3, label: '3 sons · Malin' },
-  4: { level: 4, length: 4, stepMs: 750, noteMs: 440, streakToAdvance: 3, label: '4 sons · Champion' },
-  5: { level: 5, length: 5, stepMs: 690, noteMs: 400, streakToAdvance: Infinity, label: '5 sons · Maestro' }
+  1: { level: 1, length: 1, stepMs: 780, noteMs: 480, streakToAdvance: 2, label: '1 son · Tout doux' },
+  2: { level: 2, length: 2, stepMs: 760, noteMs: 460, streakToAdvance: 3, label: '2 sons · Facile' },
+  3: { level: 3, length: 3, stepMs: 720, noteMs: 440, streakToAdvance: 3, label: '3 sons · Malin' },
+  4: { level: 4, length: 4, stepMs: 680, noteMs: 410, streakToAdvance: 3, label: '4 sons · Champion' },
+  5: { level: 5, length: 5, stepMs: 630, noteMs: 380, streakToAdvance: Infinity, label: '5 sons · Maestro' }
 };
 
 export const MIN_LEVEL = 1;
 export const MAX_LEVEL = 5;
 export const MAX_ATTEMPTS_BEFORE_STEP_DOWN = 3;
+export const ROUNDS_PER_STAR = 3;
 
 export function clampLevel(level) {
   const n = Math.round(Number(level) || MIN_LEVEL);
@@ -133,6 +134,7 @@ export function createEchoState(options = {}) {
     failStreak: 0,
     attemptsOnCurrent: 0,
     stars: Math.max(0, Math.round(Number(options.stars) || 0)),
+    starProgress: Math.max(0, Math.min(ROUNDS_PER_STAR - 1, Math.round(Number(options.starProgress) || 0))),
     bestLevel: clampLevel(Math.max(level, Number(options.bestLevel) || level)),
     roundsCompleted: Math.max(0, Math.round(Number(options.roundsCompleted) || 0)),
     celebrationCounter: 0
@@ -184,15 +186,21 @@ export function submitTap(state, instrumentId) {
     }
 
     // Completed the full sequence!
+    // Fair shared star economy: 3 musical rounds = 1 full Toybox Star (matches Garage's 3-repair effort!)
     const cleanFirstTry = state.attemptsOnCurrent === 0;
-    state.stars += 1;
     state.roundsCompleted += 1;
+    state.starProgress = (state.starProgress || 0) + 1;
+    let earnedStar = false;
+    if (state.starProgress >= ROUNDS_PER_STAR) {
+      state.stars += 1;
+      state.starProgress = 0;
+      earnedStar = true;
+    }
     state.failStreak = 0;
 
     if (cleanFirstTry) {
       state.winStreak += 1;
     } else {
-      // Succeeded after a retry: encourage with progress without rushing level up
       state.winStreak = 1;
     }
 
@@ -216,6 +224,8 @@ export function submitTap(state, instrumentId) {
       matchedIndex,
       cleanFirstTry,
       leveledUp,
+      earnedStar,
+      starProgress: earnedStar ? ROUNDS_PER_STAR : state.starProgress,
       newLevel: state.level,
       stars: state.stars,
       celebrationIndex

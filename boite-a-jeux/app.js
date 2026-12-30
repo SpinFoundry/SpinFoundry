@@ -8,6 +8,7 @@ import {
   unlockAudio,
   setVolume,
   setMuted,
+  setVoiceEnabled,
   playMysteryWiggle
 } from './js/audio.js';
 import { getLevelConfig, clampLevel } from './js/echo-engine.js';
@@ -20,13 +21,15 @@ const STORAGE_KEY = 'spinfoundry_boite_a_jeux_v1';
 
 const DEFAULT_STORE = {
   stars: 0,
+  starProgress: 0,
   bestLevel: 1,
   roundsCompleted: 0,
   autoDifficulty: true,
   preferredStartLevel: 1,
   volume: 0.85,
   muted: false,
-  garageVoice: true
+  garageVoice: true,
+  garageMaxVehicles: 0 // 0 = Illimité, or 2 | 3 | 5 | 8
 };
 
 function loadStore() {
@@ -44,7 +47,8 @@ function loadStore() {
       volume: Math.max(0, Math.min(1, Number(parsed.volume ?? 0.85))),
       muted: Boolean(parsed.muted),
       autoDifficulty: parsed.autoDifficulty !== undefined ? Boolean(parsed.autoDifficulty) : true,
-      garageVoice: parsed.garageVoice !== undefined ? Boolean(parsed.garageVoice) : true
+      garageVoice: parsed.garageVoice !== undefined ? Boolean(parsed.garageVoice) : true,
+      garageMaxVehicles: [0, 2, 3, 5, 8].includes(Number(parsed.garageMaxVehicles)) ? Number(parsed.garageMaxVehicles) : 0
     };
   } catch (_) {
     return { ...DEFAULT_STORE };
@@ -87,6 +91,7 @@ function initApp() {
   preloadAudio();
   setVolume(store.volume);
   setMuted(store.muted);
+  setVoiceEnabled(store.garageVoice);
   setGarageVoiceEnabled(store.garageVoice);
 
   // DOM references
@@ -112,6 +117,8 @@ function initApp() {
   const parentLevelDesc = document.getElementById('parentLevelDesc');
   const autoDiffToggle = document.getElementById('autoDiffToggle');
   const levelPills = document.getElementById('levelPills');
+  const garageLimitPills = document.getElementById('garageLimitPills');
+  const parentGarageLimitDesc = document.getElementById('parentGarageLimitDesc');
   const muteToggleBtn = document.getElementById('muteToggleBtn');
   const volumeSlider = document.getElementById('volumeSlider');
   const garageVoiceToggle = document.getElementById('garageVoiceToggle');
@@ -233,6 +240,7 @@ function initApp() {
         onBack: () => showHome(),
         onStateChange: (snap) => {
           store.stars = snap.stars;
+          store.starProgress = snap.starProgress ?? 0;
           store.bestLevel = Math.max(store.bestLevel, snap.bestLevel);
           store.roundsCompleted = snap.roundsCompleted;
           store.autoDifficulty = snap.autoDifficulty;
@@ -244,6 +252,7 @@ function initApp() {
         level: store.preferredStartLevel,
         autoDifficulty: store.autoDifficulty,
         stars: store.stars,
+        starProgress: store.starProgress || 0,
         bestLevel: store.bestLevel,
         roundsCompleted: store.roundsCompleted
       });
@@ -261,6 +270,7 @@ function initApp() {
       garageController = new GarageGameController(garageMountEl, celebrationStage, {
         onBack: () => showHome(),
         getStars: () => store.stars,
+        maxVehicles: store.garageMaxVehicles,
         onStarEarned: () => {
           store.stars += 1;
           saveStore(store);
@@ -298,6 +308,18 @@ function initApp() {
       const lv = Number(btn.dataset.level);
       btn.classList.toggle('is-active', lv === snap.level);
     });
+
+    if (garageLimitPills) {
+      garageLimitPills.querySelectorAll('.level-pill').forEach((btn) => {
+        const lim = Number(btn.dataset.limit);
+        btn.classList.toggle('is-active', lim === store.garageMaxVehicles);
+      });
+    }
+    if (parentGarageLimitDesc) {
+      parentGarageLimitDesc.textContent = store.garageMaxVehicles > 0
+        ? `${store.garageMaxVehicles} véhicules par séance · Puis écran de fin « le garage fait dodo ! »`
+        : 'Illimité · Pas de fin automatique';
+    }
   }
 
   function stopAllGames() {
@@ -446,6 +468,20 @@ function initApp() {
     });
   });
 
+  if (garageLimitPills) {
+    garageLimitPills.querySelectorAll('.level-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lim = Number(btn.dataset.limit) || 0;
+        store.garageMaxVehicles = lim;
+        saveStore(store);
+        if (garageController) {
+          garageController.setMaxVehicles(lim);
+        }
+        syncDisplays();
+      });
+    });
+  }
+
   volumeSlider.addEventListener('input', () => {
     store.volume = Number(volumeSlider.value) / 100;
     if (store.volume > 0 && store.muted) {
@@ -467,6 +503,7 @@ function initApp() {
   if (garageVoiceToggle) {
     garageVoiceToggle.addEventListener('change', () => {
       store.garageVoice = garageVoiceToggle.checked;
+      setVoiceEnabled(store.garageVoice);
       setGarageVoiceEnabled(store.garageVoice);
       saveStore(store);
       syncDisplays();

@@ -599,6 +599,40 @@ export function playHornPreview(vehicleId) {
   }
 }
 
+export function playGarageGoodbyeLullaby() {
+  const g = getMasterGain();
+  if (g <= 0.001) return;
+  const ac = ensureCtx();
+  if (!ac) return;
+
+  const now = ac.currentTime;
+  // Joyful -> soothing cozy goodbye melody (C5 E5 G5 C6 · G5 E5 C5)
+  const notes = [
+    { f: 523.25, t: 0.0, d: 0.24 },
+    { f: 659.25, t: 0.14, d: 0.24 },
+    { f: 783.99, t: 0.28, d: 0.26 },
+    { f: 1046.5, t: 0.44, d: 0.42 },
+    { f: 783.99, t: 0.78, d: 0.26 },
+    { f: 659.25, t: 0.98, d: 0.28 },
+    { f: 523.25, t: 1.2, d: 0.65 }
+  ];
+
+  notes.forEach(({ f, t, d }) => {
+    const start = now + t;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f, start);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(0.18 * g, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + d);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(start);
+    osc.stop(start + d + 0.04);
+  });
+}
+
 export function playVehicleHorn(vehicleId, celebrationIdx = 0) {
   const g = getMasterGain();
   const ac = ensureCtx();

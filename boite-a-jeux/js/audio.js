@@ -27,6 +27,35 @@ let decodePromise = null;
 
 let currentVolume = 0.88;
 let isMuted = false;
+let voiceEnabled = true;
+let lastVoiceMs = 0;
+
+export function setVoiceEnabled(enabled) {
+  voiceEnabled = Boolean(enabled);
+}
+
+export function speakWord(text, { force = false, minGapMs = 650 } = {}) {
+  if (!voiceEnabled || isMuted || currentVolume <= 0.001) return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const now = performance.now();
+  if (!force && now - lastVoiceMs < minGapMs) return;
+  lastVoiceMs = now;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'fr-FR';
+    u.rate = 0.94;
+    u.pitch = 1.12;
+    u.volume = Math.min(1, currentVolume * 0.95);
+    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    const fr = voices.find((v) => /fr/i.test(v.lang) && /natural|google|amelie|thomas|hortense|denise/i.test(v.name))
+      || voices.find((v) => /^fr/i.test(v.lang));
+    if (fr) u.voice = fr;
+    window.speechSynthesis.speak(u);
+  } catch (_) {
+    // Gracefully ignore when SpeechSynthesis is unavailable
+  }
+}
 
 function getAudioContext() {
   if (!audioCtx) {

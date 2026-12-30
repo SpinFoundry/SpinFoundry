@@ -568,28 +568,28 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   gap: clamp(6px, 1.6vh, 14px);
 }
 
-/* Unified Landscape Top HUD: Home + Stars | Milo + Cue + Pearls | Ear Replay */
+/* Unified Landscape Top HUD: Home + Set Stars | Centered Milo + Cue + Pearls | Mode & Replay */
 .echo-hud {
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding-right: 54px;
 }
 
 .echo-hud-left {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
+  gap: 14px;
 }
 
 .echo-hud-right {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
+  padding-right: 54px;
 }
 
 .toy-btn {
@@ -631,33 +631,99 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   background: linear-gradient(180deg, #FEF9C3 0%, #FDE68A 100%);
 }
 
-.replay-ear {
-  font-size: 20px;
+.toy-btn-mode {
+  background: linear-gradient(180deg, #FFFFFF 0%, #E0F2FE 100%);
+}
+
+.replay-ear,
+.mode-icon {
+  font-size: 19px;
   line-height: 1;
 }
 
-@media (max-width: 680px) {
-  .replay-label {
+@media (max-width: 780px) {
+  .replay-label,
+  .mode-label {
     display: none;
   }
 }
 
-.echo-star-pill {
+/* 3-Round Set Progress toward 1 Toybox Star (spaced safely from Home button — zero overlap on pop!) */
+.echo-set-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: clamp(46px, 10vh, 56px);
-  padding: 0 16px;
+  height: clamp(44px, 9.2vh, 52px);
+  padding: 0 12px;
   border-radius: 999px;
   background: var(--paper);
-  border: 3.5px solid #F59E0B;
-  box-shadow: 0 4px 0 #D97706;
-  font-weight: 900;
-  font-size: clamp(17px, 2.5vw, 22px);
+  border: 3.5px solid var(--ink);
+  box-shadow: 0 4px 0 rgba(61, 38, 22, 0.16);
+  transform-origin: center center;
 }
 
-.echo-star-pill.star-pop {
-  animation: starPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+.echo-set-pill.star-pop {
+  animation: setStarPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.echo-set-star {
+  width: clamp(22px, 4.4vh, 28px);
+  height: clamp(22px, 4.4vh, 28px);
+  display: grid;
+  place-items: center;
+  transform: scale(0.92);
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.echo-set-star-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.echo-set-star-svg path {
+  fill: #F5EFE2;
+  transition: fill 0.2s ease;
+}
+
+.echo-set-star.is-lit {
+  transform: scale(1.14);
+}
+
+.echo-set-star.is-lit .echo-set-star-svg path {
+  fill: #F59E0B;
+}
+
+.echo-cue-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.echo-start-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: clamp(38px, 8vh, 46px);
+  padding: 0 18px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #22D39A 0%, var(--mint) 100%);
+  color: #FFFFFF;
+  border: 3.5px solid var(--ink);
+  box-shadow: 0 4px 0 var(--mint-dark);
+  font-size: clamp(14px, 2.2vw, 19px);
+  font-weight: 900;
+  white-space: nowrap;
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.echo-start-btn:active {
+  transform: translateY(2px) scale(0.96);
+}
+
+.echo-start-btn.is-inviting {
+  animation: hornInvite 1.1s ease-in-out infinite;
 }
 
 /* Center Conductor Cluster: Milo + Cue Pill + Tactile Sequence Pearls */
@@ -748,6 +814,28 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   transform: scale(1.07) translateY(-4px);
 }
 
+/* Expressive welcoming "À toi !" pose for Milo (open welcoming paws beside cheeks + eager bob!) */
+.milo-button[data-mood="ready"] {
+  animation: miloReadyBob 1.3s ease-in-out infinite;
+}
+.milo-button[data-mood="ready"] .milo-paw-l {
+  transform: translate(-6px, -12px) rotate(-18deg);
+}
+.milo-button[data-mood="ready"] .milo-paw-r {
+  transform: translate(6px, -12px) rotate(18deg);
+}
+
+/* Playful musical groove during Free-Play discovery */
+.milo-button[data-mood="freeplay"] {
+  animation: miloGroove 2.2s ease-in-out infinite;
+}
+.milo-button[data-mood="freeplay"] .milo-paw-l {
+  transform: translate(-4px, -8px);
+}
+.milo-button[data-mood="freeplay"] .milo-paw-r {
+  transform: translate(4px, -8px);
+}
+
 .milo-button[data-mood="oops"] {
   animation: miloOops 0.55s ease;
 }
@@ -755,6 +843,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .milo-button[data-mood="oops"] .milo-mouth-oops { display: block; }
 
 .milo-paw-l, .milo-paw-r {
+  transform-box: fill-box;
+  transform-origin: center;
   transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
@@ -989,17 +1079,17 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .instrument-pad {
   position: relative;
   width: 100%;
-  max-width: 330px;
+  max-width: 356px;
   height: 100%;
-  max-height: clamp(190px, 62vh, 345px);
+  max-height: clamp(195px, 74vh, 520px);
   margin: auto 0;
-  padding: clamp(8px, 1.8vh, 18px) 12px clamp(8px, 1.6vh, 16px);
-  border-radius: clamp(28px, 3.4vw, 40px);
+  padding: clamp(8px, 2vh, 22px) 12px clamp(8px, 1.8vh, 18px);
+  border-radius: clamp(28px, 3.4vw, 42px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: clamp(2px, 1vh, 10px);
   border: 4.5px solid var(--ink);
   transition:
     transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1),
@@ -1043,9 +1133,9 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 .inst-svg {
-  width: min(88%, 218px);
+  width: min(92%, 275px);
   height: auto;
-  max-height: 78%;
+  max-height: 82%;
   overflow: visible;
   pointer-events: none;
   filter: drop-shadow(0 5px 0 rgba(61, 38, 22, 0.09));
@@ -1353,6 +1443,11 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   transform: scale(0.95);
 }
 
+.fleet-open-btn.is-last-vehicle {
+  background: linear-gradient(180deg, #FDE047 0%, #FBBF24 100%);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
 .fleet-cur-icon {
   width: 36px;
   height: 22px;
@@ -1514,6 +1609,254 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .fleet-card.is-collected .fleet-card-stamp {
   opacity: 1;
   transform: scale(1);
+}
+
+/* ==========================================================================
+   JOYFUL ZERO-FRUSTRATION GARAGE CLOSING SCREEN ("Le garage fait dodo !")
+   ========================================================================== */
+.garage-end-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 76;
+  background: linear-gradient(180deg, rgba(30, 41, 82, 0.72) 0%, rgba(43, 33, 24, 0.62) 100%);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(10px + var(--safe-t)) calc(14px + var(--safe-r)) calc(10px + var(--safe-b)) calc(14px + var(--safe-l));
+}
+
+.garage-end-card {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-width: 780px;
+  max-height: 94dvh;
+  background: linear-gradient(180deg, #FFFDF7 0%, #FFF7E4 100%);
+  border-radius: clamp(24px, 3vw, 36px);
+  border: 4.5px solid var(--ink);
+  box-shadow: 0 12px 0 var(--ink), 0 26px 52px rgba(20, 24, 48, 0.42);
+  animation: hornBounceIn 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Cheerful scalloped night-carwash striped canopy across top of closing card */
+.garage-end-awning {
+  height: clamp(16px, 4.2vh, 26px);
+  width: 100%;
+  background: repeating-linear-gradient(
+    90deg,
+    #38BDF8 0px,
+    #38BDF8 48px,
+    #FFFDF7 48px,
+    #FFFDF7 96px,
+    #FBBF24 96px,
+    #FBBF24 144px,
+    #FFFDF7 144px,
+    #FFFDF7 192px
+  );
+  border-bottom: 3.5px solid var(--ink);
+}
+
+.garage-end-body {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2.4vw, 28px);
+  padding: clamp(12px, 2.6vh, 26px) clamp(16px, 3vw, 30px);
+}
+
+.end-milo-btn {
+  flex: none;
+  width: clamp(126px, 26vh, 196px);
+  display: grid;
+  place-items: center;
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.end-milo-btn:active {
+  transform: scale(0.92);
+}
+
+.end-milo-btn.is-waving-pop {
+  animation: vehicleHop 0.48s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.goodbye-milo-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.goodbye-wave-paw {
+  transform-box: fill-box;
+  transform-origin: 80% 80%;
+  animation: miloByeWave 1.1s ease-in-out infinite;
+}
+
+.goodbye-zzz {
+  animation: zzzFloat 2.2s ease-in-out infinite;
+}
+
+.end-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.8vh, 14px);
+}
+
+.end-title {
+  margin: 0;
+  font-size: clamp(20px, 3.6vw, 32px);
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.08;
+}
+
+.end-sub {
+  margin: 0;
+  font-size: clamp(13px, 1.9vw, 16px);
+  font-weight: 800;
+  color: var(--ink-2);
+  line-height: 1.25;
+}
+
+/* Interactive Farewell Parade of washed vehicles (tappable to honk goodbye!) */
+.end-parade {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: clamp(6px, 1.2vw, 10px);
+}
+
+.end-parade-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: clamp(62px, 10vw, 82px);
+  padding: 6px 8px;
+  border-radius: 16px;
+  background: #FFFFFF;
+  border: 3px solid var(--ink);
+  box-shadow: 0 4px 0 var(--ink);
+  animation: gentleBob 2.4s ease-in-out var(--parade-delay, 0ms) infinite;
+  transition: transform 0.14s ease;
+}
+
+.end-parade-item:active {
+  transform: translateY(2px) scale(0.94);
+}
+
+.end-parade-item.is-honking {
+  animation: vehicleHop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+  background: #FEF9C3;
+}
+
+.end-parade-star {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #F59E0B;
+  color: #FFFFFF;
+  border: 2px solid var(--ink);
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+}
+
+.end-parade-icon {
+  width: clamp(38px, 6.5vw, 52px);
+  height: clamp(24px, 4vw, 32px);
+  display: grid;
+  place-items: center;
+}
+
+.end-parade-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.end-parade-name {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--ink-2);
+}
+
+.end-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.end-home-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: clamp(46px, 9.5vh, 56px);
+  padding: 0 22px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #22D39A 0%, var(--mint) 100%);
+  color: #FFFFFF;
+  border: 3.5px solid var(--ink);
+  box-shadow: 0 5px 0 var(--mint-dark);
+  font-size: clamp(15px, 2.2vw, 19px);
+  font-weight: 900;
+}
+
+.end-home-btn:active {
+  transform: translateY(3px) scale(0.96);
+  box-shadow: 0 2px 0 var(--mint-dark);
+}
+
+.end-replay-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: clamp(42px, 8.5vh, 50px);
+  padding: 0 16px;
+  border-radius: 999px;
+  background: #F5EFE2;
+  color: var(--ink-2);
+  border: 2.5px solid #C7B89E;
+  font-size: clamp(12px, 1.7vw, 14px);
+  font-weight: 800;
+}
+
+.end-replay-fill {
+  position: absolute;
+  inset: 0;
+  background: #FDE047;
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+.end-replay-txt {
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes miloByeWave {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-18deg) translateY(-4px); }
+  65% { transform: rotate(12deg) translateY(-2px); }
+}
+
+@keyframes zzzFloat {
+  0%, 100% { transform: translate(0, 0); opacity: 0.72; }
+  50% { transform: translate(4px, -7px); opacity: 1; }
 }
 
 /* Central Illustrated Storybook Car Wash & Repair Bay (Centered composition for 4:3 iPad & Phones!) */
@@ -2156,6 +2499,33 @@ button:focus-visible, a:focus-visible, input:focus-visible {
     width: 52px;
     height: 32px;
   }
+  .garage-end-body {
+    padding: 10px 14px;
+    gap: 12px;
+  }
+  .end-milo-btn {
+    width: 118px;
+  }
+  .end-title {
+    font-size: 20px;
+  }
+  .end-sub {
+    font-size: 12.5px;
+  }
+  .end-parade-item {
+    min-width: 56px;
+    padding: 4px 6px;
+  }
+  .end-home-btn {
+    height: 44px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+  .end-replay-btn {
+    height: 40px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
 
   .garage-bay {
     padding: 14px 14px 8px;
@@ -2651,6 +3021,22 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   0% { transform: scale(1); }
   45% { transform: scale(1.28) rotate(-5deg); }
   100% { transform: scale(1); }
+}
+
+@keyframes setStarPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+@keyframes miloReadyBob {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-5px) scale(1.04); }
+}
+
+@keyframes miloGroove {
+  0%, 100% { transform: rotate(-3deg) translateY(0); }
+  50% { transform: rotate(3deg) translateY(-3px); }
 }
 
 @keyframes padSquish {

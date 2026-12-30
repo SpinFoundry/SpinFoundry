@@ -244,6 +244,71 @@ export function renderMiniVehicleIcon(vehicleId) {
 }
 
 /**
+ * Funny Sleepy-Happy Mechanic Milo waving goodbye for the Garage Closing Screen!
+ * Wearing a cute cozy blue nightcap with golden star pom-pom & floating Zzz bubbles.
+ */
+export function renderGoodbyeMiloSVG() {
+  return `
+    <svg class="goodbye-milo-svg" viewBox="0 0 180 156" aria-hidden="true">
+      <!-- Twinkling bedtime stars & smiling crescent moon -->
+      <path d="M18 32 A16 16 0 1 0 36 52 A12 12 0 1 1 18 32 Z" fill="#FDE047" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+      <text x="148" y="34" font-size="20" fill="#FACC15" stroke="#3D2616" stroke-width="0.9">✦</text>
+      <text x="158" y="60" font-size="14" fill="#38BDF8">✦</text>
+
+      <!-- Floating playful Zzz -->
+      <g class="goodbye-zzz" font-weight="900" fill="#38BDF8" stroke="#3D2616" stroke-width="1.2">
+        <text x="128" y="54" font-size="18">Z</text>
+        <text x="142" y="42" font-size="22">z</text>
+        <text x="155" y="30" font-size="16">z</text>
+      </g>
+
+      <!-- Ears -->
+      <circle cx="56" cy="54" r="16" fill="#C4824E" stroke="#3D2616" stroke-width="4"/>
+      <circle cx="56" cy="54" r="7.5" fill="#F4B6A1"/>
+      <circle cx="120" cy="54" r="16" fill="#C4824E" stroke="#3D2616" stroke-width="4"/>
+      <circle cx="120" cy="54" r="7.5" fill="#F4B6A1"/>
+
+      <!-- Cozy bear head -->
+      <ellipse cx="88" cy="86" rx="44" ry="40" fill="#D9945E" stroke="#3D2616" stroke-width="4.2"/>
+
+      <!-- Cute cozy blue polka-dot nightcap with golden pom-pom! -->
+      <path d="M50 64 Q76 16 124 44 Q142 54 148 70 Q122 54 114 60 Q92 50 50 64 Z"
+            fill="#0EA5E9" stroke="#3D2616" stroke-width="4" stroke-linejoin="round"/>
+      <rect x="47" y="56" width="80" height="14" rx="7" fill="#FFFFFF" stroke="#3D2616" stroke-width="3.6" transform="rotate(-6 87 63)"/>
+      <circle cx="149" cy="73" r="9.5" fill="#FDE047" stroke="#3D2616" stroke-width="3.4"/>
+      <circle cx="88" cy="40" r="4" fill="#BAE6FD"/>
+      <circle cx="112" cy="46" r="3.5" fill="#BAE6FD"/>
+
+      <!-- Rosy cheeks & proud happy squinted eyes! -->
+      <ellipse cx="60" cy="94" rx="9" ry="5.5" fill="#FDA4AF" opacity="0.82"/>
+      <ellipse cx="116" cy="94" rx="9" ry="5.5" fill="#FDA4AF" opacity="0.82"/>
+      <path d="M62 84 Q70 73 78 84" fill="none" stroke="#3D2616" stroke-width="4.2" stroke-linecap="round"/>
+      <path d="M98 84 Q106 73 114 84" fill="none" stroke="#3D2616" stroke-width="4.2" stroke-linecap="round"/>
+
+      <!-- Snout & beaming grin -->
+      <ellipse cx="88" cy="98" rx="19" ry="14" fill="#FDE6C4"/>
+      <ellipse cx="88" cy="92" rx="6.5" ry="4.5" fill="#3D2616"/>
+      <path d="M77 101 Q88 113 99 101 Z" fill="#F87171" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+
+      <!-- Waving left paw (animates goodbye!) -->
+      <g class="goodbye-wave-paw">
+        <ellipse cx="36" cy="98" rx="13" ry="11" fill="#D9945E" stroke="#3D2616" stroke-width="3.8"/>
+        <circle cx="32" cy="96" r="3.5" fill="#F4B6A1"/>
+      </g>
+      <!-- Right paw hugging a tiny clean sponge! -->
+      <g transform="translate(118, 102)">
+        <rect x="6" y="4" width="26" height="16" rx="6" fill="#FDE047" stroke="#3D2616" stroke-width="3" transform="rotate(14 19 12)"/>
+        <ellipse cx="10" cy="14" rx="12" ry="10" fill="#D9945E" stroke="#3D2616" stroke-width="3.8"/>
+      </g>
+
+      <!-- Red mechanic bow-tie -->
+      <path d="M74 126 L88 131 L74 136 Z M102 126 L88 131 L102 136 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="88" cy="131" r="4.5" fill="#FACC15" stroke="#3D2616" stroke-width="2.5"/>
+    </svg>
+  `;
+}
+
+/**
  * Full Storybook Car Wash & Repair Bay Scenery SVG
  * Soft pastel low-contrast background so the vehicle remains 100% the bright hero!
  */
