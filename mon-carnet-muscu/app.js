@@ -7,6 +7,8 @@ import {
   BUREAU_PAUSE_ROUTINE,
   CARDIO_LIBRE_CATALOG,
   LONGEVITY_TESTS_CATALOG,
+  PERF_TESTS_CATALOG,
+  PERF_TEST_IDS,
   cloneDefaultPlans,
   getCanonicalExerciseKey,
   hydratePlanDefaults,
@@ -55,6 +57,7 @@ import {
   formatMonthlyReportText,
   setUserBodyweightKg,
   evaluateLongevitySnapshot,
+  computePerformanceTestsSummary,
   computeSymmetrySummary,
   computeAnatomyMapData
 } from './js/engine.js';
@@ -96,7 +99,8 @@ import {
   buildDonutHtml,
   buildWeekdaysSvgHtml,
   buildMuscleRadarSvg,
-  buildAnatomyBodySvg
+  buildAnatomyBodySvg,
+  buildPerformanceTestsHtml
 } from './js/charts.js';
 
 import {
@@ -268,6 +272,9 @@ import {
       if (wEx.fixedWeight === undefined && pEx?.fixedWeight) wEx.fixedWeight = true;
       if (wEx.noProgress === undefined && pEx?.noProgress) wEx.noProgress = true;
       if (wEx.maxSec === undefined && pEx?.maxSec) wEx.maxSec = pEx.maxSec;
+      if (wEx.isMaxTest === undefined && pEx?.isMaxTest) wEx.isMaxTest = true;
+      if (wEx.isStopwatch === undefined && pEx?.isStopwatch) wEx.isStopwatch = true;
+      if (wEx.keepInRush === undefined && (pEx?.keepInRush || parentEx?.keepInRush)) wEx.keepInRush = true;
       if (wEx.autoRotateVariants === undefined && parentEx?.autoRotateVariants) wEx.autoRotateVariants = true;
       if (wEx.sym === undefined) wEx.sym = 'eq';
       if (wEx.altPair === undefined && parentEx?.altPair) {
@@ -743,9 +750,10 @@ import {
     const rushMode = Boolean(options.rush);
     unlockAudioAndSpeech();
 
+    const startOverloadCtx = buildOverloadContext(sessions, allSets, plans);
     const workoutExercises = plan.exercises.map((ex) => {
       const hasVariants = Array.isArray(ex.variants) && ex.variants.length > 1;
-      const picked = hasVariants ? pickInitialVariant(ex, sessions, allSets) : null;
+      const picked = hasVariants ? pickInitialVariant(ex, sessions, allSets, startOverloadCtx) : null;
       const activeVar = picked?.variant || null;
       const resolved = activeVar ? mergeExerciseVariant(ex, activeVar) : ex;
       const activeId = resolved.id;
@@ -799,11 +807,15 @@ import {
         hasWeight: Boolean(resolved.hasWeight),
         fixedWeight: Boolean(resolved.fixedWeight),
         noProgress: Boolean(resolved.noProgress),
+        isMaxTest: Boolean(resolved.isMaxTest),
+        isStopwatch: Boolean(resolved.isStopwatch),
+        keepInRush: Boolean(ex.keepInRush),
         perSide: Boolean(resolved.perSide),
         phases: Array.isArray(ex.phases) ? JSON.parse(JSON.stringify(ex.phases)) : null,
         altPair: ex.altPair ? JSON.parse(JSON.stringify(ex.altPair)) : null,
         autoRotateVariants: Boolean(ex.autoRotateVariants),
         rotatedFromLabel: picked?.rotatedFromLabel || null,
+        adaptedReason: picked?.adaptedReason || null,
         cue: resolved.cue || '',
         note: activeNote,
         variants: hasVariants ? JSON.parse(JSON.stringify(ex.variants)) : null,
@@ -812,7 +824,7 @@ import {
         sym: 'eq',
         progressionApplied: false,
         cueOpen: false,
-        skipped: rushMode && ex.priority === 'Option',
+        skipped: rushMode && ex.priority === 'Option' && !ex.keepInRush,
         forceExpanded: false,
         sets
       };
@@ -842,7 +854,7 @@ import {
     const plan = plans.M || DEFAULT_PLANS.M;
     activeWorkout.name = activeWorkout.rushMode ? `${plan.shortName} (Rush)` : plan.title;
     activeWorkout.exercises.forEach((ex) => {
-      if (ex.priority !== 'Option') return;
+      if (ex.priority !== 'Option' || ex.keepInRush) return;
       const hasDone = ex.sets.some((s) => s.done);
       if (activeWorkout.rushMode) {
         if (!hasDone) ex.skipped = true;
@@ -947,6 +959,9 @@ import {
   }
 
   function getTimedButtonLabel(ex, repsVal) {
+    if (ex.isStopwatch) {
+      return '⏱ Chrono MAX';
+    }
     if (ex.isMinutes) {
       const mins = repsVal || ex.repMin || 12;
       return `▶ ${mins} min`;
@@ -990,9 +1005,11 @@ import {
     const restStr = formatRest(ex.restSec);
     const isBw = Boolean(ex.isBodyweight);
     const gridModeClass = isBw ? 'bodyweight-mode' : (ex.isTimed ? 'timed-mode' : '');
-    const colWeightLabel = ex.isTimed
-      ? (ex.hasWeight ? 'Chrono / kg' : 'Minuteur')
-      : (ex.isBand ? 'Élastique' : (ex.isAssisted ? 'Contrepoids' : 'Charge (kg)'));
+    const colWeightLabel = ex.isStopwatch
+      ? 'Chrono'
+      : (ex.isTimed
+          ? (ex.hasWeight ? 'Chrono / kg' : 'Minuteur')
+          : (ex.isBand ? 'Élastique' : (ex.isAssisted ? 'Contrepoids' : 'Charge (kg)')));
     const colRepLabel = ex.isMinutes ? 'Durée (min)' : (ex.isTimed ? 'Durée (s)' : 'Reps');
     const stepDelta = ex.isMinutes ? 1 : (ex.isTimed ? 5 : 1);
 
@@ -1026,6 +1043,23 @@ import {
           </div>
         `;
       }
+    }
+    const wallSitTestedDone = Boolean(
+      ex.exerciseId === 'm_07_wall_sit'
+      && activeWorkout
+      && !completed
+      && !ex.sets.some((s) => s.done)
+      && activeWorkout.exercises.some(
+        (other) => other.exerciseId === 'm_test_wall_sit_max' && isExerciseCompleted(other)
+      )
+    );
+    if (wallSitTestedDone && !altPartnerHintHtml) {
+      altPartnerHintHtml = `
+        <div class="alt-pair-hint">
+          <span>🏆 Chaise max déjà validée en test aujourd’hui — inutile de refaire 2 séries.</span>
+          <button type="button" class="og-btn og-btn-xs" data-toggle-skip="${exIdx}" style="flex-shrink:0;">Passer</button>
+        </div>
+      `;
     }
 
     const overloadAlert = !completed && overloadCtx
@@ -1212,17 +1246,19 @@ import {
         : rowHtml;
     }).join('');
 
-    const canSkip = ex.priority === 'Option' || Boolean(ex.altPair);
+    const canSkip = ex.priority === 'Option' || Boolean(ex.altPair) || wallSitTestedDone;
     const optionBadgeHtml = isCardioDue
       ? `<span class="og-badge og-badge-cardio-due">❤️ RECOMMANDÉ (${cardioStatus.neverDone ? 'à lancer' : '> 10 j'})</span>`
-      : (ex.priority === 'Option' ? '<span class="og-badge og-badge-warn">OPTION · Zappable</span>' : '');
+      : (ex.isMaxTest
+          ? '<span class="og-badge og-badge-test">🏆 TEST PERF · Zappable</span>'
+          : (ex.priority === 'Option' ? '<span class="og-badge og-badge-warn">OPTION · Zappable</span>' : ''));
 
     const headerBadges = `
       <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:5px;">
         ${!inGroup ? `<span class="og-badge og-badge-accent">${escapeHtml(ex.block || 'BLOC')}</span>` : ''}
         <span class="og-badge chain-${escapeHtml(ex.chain)}">${escapeHtml(CHAIN_LABELS[ex.chain] || ex.chain)}</span>
-        ${ex.isTimed && activeWorkout?.planKey === 'M' ? '<span class="og-badge og-badge-maison">🔁 Auto</span>' : ''}
-        ${ex.rotatedFromLabel ? `<span class="og-badge og-badge-alt" title="Variante pré-sélectionnée en rotation automatique">🔄 Rotation (préc. ${escapeHtml(ex.rotatedFromLabel)})</span>` : ''}
+        ${ex.isTimed && !ex.isStopwatch && activeWorkout?.planKey === 'M' ? '<span class="og-badge og-badge-maison">🔁 Auto</span>' : ''}
+        ${ex.adaptedReason ? `<span class="og-badge og-badge-warn" title="Rotation adaptée selon votre récupération salle">🛡️ ${escapeHtml(ex.adaptedReason)}</span>` : (ex.rotatedFromLabel ? `<span class="og-badge og-badge-alt" title="Variante pré-sélectionnée en rotation automatique">🔄 Rotation (préc. ${escapeHtml(ex.rotatedFromLabel)})</span>` : '')}
         ${ex.altPair ? `<span class="og-badge og-badge-alt">${escapeHtml(ex.altPair.label)}</span>` : ''}
         ${isBw ? '<span class="og-badge">Poids du corps</span>' : ''}
         ${optionBadgeHtml}
@@ -1325,7 +1361,7 @@ import {
     if (!activeWorkout || !stageName) return null;
     for (let i = 0; i < activeWorkout.exercises.length; i++) {
       const ex = activeWorkout.exercises[i];
-      if (ex.stage !== stageName || ex.skipped || !ex.isTimed) continue;
+      if (ex.stage !== stageName || ex.skipped || !ex.isTimed || ex.isStopwatch) continue;
       const sIdx = ex.sets.findIndex((s) => !s.done && !s.warmup);
       if (sIdx !== -1) return { exIdx: i, sIdx };
     }
@@ -1628,7 +1664,7 @@ import {
       if (nextSIdx !== -1) {
         const sameStage = !ex?.stage || !nextEx.stage || nextEx.stage === ex.stage;
         return {
-          type: (nextEx.isTimed && !nextEx.isMinutes && sameStage) ? 'next-timed-exo' : 'next-manual-exo',
+          type: (nextEx.isTimed && !nextEx.isMinutes && !nextEx.isStopwatch && sameStage) ? 'next-timed-exo' : 'next-manual-exo',
           exIdx: i,
           sIdx: nextSIdx,
           ex: nextEx
@@ -1637,6 +1673,16 @@ import {
     }
 
     return { type: 'workout-done' };
+  }
+
+  function getExerciseBestScore(exerciseId) {
+    let best = 0;
+    allSets.forEach((st) => {
+      if (st.is_warmup || st.exercise_id !== exerciseId) return;
+      const v = Number(st.reps) || 0;
+      if (v > best) best = v;
+    });
+    return best;
   }
 
   function startTimedSet(exIdx, sIdx, options = {}) {
@@ -1649,11 +1695,74 @@ import {
     stopRestTimer();
     clearInterval(timedInterval);
 
+    const now = Date.now();
+    const banner = $('timedBanner');
+    const pauseBtn = $('btnTimedPause');
+    const stopBtn = $('btnTimedStop');
+    const skipBtn = $('btnTimedSkipPhase');
+
+    if (ex.isStopwatch) {
+      const prevBestSec = getExerciseBestScore(ex.exerciseId);
+      const steps = [
+        {
+          kind: 'prep',
+          badge: 'PRÊT · TEST MAX',
+          sub: 'En position — le chrono montant démarre dans 3 s...',
+          sec: 3,
+          speech: `${cleanSpeechName(ex.name)}. En place !`,
+          sound: 'prep'
+        },
+        {
+          kind: 'stopwatch',
+          badge: '🏆 CHRONO MAX',
+          sub: '',
+          sec: 0,
+          speech: 'Top, c’est parti ! Tiens jusqu’à l’échec technique.',
+          sound: 'go'
+        }
+      ];
+      activeTimedSet = {
+        standalone: null,
+        isStopwatch: true,
+        prevBestSec,
+        prAnnounced: false,
+        stopwatchStartTime: 0,
+        exIdx,
+        sIdx,
+        name: ex.name,
+        totalSets: 1,
+        steps,
+        stepIndex: 0,
+        phaseStartTime: now,
+        phaseEndTime: now + 3000,
+        paused: false,
+        pausedRemainingMs: 0,
+        lastTickSec: 3
+      };
+      banner.classList.remove('hidden', 'is-paused', 'is-pr');
+      document.body.classList.add('has-timed-banner');
+      if (pauseBtn) pauseBtn.classList.add('hidden');
+      if (stopBtn) stopBtn.textContent = 'Annuler';
+      if (skipBtn) {
+        skipBtn.textContent = 'Démarrer ▶';
+        skipBtn.classList.remove('og-btn-ok');
+        skipBtn.classList.add('og-btn-primary');
+      }
+      triggerStepFeedback(steps[0], ttsEnabled);
+      renderActiveWorkout();
+      if (options.scrollToCard) {
+        const cardEl = document.querySelector(`[data-exo-idx="${exIdx}"]`);
+        if (cardEl) cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      renderTimedBanner();
+      timedInterval = setInterval(tickTimedSet, 150);
+      return;
+    }
+
     const rawDuration = Math.max(1, parseInt(s.reps, 10) || ex.repMin || (ex.isMinutes ? 12 : 30));
     const durationSec = ex.isMinutes ? rawDuration * 60 : Math.max(5, rawDuration);
     const steps = buildTimedSteps(ex, sIdx, durationSec, options);
     const firstStep = steps[0];
-    const now = Date.now();
 
     activeTimedSet = {
       standalone: null,
@@ -1670,11 +1779,18 @@ import {
       lastTickSec: firstStep.sec <= 3 ? firstStep.sec : null
     };
 
-    const banner = $('timedBanner');
-    banner.classList.remove('hidden', 'is-paused');
+    banner.classList.remove('hidden', 'is-paused', 'is-pr');
     document.body.classList.add('has-timed-banner');
-    const pauseBtn = $('btnTimedPause');
-    if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
+    if (pauseBtn) {
+      pauseBtn.classList.remove('hidden');
+      pauseBtn.textContent = '⏸ Pause';
+    }
+    if (stopBtn) stopBtn.textContent = 'Stop';
+    if (skipBtn) {
+      skipBtn.textContent = 'Suivant ⏭';
+      skipBtn.classList.remove('og-btn-ok');
+      skipBtn.classList.add('og-btn-primary');
+    }
 
     triggerStepFeedback(firstStep, ttsEnabled);
     renderActiveWorkout();
@@ -1857,10 +1973,47 @@ import {
     }
   }
 
+  function finishStopwatchSet() {
+    if (!activeTimedSet || !activeTimedSet.isStopwatch) return;
+    const t = activeTimedSet;
+    const elapsedSec = t.stopwatchStartTime > 0
+      ? Math.max(1, Math.floor((Date.now() - t.stopwatchStartTime) / 1000))
+      : 1;
+    const ex = activeWorkout?.exercises[t.exIdx];
+    const s = ex?.sets[t.sIdx];
+    const prevBest = t.prevBestSec || 0;
+    const isNewPr = prevBest > 0 && elapsedSec > prevBest;
+    if (s) {
+      s.reps = String(elapsedSec);
+      s.done = true;
+      s.is_failure = true;
+      s.completed_at = new Date().toISOString();
+      if (isExerciseCompleted(ex)) ex.forceExpanded = false;
+      saveActiveWorkout();
+    }
+    stopTimedSet(false);
+    renderActiveWorkout();
+    playExerciseCompleteChime();
+    if (isNewPr) {
+      speakText(`Bravo ! Nouveau record : ${elapsedSec} secondes.`, ttsEnabled, 850);
+      showToast(`🏆 Nouveau record : ${formatDuration(elapsedSec)} (+${elapsedSec - prevBest}s) !`);
+    } else {
+      speakText(`Test terminé : ${elapsedSec} secondes.`, ttsEnabled, 850);
+      showToast(`✓ Test enregistré : ${formatDuration(elapsedSec)}`);
+    }
+    handlePostSetChecked(t.exIdx, t.sIdx);
+  }
+
   function advanceTimedPhase() {
     if (!activeTimedSet) return;
     const t = activeTimedSet;
     const now = Date.now();
+    const curStep = t.steps[t.stepIndex];
+
+    if (t.isStopwatch && curStep?.kind === 'stopwatch') {
+      finishStopwatchSet();
+      return;
+    }
 
     if (t.stepIndex + 1 < t.steps.length) {
       t.stepIndex++;
@@ -1869,10 +2022,15 @@ import {
       t.pausedRemainingMs = 0;
       t.lastTickSec = null;
       t.phaseStartTime = now;
-      t.phaseEndTime = now + nextStep.sec * 1000;
+      if (t.isStopwatch && nextStep.kind === 'stopwatch') {
+        t.stopwatchStartTime = now;
+        t.phaseEndTime = Infinity;
+      } else {
+        t.phaseEndTime = now + nextStep.sec * 1000;
+      }
       $('timedBanner').classList.remove('is-paused');
       const pauseBtn = $('btnTimedPause');
-      if (pauseBtn) pauseBtn.textContent = '⏸ Pause';
+      if (pauseBtn && !t.isStopwatch) pauseBtn.textContent = '⏸ Pause';
       triggerStepFeedback(nextStep, ttsEnabled);
       renderTimedBanner();
       return;
@@ -1885,8 +2043,47 @@ import {
     if (!activeTimedSet) return;
     const t = activeTimedSet;
     const now = Date.now();
-    const remainingMs = Math.max(0, t.phaseEndTime - now);
     const step = t.steps[t.stepIndex];
+    const banner = $('timedBanner');
+
+    if (t.isStopwatch && step?.kind === 'stopwatch') {
+      const elapsedSec = Math.max(0, Math.floor((now - t.stopwatchStartTime) / 1000));
+      const prevBest = t.prevBestSec || 0;
+      if (prevBest > 0 && elapsedSec > prevBest && !t.prAnnounced) {
+        t.prAnnounced = true;
+        playExerciseCompleteChime();
+        speakText('Nouveau record !', ttsEnabled, 650);
+      }
+      banner.classList.remove('is-transition', 'is-paused');
+      banner.classList.toggle('is-pr', t.prAnnounced);
+      $('timedPhaseBadge').textContent = t.prAnnounced ? '🏆 NOUVEAU RECORD !' : '🏆 CHRONO MAX';
+      $('timedExoName').textContent = t.name;
+      $('timedClockDisplay').textContent = formatDuration(elapsedSec);
+      const spec = PERF_TESTS_CATALOG.find((c) => c.id === activeWorkout?.exercises[t.exIdx]?.exerciseId);
+      const targetRef = prevBest > 0 ? prevBest : (spec?.bronze || 60);
+      $('timedProgressFill').style.width = `${Math.min(100, Math.round((elapsedSec / Math.max(1, targetRef)) * 100))}%`;
+      if (prevBest > 0) {
+        $('timedSubLabel').textContent = t.prAnnounced
+          ? `🎉 Record battu (+${elapsedSec - prevBest}s) ! Tiens propre.`
+          : `Record à battre : ${formatDuration(prevBest)} (encore ${Math.max(0, prevBest - elapsedSec)}s)`;
+      } else {
+        $('timedSubLabel').textContent = `Premier test de référence — cible Bronze : ${formatDuration(spec?.bronze || 60)}`;
+      }
+      const nextEl = $('timedNextLabel');
+      if (nextEl) {
+        nextEl.textContent = 'Appuyez sur Stop & Enregistrer à l’échec technique';
+        nextEl.classList.remove('hidden');
+      }
+      const skipBtn = $('btnTimedSkipPhase');
+      if (skipBtn) {
+        skipBtn.textContent = `⏹ Stop & Enregistrer (${elapsedSec}s)`;
+        skipBtn.classList.remove('og-btn-primary');
+        skipBtn.classList.add('og-btn-ok');
+      }
+      return;
+    }
+
+    const remainingMs = Math.max(0, t.phaseEndTime - now);
     const totalMs = Math.max(1000, t.phaseEndTime - t.phaseStartTime);
     const pct = Math.min(100, Math.max(0, Math.round(((totalMs - remainingMs) / totalMs) * 100)));
     const secLeft = Math.ceil(remainingMs / 1000);
@@ -1896,9 +2093,9 @@ import {
       playCountdownTick(secLeft);
     }
 
-    const banner = $('timedBanner');
     const isTrans = step.kind === 'prep' || step.kind === 'transition' || step.kind === 'rest' || step.kind === 'switch';
     banner.classList.toggle('is-transition', isTrans);
+    banner.classList.remove('is-pr');
 
     $('timedPhaseBadge').textContent = step.badge || 'EN COURS';
     $('timedExoName').textContent = t.totalSets > 1
@@ -1911,7 +2108,11 @@ import {
     const nextEl = $('timedNextLabel');
     if (nextEl) {
       let nextTxt = '';
-      if (t.standalone) {
+      if (t.isStopwatch) {
+        nextTxt = t.prevBestSec > 0
+          ? `Record à battre : ${formatDuration(t.prevBestSec)}`
+          : 'Chrono montant automatique après le décompte';
+      } else if (t.standalone) {
         const nextStep = t.steps[t.stepIndex + 1];
         nextTxt = nextStep
           ? `🔁 Étape suivante : ${nextStep.badge} (${nextStep.sec}s)`
@@ -1937,7 +2138,22 @@ import {
     if (!activeTimedSet || activeTimedSet.paused) return;
     const t = activeTimedSet;
     const now = Date.now();
+    const curStep = t.steps[t.stepIndex];
+    if (t.isStopwatch && curStep?.kind === 'stopwatch') {
+      renderTimedBanner();
+      return;
+    }
     if (now >= t.phaseEndTime) {
+      if (t.isStopwatch) {
+        t.stepIndex = 1;
+        t.stopwatchStartTime = now;
+        t.phaseStartTime = now;
+        t.phaseEndTime = Infinity;
+        t.lastTickSec = null;
+        triggerStepFeedback(t.steps[1], ttsEnabled);
+        renderTimedBanner();
+        return;
+      }
       const result = advanceTimedStateForElapsed(t, now);
       if (result.completed) {
         completeCurrentTimedSet();
@@ -1957,7 +2173,20 @@ import {
     const banner = $('timedBanner');
     if (banner) {
       banner.classList.add('hidden');
-      banner.classList.remove('is-transition', 'is-paused');
+      banner.classList.remove('is-transition', 'is-paused', 'is-pr');
+    }
+    const pauseBtn = $('btnTimedPause');
+    if (pauseBtn) {
+      pauseBtn.classList.remove('hidden');
+      pauseBtn.textContent = '⏸ Pause';
+    }
+    const stopBtn = $('btnTimedStop');
+    if (stopBtn) stopBtn.textContent = 'Stop';
+    const skipBtn = $('btnTimedSkipPhase');
+    if (skipBtn) {
+      skipBtn.textContent = 'Suivant ⏭';
+      skipBtn.classList.remove('og-btn-ok');
+      skipBtn.classList.add('og-btn-primary');
     }
     document.body.classList.remove('has-timed-banner');
     if (cancelSpeechFlag) cancelSpeech();
@@ -2030,7 +2259,7 @@ import {
           set_number: setNum,
           weight_kg: parseFloat(s.weight_kg) || 0,
           reps: parseInt(s.reps, 10) || 0,
-          is_failure: 0,
+          is_failure: (s.is_failure || ex.isMaxTest) ? 1 : 0,
           is_warmup: s.warmup ? 1 : 0,
           created_at: toIsoUtc(s.completed_at, endedAt)
         });
@@ -2420,6 +2649,7 @@ import {
 
     renderExerciseProgression(selectedStatsExoId);
     renderPrSummaryTable(allExos);
+    renderPerformanceTestsCard();
     renderLongevityCard();
     renderSymmetryCard();
     renderAnatomyCard();
@@ -2490,6 +2720,19 @@ import {
         `;
       }
     }
+  }
+
+  function renderPerformanceTestsCard() {
+    const bodyEl = $('statsPerfTestsBody');
+    const subEl = $('statsPerfTestsSub');
+    if (!bodyEl) return;
+    const summary = computePerformanceTestsSummary(sessions, allSets);
+    if (subEl) {
+      subEl.textContent = summary.testedCount > 0
+        ? `${summary.testedCount}/${summary.totalCount} testés • ${summary.goldCount} palier${summary.goldCount > 1 ? 's' : ''} Or • Touchez un test pour sa courbe`
+        : '1 test max zappable par séance Maison • Touchez un test pour sa courbe';
+    }
+    bodyEl.innerHTML = buildPerformanceTestsHtml(summary);
   }
 
   function renderLongevityCard() {
@@ -4146,7 +4389,11 @@ import {
         ex.hasWeight = Boolean(resolved.hasWeight);
         ex.fixedWeight = Boolean(resolved.fixedWeight);
         ex.noProgress = Boolean(resolved.noProgress);
+        ex.isMaxTest = Boolean(resolved.isMaxTest);
+        ex.isStopwatch = Boolean(resolved.isStopwatch);
+        ex.keepInRush = Boolean(basePlanExo?.keepInRush || ex.keepInRush);
         ex.rotatedFromLabel = null;
+        ex.adaptedReason = null;
 
         const prevData = getPreviousExerciseData(sessions, allSets, plans, resolved.id);
         ex.advice = prevData.advice;
@@ -4871,6 +5118,9 @@ import {
           if (prev.noProgress !== undefined) obj.noProgress = prev.noProgress;
           if (prev.fixedWeight !== undefined) obj.fixedWeight = prev.fixedWeight;
           if (prev.maxSec !== undefined) obj.maxSec = prev.maxSec;
+          if (prev.isMaxTest !== undefined) obj.isMaxTest = prev.isMaxTest;
+          if (prev.isStopwatch !== undefined) obj.isStopwatch = prev.isStopwatch;
+          if (prev.keepInRush !== undefined) obj.keepInRush = prev.keepInRush;
           plan.exercises[idx] = obj;
         }
       }
@@ -4900,6 +5150,18 @@ import {
       const regId = part.dataset.muscleRegion;
       selectedAnatomyRegion = selectedAnatomyRegion === regId ? null : regId;
       renderAnatomyCard();
+    });
+    $('statsPerfTestsBody')?.addEventListener('click', (e) => {
+      const tile = e.target.closest('[data-open-perf-exo]');
+      if (!tile) return;
+      const targetId = tile.dataset.openPerfExo;
+      if (!targetId) return;
+      statsSubTab = 'charges';
+      statsScope = 'M';
+      selectedStatsExoId = targetId;
+      selectedChartPointIdx = null;
+      renderStatsView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
     document.querySelectorAll('#statsScopeBar .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {

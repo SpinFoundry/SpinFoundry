@@ -9,6 +9,8 @@ import {
   BUREAU_PAUSE_ROUTINE,
   CARDIO_LIBRE_CATALOG,
   LONGEVITY_TESTS_CATALOG,
+  PERF_TESTS_CATALOG,
+  PERF_TEST_IDS,
   cloneDefaultPlans,
   hydratePlanDefaults,
   mergeExerciseVariant,
@@ -33,6 +35,7 @@ import {
   formatMonthlyReportText,
   getLocalCalendarDaysBetween,
   evaluateLongevitySnapshot,
+  computePerformanceTestsSummary,
   computeSymmetrySummary,
   computeAnatomyMapData
 } from '../js/engine.js';
@@ -47,7 +50,8 @@ import {
   buildDonutHtml,
   buildWeekdaysSvgHtml,
   buildMuscleRadarSvg,
-  buildAnatomyBodySvg
+  buildAnatomyBodySvg,
+  buildPerformanceTestsHtml
 } from '../js/charts.js';
 
 import {
@@ -100,18 +104,31 @@ test('plans.js — Hip Thrust ordered before Leg Ext/Curl, Ext Rot in Socle, Dip
   assert.equal(resolvedNeutral.isAssisted, false);
 });
 
-test('plans.js — hydratePlanDefaults migrates Maison to v6 (22 cards, 4 auto-rotating slots, KB Bottoms-Up Hold) & respects user deletions', () => {
+test('plans.js — hydratePlanDefaults migrates Maison to v7 (23 cards incl. #5 TEST PERF, 4+1 rotating slots) & respects user deletions', () => {
   const plans = cloneDefaultPlans();
   hydratePlanDefaults(plans);
-  assert.equal(plans.migrationVersion, 6);
+  assert.equal(plans.migrationVersion, 7);
 
   const calf = plans.B.exercises.find((e) => e.id === 'b_calf_raise_opt');
   assert.ok(calf, 'Machine mollets must exist in Séance B');
   assert.equal(calf.priority, 'Option');
   assert.equal(calf.chain, 'jambes');
 
-  // Rationalized Séance Maison: 22 cards total (2 warmup + 13 active + 7 decompression)
-  assert.equal(plans.M.exercises.length, 22);
+  // Rationalized Séance Maison: 23 cards total (2 warmup + 14 active incl. #5 TEST PERF + 7 decompression)
+  assert.equal(plans.M.exercises.length, 23);
+  assert.equal(PERF_TESTS_CATALOG.length, 3);
+  assert.equal(PERF_TEST_IDS.has('m_test_pushups_max'), true);
+
+  // Slot #5 · TEST right after #4 KB Halo
+  const haloIdx = plans.M.exercises.findIndex((e) => e.id === 'm_05_kb_halo');
+  const testIdx = plans.M.exercises.findIndex((e) => e.id === 'm_test_pushups_max');
+  assert.ok(haloIdx >= 0 && testIdx === haloIdx + 1, '#5 TEST PERF must sit right after #4 KB Halo');
+  const testSlot = plans.M.exercises[testIdx];
+  assert.equal(testSlot.priority, 'Option');
+  assert.equal(testSlot.keepInRush, true);
+  assert.equal(testSlot.isMaxTest, true);
+  assert.equal(testSlot.autoRotateVariants, true);
+  assert.deepEqual(testSlot.variants.map((v) => v.id), ['m_test_pushups_max', 'm_test_wall_sit_max', 'm_test_plank_max']);
 
   // Slot #1: Band Pull-Apart horizontal <-> diagonale (X)
   const bandSlot = plans.M.exercises.find((e) => e.id === 'm_01_band_pull_apart');
@@ -172,14 +189,23 @@ test('plans.js — hydratePlanDefaults migrates Maison to v6 (22 cards, 4 auto-r
     { id: 'm_custom_test', name: 'Exo perso Maison', chain: 'gainage', sets: 2, repMin: 10, repMax: 12, restSec: 30 }
   ];
   hydratePlanDefaults(plansV5);
-  assert.equal(plansV5.migrationVersion, 6);
+  assert.equal(plansV5.migrationVersion, 7);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_03_pull_apart_x'), false);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_10_fire_hydrant'), false);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_11b_crow_pose'), false);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_12c_lsit'), false);
   assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_custom_test'), 'Custom user exercise must be preserved');
   assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_05_kb_halo' && e.variants.some((v) => v.id === 'm_05b_kb_bottoms_up_hold')));
+  assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_test_pushups_max'), 'v5->v7 migration must insert #5 TEST PERF');
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_06_cossack_squat'), false, 'Deleted slot must stay omitted');
+
+  // Incremental migration from v6 inserts #5 TEST PERF right after #4 KB Halo
+  const plansV6 = cloneDefaultPlans();
+  plansV6.migrationVersion = 6;
+  plansV6.M.exercises = plansV6.M.exercises.filter((e) => e.id !== 'm_test_pushups_max');
+  hydratePlanDefaults(plansV6);
+  assert.equal(plansV6.migrationVersion, 7);
+  assert.equal(plansV6.M.exercises.findIndex((e) => e.id === 'm_test_pushups_max'), plansV6.M.exercises.findIndex((e) => e.id === 'm_05_kb_halo') + 1);
 
   const thor = plans.M.exercises.find((e) => e.id === 'm_18_thoracic_ext');
   assert.equal(thor.priority, 'Socle');
@@ -187,9 +213,9 @@ test('plans.js — hydratePlanDefaults migrates Maison to v6 (22 cards, 4 auto-r
   assert.ok(CARDIO_LIBRE_CATALOG.some((c) => c.id === 'cardio_libre_vo2_z5'));
   assert.equal(LONGEVITY_TESTS_CATALOG.length, 6);
 
-  // User deletes Hip Thrust, Machine mollets, Pont fessier, Dead Bug and Skill slot deliberately at v6
+  // User deletes Hip Thrust, Machine mollets, Pont fessier, Dead Bug, Skill slot and #5 TEST PERF deliberately at v7
   plans.B.exercises = plans.B.exercises.filter((e) => e.id !== 'b_hip_thrust_opt' && e.id !== 'b_calf_raise_opt');
-  plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge' && e.id !== 'm_09c_dead_bug' && e.id !== 'm_12b_pseudo_planche_lean');
+  plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge' && e.id !== 'm_09c_dead_bug' && e.id !== 'm_12b_pseudo_planche_lean' && e.id !== 'm_test_pushups_max');
 
   hydratePlanDefaults(plans);
   assert.equal(plans.B.exercises.some((e) => e.id === 'b_hip_thrust_opt'), false);
@@ -197,6 +223,7 @@ test('plans.js — hydratePlanDefaults migrates Maison to v6 (22 cards, 4 auto-r
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_09b_glute_bridge'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_09c_dead_bug'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_12b_pseudo_planche_lean'), false);
+  assert.equal(plans.M.exercises.some((e) => e.id === 'm_test_pushups_max'), false);
 });
 
 test('plans.js — pickInitialVariant rotates autoRotateVariants slots and leaves gym slots fixed', () => {
@@ -255,6 +282,72 @@ test('plans.js — pickInitialVariant rotates autoRotateVariants slots and leave
   assert.equal(merged.id, 'm_05b_kb_bottoms_up_hold');
   assert.equal(merged.isTimed, true);
   assert.equal(merged.maxSec, 45);
+});
+
+test('perf tests (#5 TEST PERF) — fatigue-aware rotation, overload alerts, progression PR, summary & SVG sparklines', () => {
+  const plans = cloneDefaultPlans();
+  const testSlot = plans.M.exercises.find((e) => e.id === 'm_test_pushups_max');
+  const now = new Date('2026-12-30T10:00:00Z').getTime();
+
+  // 1. Fresh state rotates strictly: Pompes -> Chaise -> Planche -> Pompes
+  const freshCtx = buildOverloadContext([], [], plans, now);
+  const s1 = { id: 'pt1', name: 'Maison', started_at: new Date(now - 5 * 86400e3).toISOString(), ended_at: new Date(now - 5 * 86400e3).toISOString(), notes: JSON.stringify({ plan: 'M' }) };
+  const s2 = { id: 'pt2', name: 'Maison', started_at: new Date(now - 2 * 86400e3).toISOString(), ended_at: new Date(now - 2 * 86400e3).toISOString(), notes: JSON.stringify({ plan: 'M' }) };
+  assert.equal(pickInitialVariant(testSlot, [], [], freshCtx).variant.id, 'm_test_pushups_max');
+  assert.equal(pickInitialVariant(testSlot, [s1], [{ session_id: 'pt1', exercise_id: 'm_test_pushups_max', is_warmup: 0, reps: 25, created_at: s1.ended_at }], freshCtx).variant.id, 'm_test_wall_sit_max');
+  assert.equal(pickInitialVariant(testSlot, [s1, s2], [
+    { session_id: 'pt1', exercise_id: 'm_test_pushups_max', is_warmup: 0, reps: 25, created_at: s1.ended_at },
+    { session_id: 'pt2', exercise_id: 'm_test_wall_sit_max', is_warmup: 0, reps: 90, created_at: s2.ended_at }
+  ], freshCtx).variant.id, 'm_test_plank_max');
+
+  // 2. Fatigue-aware smart rotation: Gym Dips 18h ago -> skips Pompes max -> picks Chaise max
+  const sGymShoulder = { id: 'gs1', name: 'Séance B', started_at: new Date(now - 19 * 3600e3).toISOString(), ended_at: new Date(now - 18 * 3600e3).toISOString(), notes: JSON.stringify({ plan: 'B' }) };
+  const ctxShoulder = buildOverloadContext([sGymShoulder], [{ id: 'g1', session_id: 'gs1', exercise_id: 'b_assisted_dip', weight_kg: 20, reps: 10, is_warmup: 0, created_at: sGymShoulder.ended_at }], plans, now);
+  const adapted = pickInitialVariant(testSlot, [], [], ctxShoulder);
+  assert.equal(adapted.variant.id, 'm_test_wall_sit_max');
+  assert.ok(adapted.adaptedReason && adapted.adaptedReason.includes('Pompes'));
+
+  // 3. Overload alert when user manually forces Pompes max after Dips (< 36h)
+  const forcedAlert = computeExerciseOverloadAlert(ctxShoulder, 'm_test_pushups_max', findPlanExercise(plans, 'm_test_pushups_max'));
+  assert.ok(forcedAlert);
+  assert.equal(forcedAlert.suggestedVariantId, 'm_test_plank_max');
+  assert.equal(forcedAlert.suggestSkip, true);
+
+  // 4. Both Pecs & Legs < 36h -> adapts to Planche max
+  const sGymBoth = { id: 'gs2', name: 'Séance A', started_at: new Date(now - 19 * 3600e3).toISOString(), ended_at: new Date(now - 18 * 3600e3).toISOString(), notes: JSON.stringify({ plan: 'A' }) };
+  const ctxBoth = buildOverloadContext([sGymBoth], [
+    { id: 'gb1', session_id: 'gs2', exercise_id: 'a_incline_press', weight_kg: 50, reps: 10, is_warmup: 0, created_at: sGymBoth.ended_at },
+    { id: 'gb2', session_id: 'gs2', exercise_id: 'a_leg_press', weight_kg: 120, reps: 10, is_warmup: 0, created_at: sGymBoth.ended_at }
+  ], plans, now);
+  assert.equal(pickInitialVariant(testSlot, [], [], ctxBoth).variant.id, 'm_test_plank_max');
+
+  // 5. Progression PR advice + summary + SVG card HTML + anatomy mapping
+  const testSets = [
+    { id: 't1', session_id: 'pt1', exercise_id: 'm_test_pushups_max', set_number: 1, weight_kg: 0, reps: 30, is_warmup: 0, created_at: s1.ended_at },
+    { id: 't2', session_id: 'pt2', exercise_id: 'm_test_pushups_max', set_number: 1, weight_kg: 0, reps: 34, is_warmup: 0, created_at: s2.ended_at },
+    { id: 't3', session_id: 'pt2', exercise_id: 'm_test_wall_sit_max', set_number: 1, weight_kg: 0, reps: 125, is_warmup: 0, created_at: s2.ended_at }
+  ];
+  const adv = analyzeExerciseProgression([s1, s2], testSets, plans, 'm_test_pushups_max');
+  assert.equal(adv.status, 'Test PR');
+  assert.equal(adv.showBanner, false);
+  assert.equal(adv.prevBest, 34);
+  assert.ok(adv.reason.includes('40 reps'));
+
+  const sum = computePerformanceTestsSummary([s1, s2], testSets);
+  assert.equal(sum.testedCount, 2);
+  assert.equal(sum.goldCount, 1);
+  const pushups = sum.tests.find((t) => t.id === 'm_test_pushups_max');
+  assert.equal(pushups.pr, 34);
+  assert.equal(pushups.delta, 4);
+  assert.equal(pushups.tier, 'silver');
+  const wallSit = sum.tests.find((t) => t.id === 'm_test_wall_sit_max');
+  assert.equal(wallSit.tier, 'gold');
+
+  const html = buildPerformanceTestsHtml(sum);
+  assert.ok(html.includes('data-open-perf-exo="m_test_pushups_max"') && html.includes('<svg') && html.includes('2m05'));
+
+  const an = computeAnatomyMapData([s2], testSets, plans, { period: 'all', scope: 'all', nowMs: now });
+  assert.ok(an.byId.chest.volumeSets >= 1 && an.byId.triceps.volumeSets >= 0.7);
 });
 
 test('plans.js — safety guardrails flags (noProgress, fixedWeight, maxSec)', () => {

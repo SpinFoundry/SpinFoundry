@@ -295,3 +295,96 @@ export function buildAnatomyBodySvg(anatomyData, mode = 'volume', selectedRegion
     </svg>
   `;
 }
+
+function fmtPerfVal(val, isTimed) {
+  if (val === null || val === undefined) return '—';
+  const n = Math.round(Number(val) || 0);
+  if (isTimed) {
+    if (n >= 60) {
+      const m = Math.floor(n / 60);
+      const r = n % 60;
+      return `${m}m${String(r).padStart(2, '0')}`;
+    }
+    return `${n}s`;
+  }
+  return `${n} reps`;
+}
+
+export function buildPerformanceTestsHtml(summary) {
+  const tests = summary?.tests || [];
+  if (!tests.length) return '';
+
+  const tierBadge = (tier) => {
+    if (tier === 'gold') return '<span class="og-badge og-badge-test-gold">🏆 Or</span>';
+    if (tier === 'silver') return '<span class="og-badge og-badge-test-silver">🥈 Argent</span>';
+    if (tier === 'bronze') return '<span class="og-badge og-badge-test-bronze">🥉 Bronze</span>';
+    if (tier === 'base') return '<span class="og-badge">En cours</span>';
+    return '<span class="og-badge">À tester</span>';
+  };
+
+  const buildSparkSvg = (pts, strokeCol) => {
+    if (!Array.isArray(pts) || pts.length < 2) return '';
+    const slice = pts.slice(-10);
+    const vals = slice.map((p) => Number(p.value) || 0);
+    const minV = Math.min(...vals);
+    const maxV = Math.max(...vals);
+    const span = Math.max(1, maxV - minV);
+    const W = 120;
+    const H = 26;
+    const pad = 4;
+    const coords = vals.map((v, i) => {
+      const x = pad + (i / (vals.length - 1)) * (W - pad * 2);
+      const y = H - pad - ((v - minV) / span) * (H - pad * 2);
+      return [Number(x.toFixed(1)), Number(y.toFixed(1))];
+    });
+    const poly = coords.map((c) => c.join(',')).join(' ');
+    const last = coords[coords.length - 1];
+    return `
+      <svg class="perf-test-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+        <polyline fill="none" stroke="${strokeCol}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${poly}" />
+        <circle cx="${last[0]}" cy="${last[1]}" r="2.8" fill="${strokeCol}" />
+      </svg>
+    `;
+  };
+
+  return `
+    <div class="perf-tests-grid">
+      ${tests.map((t) => {
+        const stroke = t.tier === 'gold'
+          ? '#eab308'
+          : (t.tier === 'silver' ? '#94a3b8' : (t.tier === 'bronze' ? '#f97316' : 'var(--accent)'));
+        const deltaStr = t.delta === null
+          ? ''
+          : (t.delta > 0
+              ? ` <span style="color:var(--ok);font-weight:700;">(+${t.isTimed ? `${t.delta}s` : t.delta})</span>`
+              : (t.delta < 0
+                  ? ` <span style="color:var(--warn);font-weight:700;">(${t.isTimed ? `${t.delta}s` : t.delta})</span>`
+                  : ' <span style="color:var(--text-muted);">(=)</span>'));
+        const lastLine = t.latest !== null
+          ? `Dernier : ${esc(fmtPerfVal(t.latest, t.isTimed))}${deltaStr}`
+          : 'Aucun essai enregistré';
+        const tierTicks = t.isTimed
+          ? `${fmtPerfVal(t.bronze, true)} · ${fmtPerfVal(t.silver, true)} · ${fmtPerfVal(t.gold, true)}+`
+          : `${t.bronze} · ${t.silver} · ${t.gold}+`;
+        return `
+          <button type="button" class="perf-test-tile lvl-${esc(t.tier)}" data-open-perf-exo="${esc(t.id)}">
+            <div class="flex-between" style="gap:6px;width:100%;">
+              <span style="font-size:12.5px;font-weight:800;color:var(--text);text-align:left;">${esc(t.shortTitle)}</span>
+              ${tierBadge(t.tier)}
+            </div>
+            <div class="perf-test-val tabular">${esc(fmtPerfVal(t.pr, t.isTimed))}</div>
+            <div class="og-label-sm" style="text-align:left;">${lastLine}</div>
+            ${buildSparkSvg(t.points, stroke)}
+            <div class="perf-tier-bar">
+              <div class="perf-tier-fill" style="width:${t.progressPct}%;background:${stroke};"></div>
+            </div>
+            <div class="og-label-sm" style="font-size:10px;text-align:left;width:100%;display:flex;justify-content:space-between;">
+              <span>Paliers : ${esc(tierTicks)}</span>
+              <span style="color:var(--accent);font-weight:700;">Courbe →</span>
+            </div>
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+}

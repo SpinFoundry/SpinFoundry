@@ -8,7 +8,10 @@ import {
   formatCardioSummary,
   getCardioSetBpm,
   parseSessionMeta,
-  LONGEVITY_TESTS_CATALOG
+  LONGEVITY_TESTS_CATALOG,
+  PERF_TESTS_CATALOG,
+  PERF_TEST_IDS,
+  formatDuration
 } from './plans.js';
 
 let userBodyweightKg = 90;
@@ -161,6 +164,22 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
   };
   const hist = Array.isArray(precomputedHist) ? precomputedHist : getExerciseSessionHistory(sessions, allSets, exerciseId);
   if (!hist.length) {
+    if (ex.isMaxTest) {
+      return {
+        status: 'Premier test',
+        badgeType: 'accent',
+        showBanner: false,
+        title: '',
+        reason: 'Premier test de référence — 1 série max à l’échec technique propre.',
+        actionLabel: '',
+        suggestedWeight: null,
+        suggestedReps: ex.defaultReps || 15,
+        prevBest: 0,
+        stepKg: 0,
+        trendPerMonth: null,
+        daysSinceLast: null
+      };
+    }
     return {
       status: ex.noProgress ? 'Mobilité' : 'Nouveau',
       badgeType: 'accent',
@@ -204,6 +223,39 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
       actionLabel: '',
       suggestedWeight: 0,
       suggestedReps: ex.defaultReps || ex.repMin || 60,
+      stepKg: 0,
+      trendPerMonth: null,
+      daysSinceLast
+    };
+  }
+
+  if (ex.isMaxTest) {
+    const spec = PERF_TESTS_CATALOG.find((t) => t.id === exerciseId);
+    const fmtScore = (val) => {
+      if (ex.isTimed) return val >= 60 ? formatDuration(val) : `${val}s`;
+      return `${val} reps`;
+    };
+    const allScores = [];
+    hist.forEach((entry) => entry.sets.forEach((s) => allScores.push(Number(s.reps) || 0)));
+    const bestVal = allScores.length ? Math.max(...allScores) : 0;
+    const lastVal = Math.max(...lastSets.map((s) => Number(s.reps) || 0));
+    let tierTxt = '';
+    if (spec) {
+      if (bestVal >= spec.gold) tierTxt = ' • 🏆 Palier Or atteint !';
+      else if (bestVal >= spec.silver) tierTxt = ` • Cible Or : ${fmtScore(spec.gold)}`;
+      else if (bestVal >= spec.bronze) tierTxt = ` • Cible Argent : ${fmtScore(spec.silver)}`;
+      else tierTxt = ` • Cible Bronze : ${fmtScore(spec.bronze)}`;
+    }
+    return {
+      status: 'Test PR',
+      badgeType: 'accent',
+      showBanner: false,
+      title: '',
+      reason: `Record (PR) : ${fmtScore(bestVal)} • Dernier : ${fmtScore(lastVal)}${tierTxt}`,
+      actionLabel: '',
+      suggestedWeight: null,
+      suggestedReps: bestVal || ex.defaultReps || 15,
+      prevBest: bestVal,
       stepKg: 0,
       trendPerMonth: null,
       daysSinceLast
@@ -1537,7 +1589,8 @@ const SHOULDER_HIGH_IDS = new Set([
   'lib_shoulder_press',
   'b_plank_pull',
   'm_11b_crow_pose',
-  'm_12b_pseudo_planche_lean'
+  'm_12b_pseudo_planche_lean',
+  'm_test_pushups_max'
 ]);
 const SHOULDER_PAIN_WATCH_IDS = new Set([
   ...SHOULDER_HIGH_IDS,
@@ -1575,6 +1628,8 @@ const L5S1_PAIN_WATCH_IDS = new Set([
   'm_09c_dead_bug',
   'm_12b_pseudo_planche_lean',
   'm_12c_lsit',
+  'm_test_wall_sit_max',
+  'm_test_plank_max',
   'm_17_elephant_walk'
 ]);
 const WRIST_HEAVY_IDS = new Set([
@@ -1593,7 +1648,8 @@ const FOREARM_GRIP_IDS = new Set([
 ]);
 const MAISON_LEVERAGE_IDS = new Set([
   'm_11b_crow_pose',
-  'm_12b_pseudo_planche_lean'
+  'm_12b_pseudo_planche_lean',
+  'm_test_pushups_max'
 ]);
 const CHAIN_SHORT_FR = {
   poussee: 'Poussée',
@@ -1816,6 +1872,75 @@ export function computeExerciseOverloadAlert(ctx, exerciseId, planExo = null) {
   }
 
   // 1. Recent joint pain in last 10 days (highest priority)
+  if (PERF_TEST_IDS.has(exerciseId)) {
+    if (exerciseId === 'm_test_pushups_max') {
+      if (ctx.shoulderHigh.recentPain) {
+        const p = ctx.shoulderHigh.recentPain;
+        const when = p.daysAgo === 0 ? "aujourd'hui" : `il y a ${p.daysAgo} j`;
+        return {
+          severity: 'danger',
+          zone: 'shoulder',
+          title: 'Vigilance Épaule droite (Test Pompes)',
+          reason: `Gêne épaule signalée ${when} (${p.exoName}) — basculez sur Planche max ou passez ce test aujourd’hui.`,
+          suggestedVariantId: ctx.l5s1Heavy.recentPain ? null : 'm_test_plank_max',
+          suggestSkip: true
+        };
+      }
+      if (ctx.shoulderHigh.lastHours !== null && ctx.shoulderHigh.lastHours < 36) {
+        const hTxt = fmtHoursShort(ctx.shoulderHigh.lastHours);
+        return {
+          severity: ctx.shoulderHigh.lastHours < 24 ? 'danger' : 'warn',
+          zone: 'shoulder',
+          title: `Pecs/Épaule chargés il y a ${hTxt}`,
+          reason: `Test Pompes moins fiable après ${ctx.shoulderHigh.lastExoName} — basculez sur Planche max ou passez.`,
+          suggestedVariantId: ctx.l5s1Heavy.recentPain ? null : 'm_test_plank_max',
+          suggestSkip: true
+        };
+      }
+    }
+    if (exerciseId === 'm_test_wall_sit_max') {
+      if (ctx.l5s1Heavy.recentPain) {
+        const p = ctx.l5s1Heavy.recentPain;
+        const when = p.daysAgo === 0 ? "aujourd'hui" : `il y a ${p.daysAgo} j`;
+        return {
+          severity: 'danger',
+          zone: 'l5s1',
+          title: 'Vigilance L5-S1 (Test Chaise)',
+          reason: `Gêne signalée ${when} (${p.exoName}) — passez ce test max aujourd’hui.`,
+          suggestedVariantId: null,
+          suggestSkip: true
+        };
+      }
+      if (ctx.l5s1Heavy.lastHours !== null && ctx.l5s1Heavy.lastHours < 36) {
+        const hTxt = fmtHoursShort(ctx.l5s1Heavy.lastHours);
+        const alt = (ctx.shoulderHigh.lastHours !== null && ctx.shoulderHigh.lastHours < 36) || ctx.shoulderHigh.recentPain
+          ? 'm_test_plank_max'
+          : 'm_test_pushups_max';
+        return {
+          severity: ctx.l5s1Heavy.lastHours < 24 ? 'danger' : 'warn',
+          zone: 'l5s1',
+          title: `Jambes / L5-S1 chargés il y a ${hTxt}`,
+          reason: `Test Chaise moins fiable après ${ctx.l5s1Heavy.lastExoName} — basculez sur ${alt === 'm_test_plank_max' ? 'Planche max' : 'Pompes max'} ou passez.`,
+          suggestedVariantId: alt,
+          suggestSkip: true
+        };
+      }
+    }
+    if (exerciseId === 'm_test_plank_max' && ctx.l5s1Heavy.recentPain) {
+      const p = ctx.l5s1Heavy.recentPain;
+      const when = p.daysAgo === 0 ? "aujourd'hui" : `il y a ${p.daysAgo} j`;
+      return {
+        severity: 'danger',
+        zone: 'l5s1',
+        title: 'Vigilance L5-S1 (Test Planche)',
+        reason: `Gêne lombaire signalée ${when} (${p.exoName}) — passez le test max aujourd’hui.`,
+        suggestedVariantId: null,
+        suggestSkip: true
+      };
+    }
+    return null;
+  }
+
   if (isShoulderSensitive && ctx.shoulderHigh.recentPain) {
     const p = ctx.shoulderHigh.recentPain;
     const when = p.daysAgo === 0 ? "aujourd'hui" : `il y a ${p.daysAgo} j`;
@@ -2396,6 +2521,80 @@ export function evaluateLongevitySnapshot(latestEntry, bodyweightKg = userBodywe
 }
 
 /**
+ * Summarizes Maison Performance Tests (Push-ups max, Wall Sit max, Plank max):
+ * all-time PR, latest score, delta vs previous attempt, benchmark tier & sparkline series.
+ */
+export function computePerformanceTestsSummary(sessions, allSets) {
+  let testedCount = 0;
+  let goldCount = 0;
+
+  const tests = PERF_TESTS_CATALOG.map((spec) => {
+    const hist = getExerciseSessionHistory(sessions, allSets, spec.id);
+    const points = hist.map((entry) => ({
+      date: entry.session.started_at,
+      value: Math.max(...entry.sets.map((s) => Number(s.reps) || 0))
+    }));
+    if (!points.length) {
+      return {
+        ...spec,
+        points: [],
+        count: 0,
+        pr: null,
+        latest: null,
+        latestDate: null,
+        prev: null,
+        delta: null,
+        tier: 'empty',
+        nextTarget: spec.bronze,
+        progressPct: 0
+      };
+    }
+    testedCount++;
+    const pr = Math.max(...points.map((p) => p.value));
+    const latest = points[points.length - 1].value;
+    const latestDate = points[points.length - 1].date;
+    const prev = points.length >= 2 ? points[points.length - 2].value : null;
+    const delta = prev !== null ? latest - prev : null;
+
+    let tier = 'base';
+    let nextTarget = spec.bronze;
+    if (pr >= spec.gold) {
+      tier = 'gold';
+      nextTarget = spec.gold;
+      goldCount++;
+    } else if (pr >= spec.silver) {
+      tier = 'silver';
+      nextTarget = spec.gold;
+    } else if (pr >= spec.bronze) {
+      tier = 'bronze';
+      nextTarget = spec.silver;
+    }
+    const progressPct = Math.min(100, Math.round((pr / spec.gold) * 100));
+
+    return {
+      ...spec,
+      points,
+      count: points.length,
+      pr,
+      latest,
+      latestDate,
+      prev,
+      delta,
+      tier,
+      nextTarget,
+      progressPct
+    };
+  });
+
+  return {
+    tests,
+    testedCount,
+    goldCount,
+    totalCount: PERF_TESTS_CATALOG.length
+  };
+}
+
+/**
  * Aggregates Left/Right symmetry tags (`meta.exoSym`: 'eq' | 'r_weak' | 'l_weak')
  * logged on unilateral (`perSide`) exercises over the last `windowDays`.
  */
@@ -2519,6 +2718,9 @@ const EXERCISE_ANATOMY_MAP = {
   m_12_scapular_pushups: { shoulders: 0.7, chest: 0.4, core: 0.4 },
   m_12b_pseudo_planche_lean: { shoulders: 1, chest: 0.7, core: 0.8, forearms: 0.8 },
   m_12c_lsit: { core: 1, quads: 0.7, triceps: 0.6, shoulders: 0.6, forearms: 0.5 },
+  m_test_pushups_max: { chest: 1, triceps: 0.7, shoulders: 0.6, core: 0.3 },
+  m_test_wall_sit_max: { quads: 1, glutes: 0.4, calves: 0.25 },
+  m_test_plank_max: { core: 1, shoulders: 0.35, glutes: 0.3 },
   // Presets
   lib_preacher_curl: { biceps: 1, forearms: 0.4 },
   lib_shoulder_press: { shoulders: 1, triceps: 0.6 },

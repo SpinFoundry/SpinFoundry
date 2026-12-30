@@ -50,6 +50,7 @@ export const BODYWEIGHT_EXERCISE_IDS = new Set([
   'm_09_shin_box',
   'm_09b_glute_bridge',
   'm_09c_dead_bug',
+  'm_test_pushups_max',
   'm_10_fire_hydrant',
   'm_11_knuckle_raises',
   'm_12_scapular_pushups',
@@ -246,6 +247,50 @@ export const LONGEVITY_TESTS_CATALOG = [
   }
 ];
 
+export const PERF_TESTS_CATALOG = [
+  {
+    id: 'm_test_pushups_max',
+    label: 'Pompes max',
+    title: 'Pompes classiques max',
+    shortTitle: 'Pompes max',
+    unit: 'reps',
+    isTimed: false,
+    bronze: 20,
+    silver: 30,
+    gold: 40,
+    goldLabel: 'Or Harvard (40+)',
+    hint: 'Mains à plat au sol (standard militaire), 1 série max à l’échec technique.'
+  },
+  {
+    id: 'm_test_wall_sit_max',
+    label: 'Chaise max',
+    title: 'Chaise contre le mur max',
+    shortTitle: 'Chaise max',
+    unit: 's',
+    isTimed: true,
+    bronze: 60,
+    silver: 90,
+    gold: 120,
+    goldLabel: 'Or (2 min+)',
+    hint: 'Cuisses à 90°, dos neutre plaqué au mur, zéro appui des mains.'
+  },
+  {
+    id: 'm_test_plank_max',
+    label: 'Planche max',
+    title: 'Planche frontale stricte max',
+    shortTitle: 'Planche max',
+    unit: 's',
+    isTimed: true,
+    bronze: 45,
+    silver: 75,
+    gold: 105,
+    goldLabel: 'Or (1m45+)',
+    hint: 'Avant-bras au sol, fessiers serrés + rétroversion L5-S1, arrêt dès creux lombaire.'
+  }
+];
+
+export const PERF_TEST_IDS = new Set(PERF_TESTS_CATALOG.map((t) => t.id));
+
 export const NO_PROGRESS_EXERCISE_IDS = new Set([
   'm_e1_hop',
   'm_e2_moulin',
@@ -273,7 +318,7 @@ export const MAX_SEC_BY_EXERCISE_ID = {
   m_12c_lsit: 30
 };
 
-export const CURRENT_PLAN_MIGRATION_VERSION = 6;
+export const CURRENT_PLAN_MIGRATION_VERSION = 7;
 
 export const DEFAULT_PLANS = {
   A: {
@@ -801,9 +846,56 @@ export const DEFAULT_PLANS = {
         ]
       },
       {
+        id: 'm_test_pushups_max',
+        name: 'Test Perf — Pompes classiques max',
+        block: '#5 · TEST',
+        stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
+        priority: 'Option',
+        keepInRush: true,
+        isMaxTest: true,
+        autoRotateVariants: true,
+        chain: 'poussee',
+        sets: 1, repMin: 1, repMax: 99, defaultReps: 15, restSec: 90,
+        isAssisted: false, isTimed: false, isStopwatch: false, perSide: false, isBand: false, isBodyweight: true,
+        cue: 'Protocole strict mains à plat au sol (standard militaire, sans poignées). Corps gainé en planche (zéro creux lombaire L5-S1), coudes ~45°, poitrine frôlant le sol, extension complète en haut. 1 seule série max : stop dès que la technique lâche ou que l’épaule droite pince.',
+        note: 'Sol (mains à plat) · 1 × MAX à l’échec technique (zappable)',
+        variants: [
+          {
+            id: 'm_test_pushups_max',
+            label: 'Pompes max',
+            name: 'Test Perf — Pompes classiques max',
+            chain: 'poussee',
+            sets: 1, repMin: 1, repMax: 99, defaultReps: 15, restSec: 90,
+            isTimed: false, isStopwatch: false, isBodyweight: true, isMaxTest: true, perSide: false,
+            cue: 'Protocole strict mains à plat au sol (standard militaire, sans poignées). Corps gainé en planche (zéro creux lombaire L5-S1), coudes ~45°, poitrine frôlant le sol, extension complète en haut. 1 seule série max : stop dès que la technique lâche ou que l’épaule droite pince.',
+            note: 'Sol (mains à plat) · 1 × MAX à l’échec technique (zappable)'
+          },
+          {
+            id: 'm_test_wall_sit_max',
+            label: 'Chaise max',
+            name: 'Test Perf — Chaise contre le mur max',
+            chain: 'jambes',
+            sets: 1, repMin: 30, repMax: 300, defaultReps: 60, restSec: 90,
+            isTimed: true, isStopwatch: true, isBodyweight: false, isMaxTest: true, perSide: false,
+            cue: 'Dos neutre plaqué au mur, cuisses strictement parallèles au sol (genoux à 90°), mains le long du corps ou sur le torse (jamais sur les cuisses). Lance le chrono montant et appuie sur Stop & Enregistrer à l’échec.',
+            note: 'Mur · 1 × MAX chrono montant (zappable)'
+          },
+          {
+            id: 'm_test_plank_max',
+            label: 'Planche max',
+            name: 'Test Perf — Planche frontale stricte (RKC) max',
+            chain: 'gainage',
+            sets: 1, repMin: 30, repMax: 300, defaultReps: 60, restSec: 90,
+            isTimed: true, isStopwatch: true, isBodyweight: false, isMaxTest: true, perSide: false,
+            cue: 'Avant-bras au sol, coudes sous les épaules, fessiers contractés + légère rétroversion du bassin (zéro creux lombaire L5-S1). Pousse activement le sol avec les avant-bras. Stop strict dès que le bassin descend ou que les lombaires tirent.',
+            note: 'Sol (avant-bras) · 1 × MAX chrono montant (zappable)'
+          }
+        ]
+      },
+      {
         id: 'm_06_cossack_squat',
         name: 'Cossack Squat lent',
-        block: '#5',
+        block: '#6',
         stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
         priority: 'Option',
         chain: 'jambes',
@@ -815,7 +907,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_07_wall_sit',
         name: 'Chaise contre le mur',
-        block: '#6',
+        block: '#7',
         stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
         priority: 'Socle',
         chain: 'jambes',
@@ -827,7 +919,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_08_tibialis_raises',
         name: 'Tibialis Raises au mur',
-        block: '#7',
+        block: '#8',
         stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
         priority: 'Option',
         chain: 'jambes',
@@ -839,7 +931,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_09_shin_box',
         name: 'Shin Box Switches (90/90)',
-        block: '#8',
+        block: '#9',
         stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
         priority: 'Socle',
         chain: 'jambes',
@@ -870,7 +962,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_09b_glute_bridge',
         name: 'Pont fessier (Glute Bridge)',
-        block: '#9',
+        block: '#10',
         stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
         priority: 'Socle',
         chain: 'jambes',
@@ -882,7 +974,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_09c_dead_bug',
         name: 'Dead Bug lent (contrôle L5-S1)',
-        block: '#10',
+        block: '#11',
         stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
         priority: 'Socle',
         chain: 'gainage',
@@ -894,7 +986,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_12_scapular_pushups',
         name: 'Scapular Push-ups',
-        block: '#11',
+        block: '#12',
         stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
         priority: 'Socle',
         chain: 'poussee',
@@ -906,7 +998,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_11_knuckle_raises',
         name: 'First Knuckle Raises',
-        block: '#12',
+        block: '#13',
         stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
         priority: 'Option',
         chain: 'bras',
@@ -918,7 +1010,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_12b_pseudo_planche_lean',
         name: 'Pseudo-Planche Lean',
-        block: '#13',
+        block: '#14',
         stage: '1. SOCLE ACTIF (~17–22 min complet / ~11–14 min rush)',
         priority: 'Option',
         chain: 'poussee',
@@ -963,7 +1055,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_13_chevalier_3t',
         name: 'Chevalier servant en 3 temps',
-        block: '#14',
+        block: '#15',
         stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
         priority: 'Socle',
         chain: 'jambes',
@@ -980,7 +1072,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_14_cat_cow',
         name: 'Chat-vache',
-        block: '#15',
+        block: '#16',
         stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
         priority: 'Socle',
         chain: 'gainage',
@@ -992,7 +1084,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_15_child_pose',
         name: "Posture de l'enfant",
-        block: '#16',
+        block: '#17',
         stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
         priority: 'Socle',
         chain: 'gainage',
@@ -1003,8 +1095,8 @@ export const DEFAULT_PLANS = {
       },
       {
         id: 'm_16_frog_rocking',
-        name: 'Frog Rocking (en sortie de #16)',
-        block: '#17',
+        name: 'Frog Rocking (en sortie de #17)',
+        block: '#18',
         stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
         priority: 'Socle',
         chain: 'jambes',
@@ -1016,7 +1108,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_17_elephant_walk',
         name: 'Elephant Walk',
-        block: '#18',
+        block: '#19',
         stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
         priority: 'Option',
         chain: 'jambes',
@@ -1028,7 +1120,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_18_thoracic_ext',
         name: 'Extension thoracique',
-        block: '#19',
+        block: '#20',
         stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
         priority: 'Socle',
         chain: 'epaules',
@@ -1040,7 +1132,7 @@ export const DEFAULT_PLANS = {
       {
         id: 'm_19_decomp_90_90',
         name: 'Décompression 90/90',
-        block: '#20',
+        block: '#21',
         stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
         priority: 'Finition',
         chain: 'gainage',
@@ -1144,6 +1236,11 @@ export function hydratePlanDefaults(plans) {
       if (NO_PROGRESS_EXERCISE_IDS.has(ex.id) && ex.noProgress === undefined) ex.noProgress = true;
       if (FIXED_WEIGHT_EXERCISE_IDS.has(ex.id) && ex.fixedWeight === undefined) ex.fixedWeight = true;
       if (MAX_SEC_BY_EXERCISE_ID[ex.id] && ex.maxSec === undefined) ex.maxSec = MAX_SEC_BY_EXERCISE_ID[ex.id];
+      if (PERF_TEST_IDS.has(ex.id)) {
+        if (ex.isMaxTest === undefined) ex.isMaxTest = true;
+        if (ex.keepInRush === undefined) ex.keepInRush = true;
+        if (ex.isTimed && ex.isStopwatch === undefined) ex.isStopwatch = true;
+      }
     });
   });
 
@@ -1230,7 +1327,35 @@ export function hydratePlanDefaults(plans) {
     plans.M.subtitle = DEFAULT_PLANS.M.subtitle;
   };
 
-  // Incremental non-destructive migrations for already-migrated plans (v1/v2/v3/v4/v5 -> v6)
+  const insertPerfTestM = () => {
+    const listMRef = plans.M?.exercises;
+    if (!Array.isArray(listMRef)) return;
+    const alreadyHas = listMRef.some((e) =>
+      PERF_TEST_IDS.has(e.id) || (Array.isArray(e.variants) && e.variants.some((v) => PERF_TEST_IDS.has(v.id)))
+    );
+    if (!alreadyHas) {
+      const defTest = DEFAULT_PLANS.M.exercises.find((e) => e.id === 'm_test_pushups_max');
+      if (defTest) {
+        const copy = JSON.parse(JSON.stringify(defTest));
+        const haloIdx = listMRef.findIndex((e) => e.id === 'm_05_kb_halo');
+        const cossackIdx = listMRef.findIndex((e) => e.id === 'm_06_cossack_squat');
+        const wallIdx = listMRef.findIndex((e) => e.id === 'm_07_wall_sit');
+        if (haloIdx !== -1) listMRef.splice(haloIdx + 1, 0, copy);
+        else if (cossackIdx !== -1) listMRef.splice(cossackIdx, 0, copy);
+        else if (wallIdx !== -1) listMRef.splice(wallIdx, 0, copy);
+        else listMRef.push(copy);
+      }
+    }
+    const blockById = new Map(DEFAULT_PLANS.M.exercises.map((d) => [d.id, d.block]));
+    listMRef.forEach((ex) => {
+      if (blockById.has(ex.id)) ex.block = blockById.get(ex.id);
+      if (ex.id === 'm_16_frog_rocking' && ex.name === 'Frog Rocking (en sortie de #16)') {
+        ex.name = 'Frog Rocking (en sortie de #17)';
+      }
+    });
+  };
+
+  // Incremental non-destructive migrations for already-migrated plans (v1..v6 -> v7)
   if (currentVer >= 1) {
     if (currentVer < 2) {
       const curThoracic = (plans.M?.exercises || []).find((e) => e.id === 'm_18_thoracic_ext');
@@ -1249,6 +1374,9 @@ export function hydratePlanDefaults(plans) {
     }
     if (currentVer < 6) {
       rationalizeMaisonV6();
+    }
+    if (currentVer < 7) {
+      insertPerfTestM();
     }
     plans.migrationVersion = CURRENT_PLAN_MIGRATION_VERSION;
     return;
@@ -1457,6 +1585,7 @@ export function hydratePlanDefaults(plans) {
 
     insertLsitM();
     rationalizeMaisonV6();
+    insertPerfTestM();
   }
 
   // Re-run flag backfill for any newly inserted exercises & stamp migrationVersion
@@ -1469,6 +1598,11 @@ export function hydratePlanDefaults(plans) {
       if (NO_PROGRESS_EXERCISE_IDS.has(ex.id) && ex.noProgress === undefined) ex.noProgress = true;
       if (FIXED_WEIGHT_EXERCISE_IDS.has(ex.id) && ex.fixedWeight === undefined) ex.fixedWeight = true;
       if (MAX_SEC_BY_EXERCISE_ID[ex.id] && ex.maxSec === undefined) ex.maxSec = MAX_SEC_BY_EXERCISE_ID[ex.id];
+      if (PERF_TEST_IDS.has(ex.id)) {
+        if (ex.isMaxTest === undefined) ex.isMaxTest = true;
+        if (ex.keepInRush === undefined) ex.keepInRush = true;
+        if (ex.isTimed && ex.isStopwatch === undefined) ex.isStopwatch = true;
+      }
     });
   });
   plans.migrationVersion = CURRENT_PLAN_MIGRATION_VERSION;
@@ -1618,6 +1752,9 @@ export function formatTimeFr(iso) {
 }
 
 export function formatTargetRange(ex) {
+  if (ex?.isMaxTest) {
+    return ex.isTimed ? '1 × MAX (chrono)' : '1 × MAX (échec)';
+  }
   const unit = ex.isMinutes ? ' min' : (ex.isTimed ? 's' : '');
   const side = ex.perSide ? ' / côté' : '';
   const range = ex.repMin === ex.repMax ? `${ex.repMin}${unit}` : `${ex.repMin}–${ex.repMax}${unit}`;
@@ -1674,7 +1811,8 @@ export function formatRest(sec) {
 export const VARIANT_OVERRIDE_KEYS = [
   'chain', 'sets', 'repMin', 'repMax', 'defaultReps', 'defaultWeight',
   'restSec', 'maxSec', 'perSide', 'isAssisted', 'isTimed', 'isMinutes',
-  'isBand', 'isBodyweight', 'hasWeight', 'fixedWeight', 'noProgress'
+  'isBand', 'isBodyweight', 'hasWeight', 'fixedWeight', 'noProgress',
+  'isMaxTest', 'isStopwatch', 'keepInRush'
 ];
 
 export function mergeExerciseVariant(ex, v) {
@@ -1692,10 +1830,33 @@ export function mergeExerciseVariant(ex, v) {
   return merged;
 }
 
-export function pickInitialVariant(ex, sessions, allSets) {
+function getPerfTestFatigueReason(varId, overloadCtx) {
+  if (!overloadCtx) return null;
+  if (varId === 'm_test_pushups_max') {
+    if (overloadCtx.shoulderHigh?.recentPain) return 'Gêne épaule récente';
+    if (overloadCtx.shoulderHigh?.lastHours !== null && overloadCtx.shoulderHigh.lastHours < 36) {
+      return 'Pecs/Épaule < 36h';
+    }
+    return null;
+  }
+  if (varId === 'm_test_wall_sit_max') {
+    if (overloadCtx.l5s1Heavy?.recentPain) return 'Gêne L5-S1 récente';
+    if (overloadCtx.l5s1Heavy?.lastHours !== null && overloadCtx.l5s1Heavy.lastHours < 36) {
+      return 'Jambes/L5-S1 < 36h';
+    }
+    return null;
+  }
+  if (varId === 'm_test_plank_max') {
+    if (overloadCtx.l5s1Heavy?.recentPain) return 'Gêne L5-S1 récente';
+    return null;
+  }
+  return null;
+}
+
+export function pickInitialVariant(ex, sessions, allSets, overloadCtx = null) {
   if (!ex || !Array.isArray(ex.variants) || ex.variants.length <= 1) return null;
   if (!ex.autoRotateVariants) {
-    return { variant: ex.variants[0], rotatedFromLabel: null };
+    return { variant: ex.variants[0], rotatedFromLabel: null, adaptedReason: null };
   }
   const varIds = new Set(ex.variants.map((v) => v.id));
   const sessTs = new Map();
@@ -1717,17 +1878,32 @@ export function pickInitialVariant(ex, sessions, allSets) {
     }
   });
 
-  if (!latestVarId) {
-    return { variant: ex.variants[0], rotatedFromLabel: null };
+  const lastIdx = latestVarId ? ex.variants.findIndex((v) => v.id === latestVarId) : -1;
+  const baseIdx = lastIdx === -1 ? 0 : (lastIdx + 1) % ex.variants.length;
+  const rotatedFromLabel = lastIdx === -1
+    ? null
+    : (ex.variants[lastIdx].label || ex.variants[lastIdx].name);
+
+  if (ex.isMaxTest && overloadCtx) {
+    const baseReason = getPerfTestFatigueReason(ex.variants[baseIdx].id, overloadCtx);
+    if (baseReason) {
+      for (let offset = 1; offset < ex.variants.length; offset++) {
+        const cand = ex.variants[(baseIdx + offset) % ex.variants.length];
+        if (!getPerfTestFatigueReason(cand.id, overloadCtx)) {
+          return {
+            variant: cand,
+            rotatedFromLabel,
+            adaptedReason: `${ex.variants[baseIdx].label} évité (${baseReason})`
+          };
+        }
+      }
+    }
   }
-  const lastIdx = ex.variants.findIndex((v) => v.id === latestVarId);
-  if (lastIdx === -1) {
-    return { variant: ex.variants[0], rotatedFromLabel: null };
-  }
-  const nextIdx = (lastIdx + 1) % ex.variants.length;
+
   return {
-    variant: ex.variants[nextIdx],
-    rotatedFromLabel: ex.variants[lastIdx].label || ex.variants[lastIdx].name
+    variant: ex.variants[baseIdx],
+    rotatedFromLabel,
+    adaptedReason: null
   };
 }
 
