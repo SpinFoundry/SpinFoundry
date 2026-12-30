@@ -22,6 +22,8 @@ import {
 
 import {
   estimate1RM,
+  getSetTonnage,
+  setUserBodyweightKg,
   analyzeExerciseProgression,
   computeChronologicalSessionInsights,
   computeCardioStatus,
@@ -62,6 +64,9 @@ import {
 
 import {
   getEffectiveUserId,
+  isQuotaExceededError,
+  saveUserLocalCache,
+  saveActiveWorkoutStorage,
   syncCloudState
 } from '../js/sync.js';
 
@@ -492,6 +497,34 @@ test('engine.js — drop-set does NOT satisfy allHitMax and exoFeel pain freezes
   ];
   const dropAdvice = analyzeExerciseProgression(sDrop, dropSets, plans, 'a_incline_press', ex);
   assert.notEqual(dropAdvice.status, 'Prêt à monter', 'Drop-set must not trigger load increase');
+
+  // Bonus "+ Série" set: 50x12, 50x12, 50x12, 50x9 (4th extra set!) MUST still trigger "Prêt à monter"
+  const bonusSets = [
+    { id: 'b1', session_id: 'sd1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sDrop[0].started_at },
+    { id: 'b2', session_id: 'sd1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sDrop[0].started_at },
+    { id: 'b3', session_id: 'sd1', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 50, reps: 12, is_warmup: 0, created_at: sDrop[0].started_at },
+    { id: 'b4', session_id: 'sd1', exercise_id: 'a_incline_press', set_number: 4, weight_kg: 50, reps: 9, is_warmup: 0, created_at: sDrop[0].started_at }
+  ];
+  const bonusAdvice = analyzeExerciseProgression(sDrop, bonusSets, plans, 'a_incline_press', ex);
+  assert.equal(bonusAdvice.status, 'Prêt à monter', 'Extra "+ Série" volume must not punish progression detection');
+
+  // Assisted "+ Série" (3x10 + 4th bonus set at 7 reps) -> ready to reduce counterweight
+  const dipEx = findPlanExercise(plans, 'b_assisted_dip');
+  const dipBonusSets = [
+    { id: 'db1', session_id: 'sd1', exercise_id: 'b_assisted_dip', set_number: 1, weight_kg: 20, reps: 10, is_warmup: 0, created_at: sDrop[0].started_at },
+    { id: 'db2', session_id: 'sd1', exercise_id: 'b_assisted_dip', set_number: 2, weight_kg: 20, reps: 10, is_warmup: 0, created_at: sDrop[0].started_at },
+    { id: 'db3', session_id: 'sd1', exercise_id: 'b_assisted_dip', set_number: 3, weight_kg: 20, reps: 10, is_warmup: 0, created_at: sDrop[0].started_at },
+    { id: 'db4', session_id: 'sd1', exercise_id: 'b_assisted_dip', set_number: 4, weight_kg: 20, reps: 7, is_warmup: 0, created_at: sDrop[0].started_at }
+  ];
+  const dipBonusAdvice = analyzeExerciseProgression(sDrop, dipBonusSets, plans, 'b_assisted_dip', dipEx);
+  assert.equal(dipBonusAdvice.status, 'Prêt à monter', 'Assisted extra set must not block progression');
+
+  // getSetTonnage includes assisted exercises using effective bodyweight (BW - counterweight)
+  setUserBodyweightKg(90);
+  assert.equal(getSetTonnage({ weight_kg: 20, reps: 10, is_warmup: 0 }, dipEx), 700);
+  assert.equal(getSetTonnage({ weight_kg: 0, reps: 10, is_warmup: 0 }, dipEx), 900);
+  assert.equal(getSetTonnage({ weight_kg: 95, reps: 10, is_warmup: 0 }, dipEx), 0);
+  assert.equal(getSetTonnage({ weight_kg: 20, reps: 10, is_warmup: 1 }, dipEx), 0);
 
   // Pain feel on clean 50x12x3
   const sPain = [{
@@ -1159,4 +1192,31 @@ test('DOM integrity — zero duplicate IDs in index.html and all app.js $() IDs 
     }
   }
   assert.deepEqual(missing, [], `Missing DOM IDs referenced in app.js: ${missing.join(', ')}`);
+});
+
+test('sync.js — localStorage QuotaExceededError is surfaced (never swallowed silently)', () => {
+  const prevLS = globalThis.localStorage;
+  try {
+    const quotaErr = new Error('Quota exceeded');
+    quotaErr.name = 'QuotaExceededError';
+    assert.equal(isQuotaExceededError(quotaErr), true);
+    assert.equal(isQuotaExceededError(new Error('Other')), false);
+
+    globalThis.localStorage = {
+      setItem() { throw quotaErr; },
+      removeItem() {},
+      getItem() { return null; }
+    };
+
+    const cacheRes = saveUserLocalCache('florian', { plans: cloneDefaultPlans(), sessions: [], allSets: [] });
+    assert.equal(cacheRes.ok, false);
+    assert.equal(cacheRes.quotaExceeded, true);
+
+    const activeRes = saveActiveWorkoutStorage({ id: 'w1', exercises: [] }, 'florian');
+    assert.equal(activeRes.ok, false);
+    assert.equal(activeRes.quotaExceeded, true);
+  } finally {
+    if (prevLS === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevLS;
+  }
 });

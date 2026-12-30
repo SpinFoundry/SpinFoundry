@@ -70,8 +70,13 @@ export function getPeriodCutoff(period) {
 
 export function getSetTonnage(set, planExo) {
   if (set.is_warmup) return 0;
-  if (planExo?.isTimed || planExo?.isAssisted || planExo?.isBand || planExo?.isBodyweight) return 0;
+  if (planExo?.isTimed || planExo?.isBand) return 0;
   const mult = planExo?.perSide ? 2 : 1;
+  if (planExo?.isAssisted) {
+    const effectiveLoad = Math.max(0, userBodyweightKg - (Number(set.weight_kg) || 0));
+    return effectiveLoad * (Number(set.reps) || 0) * mult;
+  }
+  if (planExo?.isBodyweight) return 0;
   return (Number(set.weight_kg) || 0) * (Number(set.reps) || 0) * mult;
 }
 
@@ -299,7 +304,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repMin = ex.repMin || 30;
     const repMax = ex.repMax || 40;
     const refWeight = Math.max(...lastSets.map((s) => Number(s.weight_kg) || 0));
-    const allHitMax = lastSets.length >= targetSets && lastSets.every((s) => Number(s.reps) >= repMax && Number(s.weight_kg) >= refWeight);
+    const allHitMax = lastSets.filter((s) => Number(s.reps) >= repMax && Number(s.weight_kg) >= refWeight - 0.01).length >= targetSets;
     const summaryStr = lastSets.map((s) => (Number(s.weight_kg) > 0 ? `${s.weight_kg}kg×${s.reps}s` : `${s.reps}s`)).join(' / ');
 
     if (lastFeel === 'pain') {
@@ -432,7 +437,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repMax = ex.repMax || 30;
     const maxCap = ex.maxSec || 90;
     const currentBest = Math.max(...lastSets.map((s) => Number(s.reps) || repMax));
-    const allHitMax = lastSets.length >= targetSets && lastSets.every((s) => Number(s.reps) >= repMax);
+    const allHitMax = lastSets.filter((s) => Number(s.reps) >= repMax).length >= targetSets;
     if (lastFeel === 'pain') {
       return {
         status: 'Vigilance',
@@ -501,7 +506,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repMax = ex.repMax || 12;
     const repsList = lastSets.map((s) => Number(s.reps) || 0);
     const repsSummary = repsList.join('/');
-    const allHitMax = lastSets.length >= targetSets && repsList.every((r) => r >= repMax);
+    const allHitMax = repsList.filter((r) => r >= repMax).length >= targetSets;
 
     if (lastFeel === 'pain') {
       return {
@@ -559,7 +564,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repsListBand = lastSets.map((s) => Number(s.reps) || 0);
     const repsSummaryBand = repsListBand.join('/');
     const bandName = formatBandLabel(lastLvl);
-    const allHitMaxBand = lastSets.length >= targetSets && repsListBand.every((r) => r >= repMax);
+    const allHitMaxBand = lastSets.filter((s) => Math.round(Number(s.weight_kg) || 0) >= lastLvl && Number(s.reps) >= repMax).length >= targetSets;
 
     if (lastFeel === 'pain') {
       const safeLvl = Math.max(1, lastLvl - 1);
@@ -662,7 +667,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repMin = ex.repMin || 6;
     const repMax = ex.repMax || 8;
     const repsList = lastSets.map((s) => Number(s.reps) || 0);
-    const allHitMax = lastSets.length >= targetSets && repsList.every((r) => r >= repMax);
+    const allHitMax = repsList.filter((r) => r >= repMax).length >= targetSets;
     if (lastFeel === 'pain') {
       return {
         status: 'Vigilance',
@@ -761,13 +766,15 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     };
   }
 
-  // Require ALL working sets to hit repMax at the reference weight (prevents drop-set false positives)
-  const allSetsAtRefAndMax = lastSets.length >= targetSets && lastSets.every((s) => {
+  // Require at least `targetSets` working sets at refWeight hitting repMax:
+  // still blocks drop-sets on 3 sets, while never penalizing bonus "+ Série" volume!
+  const setsAtRefAndMaxCount = lastSets.filter((s) => {
     const w = Number(s.weight_kg) || 0;
     const r = Number(s.reps) || 0;
     const weightOk = ex.isAssisted ? (w <= refWeight + 0.01) : (w >= refWeight - 0.01);
     return weightOk && r >= repMax;
-  });
+  }).length;
+  const allSetsAtRefAndMax = setsAtRefAndMaxCount >= targetSets;
 
   if (allSetsAtRefAndMax && (refWeight > 0 || !ex.isAssisted)) {
     const newW = ex.isAssisted ? Math.max(0, roundToStep(refWeight - step, step)) : roundToStep(refWeight + step, step);

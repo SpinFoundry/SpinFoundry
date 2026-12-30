@@ -140,6 +140,7 @@ html, body {
 button, input, select, textarea { font-family: inherit; color: inherit; }
 
 .og-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -148,8 +149,9 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   background: var(--surface);
   color: var(--text);
   border-radius: var(--radius-sm);
-  padding: 8px 12px;
-  font-size: 13px;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
@@ -157,8 +159,29 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
 }
 .og-btn:active { transform: scale(0.97); background: var(--press-fill); }
-.og-btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
-.og-btn-xs { padding: 4px 7px; font-size: 11px; border-radius: 7px; }
+.og-btn-sm {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+.og-btn-sm::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+}
+.og-btn-xs {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 7px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.og-btn-xs::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
 .og-btn-primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -184,17 +207,25 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 
 /* Sync Pill */
 .sync-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  min-height: 36px;
+  padding: 6px 12px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-muted);
   cursor: pointer;
+  touch-action: manipulation;
+}
+.sync-pill::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
 .sync-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--label); }
 .sync-dot.online { background: var(--ok); }
@@ -315,7 +346,8 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   text-align: center;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  padding: 7px 4px;
+  min-height: 44px;
+  padding: 8px 4px;
 }
 
 /* Switch Toggle */
@@ -421,8 +453,9 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   color: var(--text-muted);
 }
 .set-num-btn {
-  width: 24px;
-  height: 28px;
+  position: relative;
+  width: 26px;
+  height: 36px;
   padding: 0;
   margin: 0 auto;
   border-radius: 7px;
@@ -436,6 +469,11 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   justify-content: center;
   cursor: pointer;
   touch-action: manipulation;
+}
+.set-num-btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px -9px;
 }
 .set-num-btn:hover {
   border-color: var(--border-strong);
@@ -457,7 +495,9 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 }
 .set-check-btn {
   width: 44px;
-  height: 42px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 10px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
@@ -489,9 +529,11 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 }
 .quick-weight-bar::-webkit-scrollbar { display: none; }
 .qw-btn {
+  position: relative;
   flex: 1 0 auto;
-  min-width: 38px;
-  padding: 6px 4px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 8px 6px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -512,13 +554,13 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 /* Reps / Duration Stepper (0 keyboard) */
 .rep-stepper {
   display: grid;
-  grid-template-columns: 32px 1fr 32px;
+  grid-template-columns: 36px 1fr 36px;
   align-items: center;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 9px;
   overflow: hidden;
-  height: 42px;
+  height: 44px;
 }
 .rep-step-btn {
   height: 100%;
@@ -628,7 +670,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 }
 .timed-start-btn {
   width: 100%;
-  height: 36px;
+  height: 44px;
   border-radius: 9px;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   background: var(--accent-soft);
@@ -1171,7 +1213,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 
 .band-set-btn {
   width: 100%;
-  height: 36px;
+  height: 44px;
   border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -1202,8 +1244,8 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   gap: 4px;
 }
 .timed-weight-cell .timed-start-btn {
-  height: 28px;
-  font-size: 11px;
+  height: 34px;
+  font-size: 11.5px;
 }
 .timed-weight-wrap {
   display: flex;
@@ -1211,7 +1253,8 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   gap: 3px;
 }
 .timed-weight-wrap .og-input-num {
-  height: 28px;
+  min-height: 34px;
+  height: 34px;
   padding: 2px 4px;
   font-size: 12px;
 }
@@ -1225,7 +1268,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 /* Bodyweight-only Set Layout (no weight column) */
 .set-grid-head.bodyweight-mode,
 .set-grid-row.bodyweight-mode {
-  grid-template-columns: 24px 60px 1fr 40px;
+  grid-template-columns: 26px 56px 1fr 44px;
 }
 
 /* Maison Stage Header with 1-tap Block Runner */
@@ -2146,4 +2189,29 @@ body.has-timed-banner .og-main {
   height: 100%;
   border-radius: 999px;
   transition: width 0.25s ease;
+}
+
+/* Persistent Storage Quota Alert Banner */
+.storage-quota-banner {
+  max-width: 680px;
+  margin: 10px auto 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(239, 68, 68, 0.55);
+  background: var(--danger-soft);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.storage-quota-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--danger);
+  line-height: 1.25;
+}
+.storage-quota-sub {
+  font-size: 11.5px;
+  color: var(--text);
+  margin-top: 2px;
+  line-height: 1.35;
 }

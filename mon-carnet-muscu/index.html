@@ -67,6 +67,15 @@
 
   <div id="toast" class="og-toast hidden" role="status" aria-live="polite"></div>
 
+  <!-- Persistent Storage Quota Alert (never swallow QuotaExceededError silently) -->
+  <div id="storageQuotaBanner" class="storage-quota-banner hidden" role="alert">
+    <div style="min-width:0;flex:1;">
+      <div class="storage-quota-title">🛑 Stockage local saturé — risque de perte de données</div>
+      <div class="storage-quota-sub" id="storageQuotaSub">Impossible d'enregistrer localement. Exportez votre JSON ou synchronisez sur le cloud.</div>
+    </div>
+    <button type="button" class="og-btn og-btn-sm og-btn-danger" id="btnQuotaExport" style="flex-shrink:0;">Exporter JSON</button>
+  </div>
+
   <!-- Main Views -->
   <main class="og-main">
 

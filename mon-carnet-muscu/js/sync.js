@@ -61,6 +61,14 @@ function buildAuthHeaders(uid, pinHash = '', withJson = false) {
   return h;
 }
 
+export function isQuotaExceededError(err) {
+  if (!err) return false;
+  return err.name === 'QuotaExceededError'
+    || err.name === 'NS_ERROR_DOM_QUOTA_REACHED'
+    || err.code === 22
+    || err.code === 1014;
+}
+
 export function saveUserLocalCache(username, state) {
   try {
     const key = getCacheKeyForUser(username);
@@ -79,8 +87,10 @@ export function saveUserLocalCache(username, state) {
       longevityTests: state.longevityTests || [],
       bureauPauses: state.bureauPauses || []
     }));
+    return { ok: true, quotaExceeded: false, error: null };
   } catch (err) {
-    console.warn('Cache write failed', err);
+    console.error('Cache write failed', err);
+    return { ok: false, quotaExceeded: isQuotaExceededError(err), error: err };
   }
 }
 
@@ -177,8 +187,10 @@ export function saveActiveWorkoutStorage(activeWorkout, username = '') {
     } else {
       localStorage.removeItem(scopedKey);
     }
+    return { ok: true, quotaExceeded: false, error: null };
   } catch (err) {
-    console.warn('Active workout storage write failed', err);
+    console.error('Active workout storage write failed', err);
+    return { ok: false, quotaExceeded: isQuotaExceededError(err), error: err };
   }
 }
 

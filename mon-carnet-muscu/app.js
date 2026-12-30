@@ -220,9 +220,48 @@ import {
     renderAccentSwatches();
   }
 
+  let storageQuotaLastToastTs = 0;
+
+  function showStorageQuotaWarning(detail) {
+    const banner = $('storageQuotaBanner');
+    const sub = $('storageQuotaSub');
+    if (sub && detail) sub.textContent = detail;
+    if (banner) banner.classList.remove('hidden');
+    const now = Date.now();
+    if (now - storageQuotaLastToastTs > 8000) {
+      storageQuotaLastToastTs = now;
+      showToast('🛑 Stockage local saturé ! Exportez le JSON ou synchronisez D1.');
+    }
+  }
+
+  function clearStorageQuotaWarning() {
+    $('storageQuotaBanner')?.classList.add('hidden');
+  }
+
+  function triggerJsonBackupExport() {
+    const payload = JSON.stringify({
+      exportedAt: new Date().toISOString(),
+      theme,
+      accent,
+      bodyweightKg,
+      longevityTests,
+      bureauPauses,
+      plans,
+      sessions,
+      allSets
+    }, null, 2);
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mon-carnet-muscu-${getLocalDateKey(new Date())}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   function saveLocalCache(bumpEpoch = false) {
     if (bumpEpoch) syncEpoch++;
-    saveUserLocalCache(currentUsername, {
+    const res = saveUserLocalCache(currentUsername, {
       plans,
       sessions,
       allSets,
@@ -237,6 +276,16 @@ import {
       longevityTests,
       bureauPauses
     });
+    if (!res?.ok) {
+      showStorageQuotaWarning(
+        res?.quotaExceeded
+          ? 'Quota localStorage saturé : impossible d’enregistrer localement. Exportez le JSON ou synchronisez sur Cloudflare D1.'
+          : 'Erreur d’écriture dans le stockage local du navigateur. Exportez votre sauvegarde JSON.'
+      );
+      return false;
+    }
+    clearStorageQuotaWarning();
+    return true;
   }
 
   function markPlanDirty() {
@@ -309,7 +358,16 @@ import {
   }
 
   function saveActiveWorkout() {
-    saveActiveWorkoutStorage(activeWorkout, currentUsername);
+    const res = saveActiveWorkoutStorage(activeWorkout, currentUsername);
+    if (!res?.ok) {
+      showStorageQuotaWarning(
+        res?.quotaExceeded
+          ? 'Quota localStorage saturé : votre séance en cours ne peut plus être sauvegardée en local. Ne fermez pas l’onglet avant de terminer/exporter.'
+          : 'Impossible de sauvegarder la séance en cours dans le stockage local.'
+      );
+      return false;
+    }
+    return true;
   }
 
   function setSyncStatus(state, labelText) {
@@ -1289,8 +1347,8 @@ import {
         ${isBw ? '<span class="og-badge">Poids du corps</span>' : ''}
         ${optionBadgeHtml}
         ${ex.priority === 'Finition' ? '<span class="og-badge og-badge-ok">Finition</span>' : ''}
-        ${ex.cue ? `<button type="button" class="og-btn og-btn-xs og-btn-ghost" data-toggle-cue="${exIdx}" style="padding:2px 6px;font-size:11px;">ⓘ Repère</button>` : ''}
-        ${completed ? `<button type="button" class="og-btn og-btn-xs og-btn-ghost" data-toggle-expand="${exIdx}" style="padding:2px 6px;font-size:11px;">Replier</button>` : ''}
+        ${ex.cue ? `<button type="button" class="og-btn og-btn-xs og-btn-ghost" data-toggle-cue="${exIdx}">ⓘ Repère</button>` : ''}
+        ${completed ? `<button type="button" class="og-btn og-btn-xs og-btn-ghost" data-toggle-expand="${exIdx}">Replier</button>` : ''}
       </div>
     `;
 
@@ -2363,7 +2421,7 @@ import {
     stopTimedSet();
     if (bleHr.getState().targetContext?.mode === 'workout') bleHr.disconnect();
     releaseWakeLock();
-    saveLocalCache();
+    const localSavedOk = saveLocalCache();
 
     statsScope = finishedPlan === 'M' ? 'M' : 'gym';
     $('modalFinish').classList.add('hidden');
@@ -2375,7 +2433,16 @@ import {
       saveLocalCache();
     }
     if (planChanged) await pushPlanConfigToCloud();
-    showToast(ok ? 'Séance enregistrée et synchronisée D1' : 'Séance enregistrée localement');
+    if (localSavedOk && ok) {
+      showToast('Séance enregistrée et synchronisée D1');
+    } else if (localSavedOk && !ok) {
+      showToast('Séance enregistrée localement (synchro D1 en attente)');
+    } else if (!localSavedOk && ok) {
+      showToast('☁️ Synchronisée D1 — mais stockage local saturé !');
+    } else {
+      showStorageQuotaWarning('🛑 ÉCHEC sauvegarde locale (quota plein) + hors-ligne : cliquez sur « Exporter JSON » sans fermer l’app !');
+      showToast('🛑 Stockage saturé & hors-ligne — exportez votre JSON !');
+    }
   }
 
   /* ═══════════════════════════════════════════════
@@ -5539,23 +5606,8 @@ import {
       }
     });
 
-    $('btnExportJson').addEventListener('click', () => {
-      const payload = JSON.stringify({
-        exportedAt: new Date().toISOString(),
-        theme,
-        accent,
-        plans,
-        sessions,
-        allSets
-      }, null, 2);
-      const blob = new Blob([payload], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `mon-carnet-muscu-${getLocalDateKey(new Date())}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
+    $('btnExportJson').addEventListener('click', triggerJsonBackupExport);
+    $('btnQuotaExport')?.addEventListener('click', triggerJsonBackupExport);
 
     $('inputImportJson').addEventListener('change', (e) => {
       const file = e.target.files?.[0];
