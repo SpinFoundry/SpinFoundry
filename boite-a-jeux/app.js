@@ -14,6 +14,7 @@ import { getLevelConfig, clampLevel } from './js/echo-engine.js';
 import { CelebrationStage } from './js/celebrations.js';
 import { EchoGameController } from './js/echo-game.js';
 import { GarageGameController } from './js/garage-game.js';
+import { setGarageVoiceEnabled } from './js/garage-audio.js';
 
 const STORAGE_KEY = 'spinfoundry_boite_a_jeux_v1';
 
@@ -24,7 +25,8 @@ const DEFAULT_STORE = {
   autoDifficulty: true,
   preferredStartLevel: 1,
   volume: 0.85,
-  muted: false
+  muted: false,
+  garageVoice: true
 };
 
 function loadStore() {
@@ -41,7 +43,8 @@ function loadStore() {
       preferredStartLevel: clampLevel(parsed.preferredStartLevel || 1),
       volume: Math.max(0, Math.min(1, Number(parsed.volume ?? 0.85))),
       muted: Boolean(parsed.muted),
-      autoDifficulty: parsed.autoDifficulty !== undefined ? Boolean(parsed.autoDifficulty) : true
+      autoDifficulty: parsed.autoDifficulty !== undefined ? Boolean(parsed.autoDifficulty) : true,
+      garageVoice: parsed.garageVoice !== undefined ? Boolean(parsed.garageVoice) : true
     };
   } catch (_) {
     return { ...DEFAULT_STORE };
@@ -84,6 +87,7 @@ function initApp() {
   preloadAudio();
   setVolume(store.volume);
   setMuted(store.muted);
+  setGarageVoiceEnabled(store.garageVoice);
 
   // DOM references
   const homeScreen = document.getElementById('homeScreen');
@@ -110,6 +114,7 @@ function initApp() {
   const levelPills = document.getElementById('levelPills');
   const muteToggleBtn = document.getElementById('muteToggleBtn');
   const volumeSlider = document.getElementById('volumeSlider');
+  const garageVoiceToggle = document.getElementById('garageVoiceToggle');
   const resetStarsBtn = document.getElementById('resetStarsBtn');
   const parentInstallBtn = document.getElementById('parentInstallBtn');
   const pwaStatusDesc = document.getElementById('pwaStatusDesc');
@@ -285,6 +290,7 @@ function initApp() {
     parentLevelDesc.textContent = getLevelConfig(snap.level).label;
 
     autoDiffToggle.checked = Boolean(store.autoDifficulty);
+    if (garageVoiceToggle) garageVoiceToggle.checked = Boolean(store.garageVoice);
     volumeSlider.value = String(Math.round(store.volume * 100));
     muteToggleBtn.textContent = store.muted ? '🔇 Coupé' : '🔊 Activé';
 
@@ -352,12 +358,15 @@ function initApp() {
   }
 
   // =========================================================================
-  // TODDLER-PROOF PARENT GATE (Press & Hold 1.2 seconds)
+  // TODDLER-PROOF PARENT GATE (1.2s on Home, 1.8s inside active toddler games!)
   // =========================================================================
-  const HOLD_MS = 1200;
   const RING_CIRCUMFERENCE = 2 * Math.PI * 20;
   let holdStart = 0;
   let holdRaf = null;
+
+  function getHoldMs() {
+    return gameScreen.hidden ? 1200 : 1800;
+  }
 
   function resetHold() {
     if (holdRaf) {
@@ -372,7 +381,7 @@ function initApp() {
   function stepHold(ts) {
     if (!holdStart) return;
     const elapsed = ts - holdStart;
-    const pct = Math.min(1, elapsed / HOLD_MS);
+    const pct = Math.min(1, elapsed / getHoldMs());
     parentRingFg.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - pct));
 
     if (pct >= 1) {
@@ -454,6 +463,15 @@ function initApp() {
     saveStore(store);
     syncDisplays();
   });
+
+  if (garageVoiceToggle) {
+    garageVoiceToggle.addEventListener('change', () => {
+      store.garageVoice = garageVoiceToggle.checked;
+      setGarageVoiceEnabled(store.garageVoice);
+      saveStore(store);
+      syncDisplays();
+    });
+  }
 
   let resetArmed = false;
   let resetTimer = null;

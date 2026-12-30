@@ -159,13 +159,15 @@ export function renderHornIconSVG(vehicleId) {
   }
   if (vehicleId === 'rocket') {
     return `
-      <svg class="horn-svg" viewBox="0 0 56 56" aria-hidden="true">
-        <path d="M16 42 L10 48 L19 46 Z" fill="#F97316" stroke="#3D2616" stroke-width="2.6" stroke-linejoin="round"/>
-        <path d="M22 34 L14 38 L18 28 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M30 42 L26 48 L36 44 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M19 37 Q24 14 45 10 Q42 32 23 41 Z" fill="#FFFFFF" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
-        <path d="M35 13 Q41 11 45 10 Q44 15 41 21 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
-        <circle cx="30" cy="27" r="5" fill="#38BDF8" stroke="#3D2616" stroke-width="2.8"/>
+      <svg class="horn-svg" viewBox="0 0 64 56" aria-hidden="true">
+        <!-- Sound/launch shockwaves so the Horn affordance matches all vehicles visually! -->
+        <path d="M51 16 Q57 22 55 30 M56 12 Q64 20 61 32" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M12 42 L5 49 L16 46 Z" fill="#F97316" stroke="#3D2616" stroke-width="2.6" stroke-linejoin="round"/>
+        <path d="M18 33 L10 37 L14 27 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M26 41 L22 48 L32 43 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M15 36 Q21 13 44 9 Q41 31 20 40 Z" fill="#FFFFFF" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
+        <path d="M33 12 Q39 10 44 9 Q43 14 40 20 Z" fill="#EF4444" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+        <circle cx="27" cy="26" r="5" fill="#38BDF8" stroke="#3D2616" stroke-width="2.8"/>
       </svg>
     `;
   }
@@ -183,6 +185,15 @@ export function renderHornIconSVG(vehicleId) {
 /**
  * Tiny Clean Silhouette Badges for the 3-Vehicle Queue Indicator in Top-Right HUD
  */
+export function renderProgressStarSVG() {
+  return `
+    <svg class="gp-star-svg" viewBox="0 0 36 36" aria-hidden="true">
+      <path d="M18 3.5 L22.2 12.2 L31.8 13.5 L24.8 20.2 L26.5 29.8 L18 25.2 L9.5 29.8 L11.2 20.2 L4.2 13.5 L13.8 12.2 Z"
+            stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+    </svg>
+  `;
+}
+
 export function renderMiniVehicleIcon(vehicleId) {
   if (vehicleId === 'firetruck') {
     return `<svg viewBox="0 0 36 22" aria-hidden="true"><rect x="3" y="6" width="20" height="11" rx="3" fill="#EF4444" stroke="#3D2616" stroke-width="2"/><path d="M22 5 L30 5 L33 12 L33 17 L22 17 Z" fill="#F25C43" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><circle cx="10" cy="18" r="3" fill="#334155"/><circle cx="27" cy="18" r="3" fill="#334155"/></svg>`;

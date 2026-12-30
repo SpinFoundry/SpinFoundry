@@ -1198,13 +1198,13 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 /* ==========================================================================
-   SCREEN 3: STATION DE LAVAGE & RÉPARATION (V2 — Sago Mini / Bimi Boo Craft)
+   SCREEN 3: STATION DE LAVAGE & RÉPARATION (V3 — 4-Expert Masterpiece Craft)
    ========================================================================== */
 .garage-shell {
   width: 100%;
   height: 100%;
   height: 100dvh;
-  max-width: 1140px;
+  max-width: 1180px;
   margin: 0 auto;
   padding:
     calc(8px + var(--safe-t))
@@ -1218,13 +1218,13 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   overflow: hidden;
 }
 
+/* Perfectly Centered 3-Column HUD (0px horizontal shift!) */
 .garage-hud {
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding-right: 54px;
 }
 
 .garage-hud-left {
@@ -1234,87 +1234,169 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   gap: 10px;
 }
 
+/* Reserve space for fixed Parent Gate ONLY inside the right column so the center stays 0px dead-center! */
 .garage-hud-right {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  padding-right: 54px;
 }
 
-/* Pure Pre-Reader 3-Star Progress Sockets (zero order spoiler!) */
+/* Toddler-Safe 700ms Press-and-Hold Home Button with Radial Progress Ring */
+.garage-home-hold {
+  position: relative;
+  width: clamp(48px, 9.5vh, 56px);
+  height: clamp(48px, 9.5vh, 56px);
+  border-radius: 50%;
+  padding: 0;
+}
+
+.garage-home-hold.is-holding {
+  transform: scale(1.06);
+}
+
+.home-hold-ring {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.home-hold-bg {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 4;
+}
+
+.home-hold-fg {
+  fill: none;
+  stroke: #F59E0B;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-dasharray: 119.38;
+  stroke-dashoffset: 119.38;
+}
+
+.home-glyph {
+  position: relative;
+  z-index: 1;
+}
+
+/* High-Contrast WCAG >= 3:1 Outlined 3-Star Progress Medallions (centered, single star system!) */
 .garage-progress-stars {
   display: inline-flex;
   align-items: center;
   gap: clamp(8px, 1.6vw, 14px);
   padding: 5px 16px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
+  background: #FFFFFF;
   border: 3.5px solid var(--ink);
-  box-shadow: 0 4px 0 rgba(61, 38, 22, 0.14);
+  box-shadow: 0 4px 0 rgba(61, 38, 22, 0.16);
 }
 
 .gp-star {
-  font-size: clamp(20px, 4.2vh, 30px);
-  line-height: 1;
-  color: #E5DCCB;
-  text-shadow: 0 1px 0 #C7B89E;
-  transform: scale(0.88);
-  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.22s ease, text-shadow 0.22s ease;
-}
-
-.gp-star.is-lit {
-  color: #F59E0B;
-  text-shadow: 0 2px 0 #B45309, 0 0 12px rgba(250, 204, 21, 0.72);
-  transform: scale(1.18);
-}
-
-/* Subtle pure-visual 3-vehicle queue strip (not clickable -> no fake button border!) */
-.garage-veh-queue {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.68);
-}
-
-.veh-q-dot {
-  width: clamp(32px, 5vw, 42px);
-  height: clamp(20px, 3.2vw, 26px);
+  width: clamp(26px, 5.2vh, 36px);
+  height: clamp(26px, 5.2vh, 36px);
   display: grid;
   place-items: center;
-  opacity: 0.38;
-  transform: scale(0.88);
-  transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform: scale(0.92);
+  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.veh-q-dot svg {
+.gp-star-svg {
   width: 100%;
   height: 100%;
   display: block;
 }
 
-.veh-q-dot.is-current {
-  opacity: 1;
-  transform: scale(1.12);
+/* Crisp empty star outline (#3D2616 stroke over #FFFDF7 -> WCAG > 10:1!) */
+.gp-star-svg path {
+  fill: #F5EFE2;
+  transition: fill 0.22s ease;
 }
 
-@media (max-width: 640px) {
+.gp-star.is-lit {
+  transform: scale(1.16);
+}
+
+.gp-star.is-lit .gp-star-svg path {
+  fill: #F59E0B;
+}
+
+/* Clickable 3-Vehicle Switcher with Collection Crown Stamps */
+.garage-veh-queue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 2.5px solid rgba(61, 38, 22, 0.22);
+}
+
+.veh-q-btn {
+  position: relative;
+  min-width: clamp(42px, 5.5vw, 52px);
+  min-height: 36px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  opacity: 0.48;
+  transform: scale(0.92);
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease;
+}
+
+.veh-q-btn svg {
+  width: clamp(32px, 4.4vw, 40px);
+  height: auto;
+  display: block;
+}
+
+.veh-q-btn.is-current {
+  opacity: 1;
+  transform: scale(1.06);
+  background: #FEF3C7;
+  box-shadow: inset 0 0 0 2.5px var(--ink);
+}
+
+.veh-q-stamp {
+  position: absolute;
+  top: -4px;
+  right: -2px;
+  font-size: 12px;
+  line-height: 1;
+  color: #F59E0B;
+  text-shadow: 0 1px 0 var(--ink);
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.veh-q-btn.is-collected .veh-q-stamp {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (max-width: 600px) {
   .garage-veh-queue {
     display: none;
   }
 }
 
-/* Central Illustrated Storybook Car Wash & Repair Bay */
+/* Central Illustrated Storybook Car Wash & Repair Bay (Centered composition for 4:3 iPad & Phones!) */
 .garage-bay {
   position: relative;
   flex: 1;
   min-height: 0;
   width: 100%;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  padding: clamp(10px, 2.2vh, 22px) clamp(12px, 3vw, 32px) clamp(8px, 2.2vh, 20px);
+  padding: clamp(18px, 4vh, 42px) clamp(12px, 3vw, 32px) clamp(10px, 2.4vh, 22px);
   border-radius: clamp(22px, 3vw, 34px);
   border: 4px solid var(--ink);
   box-shadow:
@@ -1342,7 +1424,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   top: 0;
   left: 0;
   width: 100%;
-  height: clamp(34px, 14%, 66px);
+  height: clamp(32px, 12%, 62px);
   display: block;
   pointer-events: none;
 }
@@ -1350,10 +1432,10 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .garage-vehicle-rig {
   position: relative;
   z-index: 2;
-  /* Exact 460:260 viewBox aspect ratio so clipped mud & zones align 1:1 */
+  /* Exact 460:260 viewBox aspect ratio — generous 4:3 & wide phone hero framing! */
   aspect-ratio: 460 / 260;
-  height: min(100%, clamp(168px, 55vh, 410px));
-  max-width: 92%;
+  height: min(96%, clamp(174px, 66vh, 490px));
+  max-width: 90%;
   width: auto;
   flex: 0 1 auto;
   min-height: 0;
@@ -1408,6 +1490,11 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   animation: sparkleTwinkle 1.1s ease-in-out infinite alternate;
 }
 
+/* On-defect mud shimmer hint when 3yo pauses 5.5s */
+.garage-vehicle-rig.is-mud-hint .garage-mud-canvas {
+  animation: mudHintShimmer 0.65s ease-in-out 3;
+}
+
 /* Gleaming clean diagonal sweep across freshly washed chassis! */
 .veh-shine-sweep {
   transform: translateX(0);
@@ -1435,10 +1522,12 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   animation: none;
 }
 
-.veh-tire-flat,
+.veh-chassis-tilt,
+.tire-deflated-folds,
+.tire-plump-wheel,
 .veh-broken-part,
 .veh-bolt {
-  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.24s ease;
 }
 
 .veh-tire-flat.is-inflating {
@@ -1483,7 +1572,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   animation: flameFlicker 0.12s ease-in-out infinite alternate;
 }
 
-/* Canvas 2D Mud & Live Soap Foam Layers */
+/* High-DPI Canvas 2D Mud & Foam Layers (Foam ABOVE Sponge so bubbles never get hidden!) */
 .garage-mud-canvas,
 .garage-foam-canvas {
   position: absolute;
@@ -1495,24 +1584,24 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 .garage-mud-canvas { z-index: 4; }
-.garage-foam-canvas { z-index: 5; }
+.garage-foam-canvas { z-index: 8; }
 
-/* Live Embodied Sponge following the child's finger! */
+/* Live Embodied Sponge offset slightly down-right so scrubbing edge stays 100% visible! */
 .live-sponge {
   position: absolute;
-  z-index: 9;
-  width: clamp(64px, 16vh, 102px);
+  z-index: 7;
+  width: clamp(60px, 14vh, 92px);
   height: auto;
-  transform: translate(-50%, -50%) rotate(var(--sponge-tilt, -8deg));
+  transform: translate(-22%, -26%) rotate(var(--sponge-tilt, -8deg));
   pointer-events: none;
-  filter: drop-shadow(0 6px 8px rgba(61, 38, 22, 0.2));
+  filter: drop-shadow(0 5px 7px rgba(61, 38, 22, 0.2));
   animation: spongeInviteBob 1.3s ease-in-out infinite;
   transition: transform 0.06s ease-out;
 }
 
 .live-sponge.is-scrubbing {
   animation: none;
-  transform: translate(-50%, -52%) rotate(var(--sponge-tilt, 0deg)) scale(1.08, 0.9);
+  transform: translate(-18%, -20%) rotate(var(--sponge-tilt, 0deg)) scale(1.06, 0.9);
 }
 
 .live-sponge-svg {
@@ -1526,8 +1615,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   position: absolute;
   z-index: 6;
   transform: translate(-50%, -50%);
-  width: clamp(68px, 17vh, 110px);
-  height: clamp(68px, 17vh, 110px);
+  width: clamp(68px, 17vh, 114px);
+  height: clamp(68px, 17vh, 114px);
   border-radius: 50%;
   background: transparent;
   touch-action: none;
@@ -1541,6 +1630,18 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   opacity: 0;
   transform: translate(-50%, -50%) scale(1.25);
   pointer-events: none;
+}
+
+/* On-defect soft visual pulse cue where the child's gaze already is! */
+.garage-zone.is-hint-glow::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 4px solid #F59E0B;
+  box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.28);
+  pointer-events: none;
+  animation: defectHintRing 0.7s ease-in-out 3;
 }
 
 /* Circular SVG Progress Arc (only visible when the matching tool is active!) */
@@ -1561,14 +1662,14 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 .zone-arc-bg {
   fill: rgba(254, 249, 195, 0.16);
-  stroke: rgba(245, 158, 11, 0.42);
+  stroke: rgba(245, 158, 11, 0.52);
   stroke-width: 6;
   stroke-dasharray: 9 7;
 }
 
 .garage-zone-broken .zone-arc-bg {
   fill: rgba(224, 242, 254, 0.14);
-  stroke: rgba(14, 165, 233, 0.45);
+  stroke: rgba(14, 165, 233, 0.52);
 }
 
 .zone-arc-fg {
@@ -1586,7 +1687,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   position: absolute;
   bottom: -6%;
   left: -86%;
-  width: clamp(66px, 16.5vh, 106px);
+  width: clamp(66px, 16.5vh, 108px);
   pointer-events: none;
   opacity: 0;
   transform: scale(0.55) translateY(12px);
@@ -1594,7 +1695,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   filter: drop-shadow(0 5px 6px rgba(61, 38, 22, 0.18));
 }
 
-/* Mirror pump cleanly to the right side when the flat tire is on the left (Tractor!) */
 .garage-zone-tire[data-side="left"] .live-pump {
   left: auto;
   right: -86%;
@@ -1620,15 +1720,9 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   overflow: visible;
 }
 
-.pump-plunger {
-  transition: transform 0.14s ease-out;
-}
-.pump-air-puff {
-  opacity: 0;
-}
-.pump-down-arrow {
-  animation: arrowBounceDown 0.85s ease-in-out infinite;
-}
+.pump-plunger { transition: transform 0.14s ease-out; }
+.pump-air-puff { opacity: 0; }
+.pump-down-arrow { animation: arrowBounceDown 0.85s ease-in-out infinite; }
 
 .live-pump.is-pumping .pump-plunger {
   animation: pumpPlunge 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -1642,8 +1736,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: clamp(78px, 18vh, 118px);
-  /* Pivot right on the C-jaw mouth center (19% X, 50% Y of 118x64 viewBox!) */
+  width: clamp(78px, 18vh, 120px);
   transform-origin: 19% 50%;
   transform: translate(-19%, -50%) rotate(var(--wrench-deg, 22deg)) scale(0.5);
   opacity: 0;
@@ -1664,25 +1757,25 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   display: block;
 }
 
-/* Locked-Height Bottom Footer Slot (Zero Layout Jump between Dock & Horn!) */
+/* Locked-Height Bottom Footer Slot (ZERO layout jump between Dock, Horn & Transition!) */
 .garage-footer {
   flex: none;
   z-index: 5;
   width: 100%;
-  height: clamp(70px, 16vh, 96px);
+  height: clamp(70px, 15.5vh, 96px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 2px 4px 4px;
 }
 
-/* Bottom Wooden Workbench Tool Dock (3 large SVG illustrated tools) */
+/* Bottom Wooden Workbench Tool Dock */
 .garage-dock {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(10px, 2vw, 22px);
   width: 100%;
-  max-width: 660px;
+  max-width: 700px;
   height: 100%;
   align-items: center;
 }
@@ -1693,14 +1786,15 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   align-items: center;
   justify-content: center;
   gap: clamp(6px, 1.2vw, 12px);
-  height: clamp(60px, 14vh, 84px);
-  padding: 4px 12px;
+  height: clamp(58px, 13.5vh, 84px);
+  padding: 4px 10px;
   border-radius: clamp(20px, 2.6vw, 28px);
   background: var(--paper);
   border: 4px solid var(--ink);
   box-shadow:
     inset 0 3px 0 rgba(255, 255, 255, 0.85),
     0 6px 0 var(--ink);
+  touch-action: none;
   transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease, opacity 0.2s ease;
 }
 
@@ -1713,28 +1807,24 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .tool-pump   { background: linear-gradient(180deg, #FFFFFF 0%, #FEF3C7 100%); }
 .tool-wrench { background: linear-gradient(180deg, #FFFFFF 0%, #ECFDF5 100%); }
 
+/* ONE Unified, High-Contrast Learnable Selection Signal Across ALL 3 Tools! */
 .tool-card.is-selected {
-  transform: translateY(-5px) scale(1.04);
+  transform: translateY(-6px) scale(1.04);
   z-index: 2;
-}
-
-.tool-sponge.is-selected {
-  box-shadow: 0 9px 0 var(--tchak-dark), 0 0 0 5px rgba(56, 189, 248, 0.45);
-}
-.tool-pump.is-selected {
-  box-shadow: 0 9px 0 var(--ding-dark), 0 0 0 5px rgba(245, 158, 11, 0.45);
-}
-.tool-wrench.is-selected {
-  box-shadow: 0 9px 0 var(--mint-dark), 0 0 0 5px rgba(16, 185, 129, 0.42);
+  border-color: var(--ink);
+  box-shadow:
+    0 9px 0 var(--ink),
+    0 0 0 5px #F59E0B;
 }
 
 .tool-card.is-done {
-  opacity: 0.68;
-  filter: saturate(0.7);
+  opacity: 0.66;
+  filter: saturate(0.68);
 }
 
+/* Clear 3-bounce attention cue for a 3-year-old! */
 .tool-card.is-nudged {
-  animation: toolNudge 0.65s ease;
+  animation: toolNudge 0.56s ease 3;
 }
 
 .tool-done-badge {
@@ -1769,47 +1859,51 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 .tool-svg {
-  width: clamp(50px, 11.5vh, 78px);
+  width: clamp(46px, 11vh, 76px);
   height: auto;
   display: block;
 }
 
 .tool-label {
-  font-size: clamp(13px, 1.9vw, 18px);
+  font-size: clamp(13px, 1.8vw, 18px);
   font-weight: 900;
-  color: var(--ink-2);
+  color: var(--ink);
 }
 
-@media (max-width: 720px) {
-  .tool-label {
-    display: none;
-  }
-}
-
-/* Big Joyful Illustrated Horn Finale Button (fits inside .garage-footer!) */
+/* Full-Width Joyful Horn Finale Button (spans entire workbench width — zero dead margins!) */
 .garage-horn-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  min-width: clamp(230px, 36vw, 340px);
-  height: clamp(60px, 14vh, 84px);
+  gap: 16px;
+  width: 100%;
+  max-width: 700px;
+  height: clamp(58px, 13.5vh, 84px);
   padding: 0 30px;
   border-radius: 999px;
   background: linear-gradient(180deg, #FDE047 0%, #F59E0B 100%);
   border: 4.5px solid var(--ink);
   box-shadow:
-    inset 0 4px 0 rgba(255, 255, 255, 0.52),
+    inset 0 4px 0 rgba(255, 255, 255, 0.55),
     0 7px 0 var(--ding-dark),
     0 14px 22px rgba(180, 83, 9, 0.28);
   font-size: clamp(20px, 3.4vw, 30px);
   font-weight: 900;
   color: var(--ink);
-  transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease;
+  transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease, background 0.2s ease;
+}
+
+.garage-horn-btn.is-encore {
+  background: linear-gradient(180deg, #4ADE80 0%, #10B981 100%);
+  color: #FFFFFF;
+  box-shadow:
+    inset 0 4px 0 rgba(255, 255, 255, 0.45),
+    0 7px 0 var(--mint-dark),
+    0 14px 22px rgba(4, 120, 87, 0.3);
 }
 
 .garage-horn-btn:active {
-  transform: translateY(4px) scale(0.95);
+  transform: translateY(4px) scale(0.97);
   box-shadow: 0 3px 0 var(--ding-dark);
 }
 
@@ -1824,48 +1918,112 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 .horn-svg {
-  width: clamp(36px, 8.5vh, 52px);
+  width: clamp(36px, 8.2vh, 52px);
   height: auto;
   display: block;
 }
 
-/* Compact Landscape Phone Rules (740x360, 844x390) — Zero overflow & clean bottom clearance! */
+/* Warm Roll-In Transition Banner (no empty dead footer between vehicles!) */
+.garage-transition-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  height: clamp(50px, 11vh, 66px);
+  padding: 0 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 3.5px solid var(--ink);
+  box-shadow: 0 5px 0 rgba(61, 38, 22, 0.14);
+  font-size: clamp(16px, 2.4vw, 22px);
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.trans-dots {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.trans-dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #F59E0B;
+  animation: dotBounce 0.7s ease-in-out infinite alternate;
+}
+.trans-dots i:nth-child(2) { animation-delay: 0.16s; background: #0EA5E9; }
+.trans-dots i:nth-child(3) { animation-delay: 0.32s; background: #10B981; }
+
+.trans-veh-icon {
+  width: 44px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+
+.trans-veh-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Floating Drag-and-Transport Tool Ghost */
+.drag-tool-ghost {
+  position: fixed;
+  z-index: 60;
+  width: 96px;
+  height: auto;
+  transform: translate(-50%, -60%) scale(1.12);
+  pointer-events: none;
+  filter: drop-shadow(0 10px 14px rgba(61, 38, 22, 0.28));
+}
+
+.drag-ghost-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Compact Landscape Phone Rules (740x360, 844x390) — >= 48px targets & zero overflow! */
 @media (max-height: 500px) and (orientation: landscape) {
   .garage-shell {
     padding:
       calc(6px + var(--safe-t))
       calc(12px + var(--safe-r))
-      calc(10px + var(--safe-b))
+      calc(8px + var(--safe-b))
       calc(12px + var(--safe-l));
-    gap: 6px;
+    gap: 5px;
   }
 
-  .garage-hud .toy-btn,
-  .garage-hud .echo-star-pill {
-    height: 40px;
-  }
-
-  .garage-hud .toy-btn-home {
-    width: 42px;
+  .garage-home-hold {
+    width: 48px;
+    height: 48px;
   }
 
   .garage-progress-stars {
-    padding: 3px 12px;
+    padding: 4px 12px;
     gap: 8px;
   }
 
   .gp-star {
-    font-size: 21px;
+    width: 26px;
+    height: 26px;
+  }
+
+  .veh-q-btn {
+    min-width: 44px;
+    min-height: 36px;
   }
 
   .garage-bay {
-    padding: 8px 14px 6px;
+    padding: 14px 14px 8px;
     border-radius: 22px;
     border-width: 3.5px;
   }
 
   .garage-vehicle-rig {
-    height: min(100%, 212px);
+    height: min(96%, 210px);
   }
 
   .garage-zone {
@@ -1873,17 +2031,9 @@ button:focus-visible, a:focus-visible, input:focus-visible {
     height: 68px;
   }
 
-  .live-pump {
-    width: 66px;
-  }
-
-  .live-wrench {
-    width: 78px;
-  }
-
-  .live-sponge {
-    width: 66px;
-  }
+  .live-pump { width: 66px; }
+  .live-wrench { width: 78px; }
+  .live-sponge { width: 60px; }
 
   .garage-footer {
     height: 64px;
@@ -1899,15 +2049,11 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
   .tool-card.is-selected {
     transform: translateY(-4px) scale(1.03);
+    box-shadow: 0 7px 0 var(--ink), 0 0 0 4px #F59E0B;
   }
 
-  .tool-svg {
-    width: 52px;
-  }
-
-  .tool-label {
-    font-size: 14.5px;
-  }
+  .tool-svg { width: 46px; }
+  .tool-label { font-size: 13.5px; }
 
   .garage-horn-btn {
     height: 54px;
@@ -1915,13 +2061,40 @@ button:focus-visible, a:focus-visible, input:focus-visible {
     box-shadow: 0 5px 0 var(--ding-dark);
   }
 
-  .horn-svg {
-    width: 36px;
+  .horn-svg { width: 36px; }
+}
+
+/* Portrait Safety Fallback (defense-in-depth if ever forced into a tall viewport!) */
+@media (orientation: portrait) {
+  .garage-shell {
+    padding: calc(10px + var(--safe-t)) 12px calc(14px + var(--safe-b)) 12px;
+  }
+  .garage-hud-right {
+    padding-right: 52px;
+  }
+  .garage-vehicle-rig {
+    width: 96%;
+    height: auto;
+    max-height: 55%;
+  }
+  .garage-dock {
+    gap: 8px;
+  }
+  .tool-card {
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+  }
+  .tool-svg {
+    width: 44px;
+  }
+  .tool-label {
+    font-size: 12px;
   }
 }
 
 /* ==========================================================================
-   GARAGE V2 KEYFRAME ANIMATIONS
+   GARAGE V3 KEYFRAME ANIMATIONS
    ========================================================================== */
 @keyframes garageRollIn {
   0% { transform: translateX(-125%) rotate(-1.5deg); opacity: 0.25; }
@@ -1980,6 +2153,16 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   50% { opacity: 0.95; transform: translateY(-2px); }
 }
 
+@keyframes defectHintRing {
+  0%, 100% { transform: scale(0.94); opacity: 0.45; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes mudHintShimmer {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.38) drop-shadow(0 0 6px rgba(245, 158, 11, 0.6)); }
+}
+
 @keyframes cleanShineSweep {
   0% { transform: translateX(0); opacity: 0.85; }
   100% { transform: translateX(620px); opacity: 0; }
@@ -1991,8 +2174,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 @keyframes spongeInviteBob {
-  0%, 100% { transform: translate(-50%, -50%) rotate(-10deg); }
-  50% { transform: translate(-42%, -56%) rotate(4deg); }
+  0%, 100% { transform: translate(-22%, -26%) rotate(-10deg); }
+  50% { transform: translate(-14%, -32%) rotate(4deg); }
 }
 
 @keyframes pumpPlunge {
@@ -2008,15 +2191,20 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 @keyframes arrowBounceDown {
-  0%, 100% { transform: translateY(-2px); opacity: 0.65; }
+  0%, 100% { transform: translateY(-2px); opacity: 0.72; }
   50% { transform: translateY(4px); opacity: 1; }
 }
 
 @keyframes toolNudge {
   0%, 100% { transform: translateY(0) rotate(0deg); }
-  20% { transform: translateY(-9px) rotate(-5deg) scale(1.07); }
-  45% { transform: translateY(-3px) rotate(5deg) scale(1.05); }
-  70% { transform: translateY(-7px) rotate(-3deg) scale(1.04); }
+  25% { transform: translateY(-10px) rotate(-5deg) scale(1.07); }
+  55% { transform: translateY(-2px) rotate(5deg) scale(1.05); }
+  80% { transform: translateY(-7px) rotate(-3deg) scale(1.04); }
+}
+
+@keyframes dotBounce {
+  0% { transform: translateY(0); opacity: 0.5; }
+  100% { transform: translateY(-6px); opacity: 1; }
 }
 
 @keyframes hornBounceIn {

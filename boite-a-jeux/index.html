@@ -58,7 +58,6 @@
       </div>
       <h2 class="rotate-title">Tourne l'écran !</h2>
       <p class="rotate-sub">La Boîte à Jeux se joue en mode paysage</p>
-      <button type="button" id="dismissRotateBtn" class="rotate-bypass-btn">Continuer quand même</button>
     </div>
   </div>
 
@@ -359,12 +358,22 @@
         <div class="parent-card">
           <div class="parent-row">
             <div>
-              <div class="parent-row-title">Son des instruments</div>
+              <div class="parent-row-title">Son des instruments &amp; bruitages</div>
               <div class="parent-row-desc">Vrais enregistrements acoustiques CC0 (Versilian VCSL), mis en cache hors-ligne.</div>
             </div>
             <button type="button" id="muteToggleBtn" class="parent-mini-btn">🔊 Activé</button>
           </div>
           <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" value="88" aria-label="Volume sonore">
+          <div class="parent-row" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #EFECE7;">
+            <div>
+              <div class="parent-row-title">Petits mots parlés (Station de Lavage)</div>
+              <div class="parent-row-desc">Nomme doucement les outils (« L'éponge ! », « La pompe ! », « La clé ! »).</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="garageVoiceToggle" checked>
+              <span class="switch-track"></span>
+            </label>
+          </div>
         </div>
 
         <!-- Actions & SpinFoundry Hub navigation -->

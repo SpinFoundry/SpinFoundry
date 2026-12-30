@@ -1,21 +1,18 @@
 /**
- * La Boîte à Jeux — Station de Lavage & Réparation (V2 — Sago Mini / Bimi Boo Craft)
+ * La Boîte à Jeux — Station de Lavage & Réparation (V3 — External 4-Expert Masterpiece)
  *
- * Pedagogical & UX Design for 3-year-olds:
- *  - True Executive Function & Agency: NO forced tool auto-selection! All 3 repairs
- *    (mud, flat tire, loose part) can be done in ANY order. The child visually observes
- *    the vehicle's physical problems and picks the matching illustrated tool.
- *  - Playful, educational non-punitive feedback for every tool × zone combination
- *    (including bare hand & mismatched tools), with gentle idle/2nd-try dock wink.
- *  - 3 genuinely distinct, embodied fine-motor gestures with live SVG tools:
- *      1. Sponge  -> continuous scrubbing with live tilting sponge + glossy foam bubbles
- *                    over Canvas 2D 'destination-out' mud strictly clipped to vehicle body.
- *      2. Pump    -> live attached bicycle pump next to the flat tire; rhythmic taps or
- *                    downward plunges drive the T-handle & visibly bounce-inflate the tire.
- *      3. Wrench  -> live attached mechanic wrench gripping the hex bolt; rotational drag
- *                    or taps turn the wrench 65° and snap the crooked part straight.
- *  - 4 progressive emotional states (0/3 sad -> 1/3 relieved -> 2/3 eager -> 3/3 beaming).
- *  - Zero layout jump when the illustrated Horn Finale button replaces the dock.
+ * Highlights built from the 4-expert review:
+ *  - P0: Exact SVG-box + devicePixelRatio Canvas alignment (razor sharp, zero drift in any ratio)
+ *  - P0: Toddler-safe 700ms press-and-hold Home button ring + mid-round state restoration
+ *  - P1: Real direct drag-and-transport from tool dock onto vehicle (alongside tap selection!)
+ *  - P1: Progress-based 5.5s non-resetting hint engine + per-(tool,defect) mismatch tracking +
+ *        3-bounce dock pulse + on-defect visual shimmer right where the child is looking
+ *  - P1: Storybook #3D2616 ink-outlined matte mud (#4A2A12) + physically sagging creased flat tire
+ *        with real vehicle chassis tilt that levels back out with every pump stroke!
+ *  - P1: Single clean WCAG >= 3:1 3-star progress meter (no duplicate infinite star pill),
+ *        unified high-contrast tool selection rule, throttled scrub audio & foam particles
+ *  - P2: Clickable vehicle queue + localStorage wash collection stamps + randomized surprise mud
+ *        leaf + full-width 2-honk encore finale + zero empty footer + gentle French spoken words
  */
 
 import { VEHICLES } from './garage-vehicles.js';
@@ -24,11 +21,13 @@ import {
   renderLivePumpSVG,
   renderLiveWrenchSVG,
   renderHornIconSVG,
+  renderProgressStarSVG,
   renderMiniVehicleIcon,
   renderGarageScenerySVG
 } from './garage-tools.js';
 import {
   unlockGarageAudio,
+  speakGarageWord,
   playScrubBubble,
   playTaskSparkle,
   playPumpStep,
@@ -37,18 +36,38 @@ import {
   playVehicleGiggle,
   playToolSelect,
   playVehicleArrive,
+  playHornPreview,
   playVehicleHorn
 } from './garage-audio.js';
 
 const TOOLS = [
-  { id: 'sponge', label: 'Éponge' },
-  { id: 'pump',   label: 'Pompe'  },
-  { id: 'wrench', label: 'Clé'    }
+  { id: 'sponge', label: 'Éponge', voice: "L'éponge !" },
+  { id: 'pump',   label: 'Pompe',  voice: 'La pompe !' },
+  { id: 'wrench', label: 'Clé',    voice: 'La clé !' }
 ];
 
 const PUMP_STEPS = 4;
 const WRENCH_STEPS = 3;
-const IDLE_HINT_MS = 7500;
+const HINT_NO_PROGRESS_MS = 5500;
+const BACK_HOLD_MS = 700;
+const BACK_RING_CIRC = 2 * Math.PI * 19; // r=19
+const MAX_FOAM_BUBBLES = 36;
+const COLLECTION_KEY = 'spinfoundry_garage_collection_v1';
+
+function loadCollection() {
+  try {
+    const raw = localStorage.getItem(COLLECTION_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveCollection(col) {
+  try {
+    localStorage.setItem(COLLECTION_KEY, JSON.stringify(col));
+  } catch (_) {}
+}
 
 export class GarageGameController {
   constructor(rootEl, celebrationStage, callbacks = {}) {
@@ -56,22 +75,31 @@ export class GarageGameController {
     this.celebrations = celebrationStage;
     this.onBack = callbacks.onBack || (() => {});
     this.onStarEarned = callbacks.onStarEarned || (() => 0);
-    this.getStars = callbacks.getStars || (() => 0);
 
     this.vehicleIndex = 0;
+    this.visitCount = 0;
     this.celebrationIdx = 0;
+    this.collection = loadCollection();
+    this.hasLoadedOnce = false;
+
     this.selectedTool = null; // Starts unselected so the 3yo actively chooses!
     this.tasks = { mud: false, tire: false, wrench: false };
     this.pumpProgress = 0;
     this.wrenchProgress = 0;
-    this.wrenchRotationDeg = 0;
+    this.wrenchRotationDeg = 22;
     this.departing = false;
+    this.honkStage = 0; // 0 = ready, 1 = 1st encore honk played, 2 = departing
+    this.pendingToolRelease = false;
 
-    // Gentle non-intrusive scaffolding state
-    this.mismatchCounts = { mud: 0, tire: 0, wrench: 0 };
-    this.idleTimer = null;
+    // Smart non-resetting scaffolding state
+    this.pairMismatchCounts = {};
+    this.lastAttemptedDefect = null;
+    this.lastProgressMs = performance.now();
+    this.lastHintMs = performance.now();
+    this.hintInterval = null;
 
-    // Mud & Foam Canvas state
+    // High-DPI Mud & Foam Canvas state
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.mudCanvas = null;
     this.mudCtx = null;
     this.foamCanvas = null;
@@ -81,8 +109,12 @@ export class GarageGameController {
     this.initialMudPixels = 1;
     this.isScrubbing = false;
     this.lastScrubPt = null;
+    this.lastScrubAudioMs = 0;
     this.scrubTick = 0;
     this.scrubCheckCounter = 0;
+
+    // Direct dock-to-vehicle drag transport state
+    this.dockDrag = null;
 
     // Pump & Wrench gesture tracking
     this.pumpGestureStartY = null;
@@ -90,6 +122,10 @@ export class GarageGameController {
     this.wrenchDragStart = null;
     this.wrenchDragAccum = 0;
     this.lastWrenchStepMs = 0;
+
+    // Home hold safety net state
+    this.backHoldStart = 0;
+    this.backHoldRaf = null;
 
     this.timers = new Set();
     this.destroyed = false;
@@ -116,28 +152,63 @@ export class GarageGameController {
   _clearTimers() {
     this.timers.forEach((id) => clearTimeout(id));
     this.timers.clear();
-    if (this.idleTimer) {
-      clearTimeout(this.idleTimer);
-      this.idleTimer = null;
+    if (this.hintInterval) {
+      clearInterval(this.hintInterval);
+      this.hintInterval = null;
     }
   }
 
-  _resetIdleHintTimer() {
-    if (this.idleTimer) {
-      clearTimeout(this.idleTimer);
-      this.idleTimer = null;
-    }
-    if (this.destroyed || this.departing || this._completedCount() >= 3) return;
+  _markRealProgress() {
+    this.lastProgressMs = performance.now();
+    this.lastHintMs = this.lastProgressMs;
+    this._clearDefectHints();
+  }
 
-    this.idleTimer = setTimeout(() => {
-      this.idleTimer = null;
+  _startHintWatcher() {
+    if (this.hintInterval) clearInterval(this.hintInterval);
+    this.hintInterval = setInterval(() => {
       if (this.destroyed || this.departing || this._completedCount() >= 3) return;
-      // Gently wink one remaining unfinished tool in the dock (never auto-selects!)
-      const nextTool = !this.tasks.mud ? 'sponge' : !this.tasks.tire ? 'pump' : 'wrench';
-      if (this.selectedTool !== nextTool) {
-        this._winkTool(nextTool);
+      const now = performance.now();
+      if (now - this.lastProgressMs >= HINT_NO_PROGRESS_MS && now - this.lastHintMs >= HINT_NO_PROGRESS_MS) {
+        this.lastHintMs = now;
+        this._triggerSmartHint();
       }
-    }, IDLE_HINT_MS);
+    }, 900);
+  }
+
+  _triggerSmartHint(forcedDefect = null) {
+    // Target the defect the child was just trying to fix, or the first remaining unfinished defect
+    let defect = forcedDefect || this.lastAttemptedDefect;
+    if (!defect || this.tasks[defect]) {
+      defect = !this.tasks.mud ? 'mud' : !this.tasks.tire ? 'tire' : 'wrench';
+    }
+    const toolId = defect === 'mud' ? 'sponge' : defect === 'tire' ? 'pump' : 'wrench';
+
+    // 1. Pulse the matching tool in the dock (3 clear friendly bounces!)
+    if (this.selectedTool !== toolId) {
+      this._winkTool(toolId);
+    }
+
+    // 2. Also show a gentle visual shimmer right ON the defect where the child is already looking!
+    this._showDefectHint(defect);
+  }
+
+  _showDefectHint(defect) {
+    this._clearDefectHints();
+    if (defect === 'tire' && !this.tasks.tire) {
+      this.tireZone.classList.add('is-hint-glow');
+    } else if (defect === 'wrench' && !this.tasks.wrench) {
+      this.brokenZone.classList.add('is-hint-glow');
+    } else if (defect === 'mud' && !this.tasks.mud) {
+      this.vehicleRig.classList.add('is-mud-hint');
+    }
+    this._schedule(() => this._clearDefectHints(), 2200);
+  }
+
+  _clearDefectHints() {
+    this.tireZone.classList.remove('is-hint-glow');
+    this.brokenZone.classList.remove('is-hint-glow');
+    this.vehicleRig.classList.remove('is-mud-hint');
   }
 
   _completedCount() {
@@ -147,31 +218,36 @@ export class GarageGameController {
   _renderShell() {
     this.root.innerHTML = `
       <div class="garage-shell" data-tool="none">
-        <!-- Clean Pre-Reader Top HUD: Home + Stars | 3 Star Progress Sockets | Mini Vehicle Queue -->
+        <!-- Symmetric Pre-Reader Top HUD: Hold-Safe Home | Centered 3-Star Progress | Clickable Vehicle Queue -->
         <div class="garage-hud">
           <div class="garage-hud-left">
-            <button type="button" class="toy-btn toy-btn-home" id="garageBackBtn" aria-label="Retour à la boîte à jeux">
-              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <button type="button" class="toy-btn toy-btn-home garage-home-hold" id="garageBackBtn" aria-label="Maintenir pour retourner à la boîte à jeux" title="Maintenir 0,7s pour revenir à l'accueil">
+              <svg class="home-hold-ring" viewBox="0 0 46 46" aria-hidden="true">
+                <circle class="home-hold-bg" cx="23" cy="23" r="19"/>
+                <circle class="home-hold-fg" id="homeHoldFg" cx="23" cy="23" r="19"/>
+              </svg>
+              <svg class="home-glyph" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 10.5L12 3l9 7.5"/>
                 <path d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-5.5h3V21h4a1 1 0 0 0 1-1V9.5"/>
               </svg>
             </button>
-            <div class="echo-star-pill" id="garageStarPill" aria-live="polite" title="Étoiles gagnées">
-              <span class="star-svg-icon" aria-hidden="true">★</span>
-              <span class="star-count" id="garageStarCount">0</span>
-            </div>
           </div>
 
-          <div class="garage-progress-stars" id="garageProgressStars" aria-label="Progression des réparations">
-            <span class="gp-star" data-idx="0" aria-hidden="true">★</span>
-            <span class="gp-star" data-idx="1" aria-hidden="true">★</span>
-            <span class="gp-star" data-idx="2" aria-hidden="true">★</span>
+          <!-- High-contrast WCAG >= 3:1 outlined 3-Star Progress Medallions (centered!) -->
+          <div class="garage-progress-stars" id="garageProgressStars" aria-label="Progression des 3 réparations">
+            <span class="gp-star" data-idx="0">${renderProgressStarSVG()}</span>
+            <span class="gp-star" data-idx="1">${renderProgressStarSVG()}</span>
+            <span class="gp-star" data-idx="2">${renderProgressStarSVG()}</span>
           </div>
 
+          <!-- Clickable 3-Vehicle Switcher with Collection Crown Stamps -->
           <div class="garage-hud-right">
-            <div class="garage-veh-queue" id="garageVehQueue" aria-label="Véhicule en cours">
+            <div class="garage-veh-queue" id="garageVehQueue" role="group" aria-label="Choisir un véhicule">
               ${VEHICLES.map((v, i) => `
-                <span class="veh-q-dot" data-veh-idx="${i}" title="${v.name}">${renderMiniVehicleIcon(v.id)}</span>
+                <button type="button" class="veh-q-btn" data-veh-idx="${i}" aria-label="${v.name}" title="${v.name}">
+                  ${renderMiniVehicleIcon(v.id)}
+                  <span class="veh-q-stamp" aria-hidden="true">★</span>
+                </button>
               `).join('')}
             </div>
           </div>
@@ -186,13 +262,13 @@ export class GarageGameController {
           <div class="garage-vehicle-rig" id="vehicleRig" data-mood="0">
             <div class="vehicle-svg-host" id="vehicleSvgHost"></div>
 
-            <!-- Canvas 2D Mud Layer strictly clipped to chassis ('destination-out') -->
+            <!-- High-DPI Canvas 2D Mud Layer strictly clipped to chassis ('destination-out') -->
             <canvas id="mudCanvas" class="garage-mud-canvas" aria-label="Frotter la boue"></canvas>
 
-            <!-- Live Glossy Soap Foam Bubbles & Air Puff Layer -->
+            <!-- High-DPI Live Soap Foam Bubbles & Air Puff Layer (above sponge so bubbles stay visible!) -->
             <canvas id="foamCanvas" class="garage-foam-canvas" aria-hidden="true"></canvas>
 
-            <!-- Live Embodied Sponge following the finger during scrubbing -->
+            <!-- Live Embodied Sponge offset gently below-right of scrubbing edge -->
             <div class="live-sponge" id="liveSponge" hidden aria-hidden="true">
               ${renderToolSVG('sponge', 'live-sponge-svg')}
             </div>
@@ -221,9 +297,9 @@ export class GarageGameController {
           </div>
         </div>
 
-        <!-- Locked-Height Bottom Workbench Footer (Swaps Dock <-> Horn with ZERO layout jump!) -->
+        <!-- Locked-Height Bottom Workbench Footer (Swaps Dock <-> Full-Width Horn <-> Roll-In Banner with ZERO jump!) -->
         <div class="garage-footer" id="garageFooter">
-          <div class="garage-dock" id="garageDock" role="radiogroup" aria-label="Choisir un outil">
+          <div class="garage-dock" id="garageDock" role="radiogroup" aria-label="Choisir ou glisser un outil">
             ${TOOLS.map((t) => `
               <button type="button" class="tool-card tool-${t.id}" data-tool="${t.id}" aria-pressed="false" aria-label="${t.label}">
                 <span class="tool-done-badge" aria-hidden="true">✓</span>
@@ -237,14 +313,23 @@ export class GarageGameController {
             <span class="horn-art" id="hornArt" aria-hidden="true"></span>
             <span class="horn-text" id="hornText">PIN-PON !</span>
           </button>
+
+          <!-- Warm Transition Banner during departure -> arrival (pre-reader friendly with incoming vehicle icon!) -->
+          <div class="garage-transition-pill" id="garageTransitionPill" hidden aria-live="polite">
+            <span class="trans-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="trans-veh-icon" id="transVehIcon" aria-hidden="true"></span>
+            <span class="trans-label" id="transLabel">En route !</span>
+          </div>
         </div>
+
+        <!-- Floating Tool Ghost during direct Drag-and-Transport from dock to vehicle! -->
+        <div class="drag-tool-ghost" id="dragToolGhost" hidden aria-hidden="true"></div>
       </div>
     `;
 
     this.shell = this.root.querySelector('.garage-shell');
     this.backBtn = this.root.querySelector('#garageBackBtn');
-    this.starPill = this.root.querySelector('#garageStarPill');
-    this.starCountEl = this.root.querySelector('#garageStarCount');
+    this.homeHoldFg = this.root.querySelector('#homeHoldFg');
     this.progressStarsEl = this.root.querySelector('#garageProgressStars');
     this.vehQueueEl = this.root.querySelector('#garageVehQueue');
     this.vehicleRig = this.root.querySelector('#vehicleRig');
@@ -264,54 +349,205 @@ export class GarageGameController {
     this.hornBtn = this.root.querySelector('#garageHornBtn');
     this.hornArt = this.root.querySelector('#hornArt');
     this.hornText = this.root.querySelector('#hornText');
+    this.transitionPill = this.root.querySelector('#garageTransitionPill');
+    this.transVehIcon = this.root.querySelector('#transVehIcon');
+    this.transLabel = this.root.querySelector('#transLabel');
+    this.dragGhost = this.root.querySelector('#dragToolGhost');
   }
 
   _bindShellEvents() {
-    this.backBtn.addEventListener('click', () => {
-      this.stop();
-      this.onBack();
+    // 1. Toddler-safe 700ms Press & Hold Home Button (prevents accidental stray palm exits!)
+    const resetBackHold = () => {
+      if (this.backHoldRaf) {
+        cancelAnimationFrame(this.backHoldRaf);
+        this.backHoldRaf = null;
+      }
+      this.backHoldStart = 0;
+      this.backBtn.classList.remove('is-holding');
+      this.homeHoldFg.style.strokeDashoffset = String(BACK_RING_CIRC);
+    };
+
+    const stepBackHold = (ts) => {
+      if (!this.backHoldStart) return;
+      const pct = Math.min(1, (ts - this.backHoldStart) / BACK_HOLD_MS);
+      this.homeHoldFg.style.strokeDashoffset = String(BACK_RING_CIRC * (1 - pct));
+      if (pct >= 1) {
+        resetBackHold();
+        this.stop();
+        this.onBack();
+        return;
+      }
+      this.backHoldRaf = requestAnimationFrame(stepBackHold);
+    };
+
+    this.backBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.backHoldStart = performance.now();
+      this.backBtn.classList.add('is-holding');
+      this.backHoldRaf = requestAnimationFrame(stepBackHold);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => {
+      this.backBtn.addEventListener(ev, resetBackHold);
+    });
+    this.backBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.stop();
+        this.onBack();
+      }
     });
 
-    // Tool dock selection (tap OR upward drag pickup!)
-    this.dockEl.querySelectorAll('.tool-card').forEach((btn) => {
-      const toolId = btn.dataset.tool;
-      btn.addEventListener('pointerdown', () => {
-        unlockGarageAudio();
-      });
+    // 2. Clickable Vehicle Queue Switcher!
+    this.vehQueueEl.querySelectorAll('.veh-q-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (this.departing) return;
+        const targetIdx = Number(btn.dataset.vehIdx);
+        if (targetIdx === this.vehicleIndex) {
+          unlockGarageAudio();
+          playVehicleGiggle();
+          this._triggerVehicleHop();
+          return;
+        }
         unlockGarageAudio();
         playToolSelect();
-        // Tapping an already-selected tool keeps it active (forgiving for 3yo double-taps!)
-        this._selectTool(toolId);
-        this._resetIdleHintTimer();
+        this._loadVehicle(targetIdx);
       });
     });
 
-    // Unified vehicle rig pointer handling (scrubbing mud, bare-hand exploration, wrong-tool fun!)
+    // Helper: map client coordinates to canvas/viewBox space using exact SVG bounding rect!
     const getCanvasPt = (e) => {
       const r = this.mudCanvas.getBoundingClientRect();
+      const normX = (e.clientX - r.left) / Math.max(1, r.width);
+      const normY = (e.clientY - r.top) / Math.max(1, r.height);
       return {
-        x: ((e.clientX - r.left) / r.width) * this.mudCanvas.width,
-        y: ((e.clientY - r.top) / r.height) * this.mudCanvas.height,
-        normX: (e.clientX - r.left) / r.width,
-        normY: (e.clientY - r.top) / r.height,
+        x: normX * this.mudCanvas.width,
+        y: normY * this.mudCanvas.height,
+        normX,
+        normY,
         clientX: e.clientX,
         clientY: e.clientY
       };
     };
 
+    // 3. Tool Dock: Supports BOTH Tap-to-Select AND Real Direct Drag-and-Transport!
+    this.dockEl.querySelectorAll('.tool-card').forEach((btn) => {
+      const toolId = btn.dataset.tool;
+      const toolMeta = TOOLS.find((t) => t.id === toolId);
+
+      btn.addEventListener('pointerdown', (e) => {
+        if (this.departing) return;
+        e.preventDefault();
+        unlockGarageAudio();
+        this.dockDrag = {
+          toolId,
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          dragging: false,
+          scrubbingCarried: false,
+          lastPt: null
+        };
+        if (btn.setPointerCapture) {
+          try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      });
+
+      btn.addEventListener('pointermove', (e) => {
+        if (!this.dockDrag || this.dockDrag.toolId !== toolId || this.departing) return;
+        const dy = e.clientY - this.dockDrag.startY;
+        const dist = Math.hypot(e.clientX - this.dockDrag.startX, dy);
+
+        // Upward drag out of dock -> TRUE tactile transport under the child's finger!
+        if (!this.dockDrag.dragging && dy < -20 && dist > 22) {
+          this.dockDrag.dragging = true;
+          playToolSelect();
+          if (toolMeta) speakGarageWord(toolMeta.voice);
+          this._selectTool(toolId, { fromDrag: true });
+          this.dragGhost.innerHTML = renderToolSVG(toolId, 'drag-ghost-svg');
+          this.dragGhost.hidden = false;
+        }
+
+        if (this.dockDrag.dragging) {
+          this.dragGhost.style.left = `${e.clientX}px`;
+          this.dragGhost.style.top = `${e.clientY}px`;
+
+          // If dragging the Sponge over the vehicle rig, scrub seamlessly in the SAME continuous gesture!
+          if (toolId === 'sponge' && !this.tasks.mud) {
+            const rigRect = this.mudCanvas.getBoundingClientRect();
+            const inside =
+              e.clientX >= rigRect.left && e.clientX <= rigRect.right &&
+              e.clientY >= rigRect.top && e.clientY <= rigRect.bottom;
+            if (inside) {
+              this.dragGhost.hidden = true;
+              const pt = getCanvasPt(e);
+              const prev = this.dockDrag.lastPt || pt;
+              const dx = pt.x - prev.x;
+              this.dockDrag.lastPt = pt;
+              this.dockDrag.scrubbingCarried = true;
+              this._positionLiveSponge(pt.normX, pt.normY, Math.max(-18, Math.min(18, dx * 0.6)), true);
+              this._eraseMudStroke(prev, pt);
+            } else {
+              this.dragGhost.hidden = false;
+              this.dockDrag.lastPt = null;
+            }
+          }
+        }
+      });
+
+      const endDockPointer = (e) => {
+        if (!this.dockDrag || this.dockDrag.toolId !== toolId) return;
+        const drag = this.dockDrag;
+        this.dockDrag = null;
+        this.dragGhost.hidden = true;
+        this.liveSponge.classList.remove('is-scrubbing');
+
+        if (!drag.dragging) {
+          // Clean Tap -> select tool + speak its French name!
+          playToolSelect();
+          if (toolMeta) speakGarageWord(toolMeta.voice);
+          this._selectTool(toolId);
+          return;
+        }
+
+        // Dropped a dragged tool directly onto the vehicle -> trigger matching action OR playful mismatch!
+        const pt = getCanvasPt(e);
+        const insideRig = pt.normX >= 0 && pt.normX <= 1 && pt.normY >= 0 && pt.normY <= 1;
+        if (insideRig) {
+          const hit = this._hitTestDefect(pt.normX, pt.normY, 0.22);
+          if (toolId === 'pump' && hit === 'tire' && !this.tasks.tire) {
+            this._pumpTireStep();
+          } else if (toolId === 'wrench' && hit === 'wrench' && !this.tasks.wrench) {
+            this._turnWrenchStep();
+          } else if (toolId !== 'sponge') {
+            if (hit) {
+              this._handleMismatch(hit, pt);
+            } else if (!this.tasks.mud && this._hasMudNear(pt.x, pt.y)) {
+              this._handleMismatch('mud', pt);
+            }
+          }
+        }
+
+        // If a task just completed while finger was down, release tool cleanly now
+        if (this.pendingToolRelease) {
+          this.pendingToolRelease = false;
+          this._selectTool(null);
+        }
+      };
+
+      btn.addEventListener('pointerup', endDockPointer);
+      btn.addEventListener('pointercancel', endDockPointer);
+    });
+
+    // 4. Unified Vehicle Rig Pointer Routing (scrubbing, bare-hand exploration, playful mismatches!)
     this.vehicleRig.addEventListener('pointerdown', (e) => {
       if (this.departing) return;
-      // Ignore if handled directly by active tire/broken zone
       if (e.target.closest('.garage-zone') && this.selectedTool !== 'sponge') return;
       e.preventDefault();
       unlockGarageAudio();
-      this._resetIdleHintTimer();
 
       const pt = getCanvasPt(e);
 
-      // 1. SPONGE ACTIVE: scrub mud directly anywhere on the vehicle!
+      // SPONGE ACTIVE: scrub mud directly anywhere on the vehicle!
       if (this.selectedTool === 'sponge') {
         if (!this.tasks.mud) {
           this.isScrubbing = true;
@@ -323,7 +559,6 @@ export class GarageGameController {
           this._eraseMudStroke(pt, pt);
           return;
         }
-        // Mud is already clean -> check if child tapped a remaining defect or happy clean body
         const nearDef = this._hitTestDefect(pt.normX, pt.normY);
         if (nearDef) {
           this._handleMismatch(nearDef, pt);
@@ -333,7 +568,7 @@ export class GarageGameController {
         return;
       }
 
-      // 2. NON-SPONGE (pump, wrench, or bare hand): detect what the child touched!
+      // NON-SPONGE (pump, wrench, or bare hand)
       const hitDefect = this._hitTestDefect(pt.normX, pt.normY);
       if (hitDefect === 'tire' && this.selectedTool === 'pump') {
         this._pumpTireStep();
@@ -348,13 +583,11 @@ export class GarageGameController {
         return;
       }
 
-      // Did they touch remaining mud?
       if (!this.tasks.mud && this._hasMudNear(pt.x, pt.y)) {
         this._handleMismatch('mud', pt);
         return;
       }
 
-      // Otherwise: friendly vehicle pat / giggle bounce!
       this._patCleanVehicle(pt);
     });
 
@@ -365,7 +598,7 @@ export class GarageGameController {
       const prev = this.lastScrubPt || pt;
       const dx = pt.x - prev.x;
       this.lastScrubPt = pt;
-      this._positionLiveSponge(pt.normX, pt.normY, Math.max(-18, Math.min(18, dx * 0.9)), true);
+      this._positionLiveSponge(pt.normX, pt.normY, Math.max(-18, Math.min(18, dx * 0.5)), true);
       this._eraseMudStroke(prev, pt);
     });
 
@@ -374,18 +607,21 @@ export class GarageGameController {
       this.isScrubbing = false;
       this.lastScrubPt = null;
       this.liveSponge.classList.remove('is-scrubbing');
+      if (this.pendingToolRelease) {
+        this.pendingToolRelease = false;
+        this._selectTool(null);
+      }
     };
     this.vehicleRig.addEventListener('pointerup', stopScrub);
     this.vehicleRig.addEventListener('pointercancel', stopScrub);
 
-    // TIRE ZONE + ATTACHED LIVE PUMP: supports rhythmic taps OR downward pump plunges!
+    // 5. TIRE ZONE + ATTACHED LIVE PUMP (Tap rhythmically OR continuous vertical plunge!)
     this.tireZone.addEventListener('pointerdown', (e) => {
       if (this.departing || this.tasks.tire) return;
-      if (this.selectedTool === 'sponge') return; // let scrubbing pass through!
+      if (this.selectedTool === 'sponge') return;
       e.preventDefault();
       e.stopPropagation();
       unlockGarageAudio();
-      this._resetIdleHintTimer();
 
       if (this.selectedTool !== 'pump') {
         this._handleMismatch('tire', getCanvasPt(e));
@@ -393,23 +629,20 @@ export class GarageGameController {
       }
 
       this.pumpGestureStartY = e.clientY;
-      this.pumpGestureTriggered = false;
+      this.pumpGestureTriggered = true;
       if (this.tireZone.setPointerCapture) {
         try { this.tireZone.setPointerCapture(e.pointerId); } catch (_) {}
       }
-      // Immediate tactile plunge on press (forgiving for rhythmic toddler tapping!)
-      this.pumpGestureTriggered = true;
       this._pumpTireStep();
     });
 
     this.tireZone.addEventListener('pointermove', (e) => {
       if (this.pumpGestureStartY === null || this.tasks.tire || this.selectedTool !== 'pump') return;
       const dy = e.clientY - this.pumpGestureStartY;
-      // Allow rhythmic up-and-down pumping in a single continuous hold!
       if (dy > 26 && !this.pumpGestureTriggered) {
         this.pumpGestureTriggered = true;
         this._pumpTireStep();
-      } else if (dy < -12) {
+      } else if (dy < -14) {
         this.pumpGestureStartY = e.clientY;
         this.pumpGestureTriggered = false;
       }
@@ -418,28 +651,28 @@ export class GarageGameController {
     const endPumpGesture = () => {
       this.pumpGestureStartY = null;
       this.pumpGestureTriggered = false;
+      if (this.pendingToolRelease) {
+        this.pendingToolRelease = false;
+        this._selectTool(null);
+      }
     };
     this.tireZone.addEventListener('pointerup', endPumpGesture);
     this.tireZone.addEventListener('pointercancel', endPumpGesture);
 
-    // BROKEN PART ZONE + ATTACHED LIVE WRENCH: supports rotational/arc drag OR taps!
+    // 6. BROKEN PART ZONE + ATTACHED LIVE WRENCH (Rotational drag OR responsive tap!)
     this.brokenZone.addEventListener('pointerdown', (e) => {
       if (this.departing || this.tasks.wrench) return;
-      if (this.selectedTool === 'sponge') return; // let scrubbing pass through!
+      if (this.selectedTool === 'sponge') return;
       e.preventDefault();
       e.stopPropagation();
       unlockGarageAudio();
-      this._resetIdleHintTimer();
 
       if (this.selectedTool !== 'wrench') {
         this._handleMismatch('wrench', getCanvasPt(e));
         return;
       }
 
-      const r = this.brokenZone.getBoundingClientRect();
       this.wrenchDragStart = {
-        cx: r.left + r.width / 2,
-        cy: r.top + r.height / 2,
         lastX: e.clientX,
         lastY: e.clientY,
         moved: false
@@ -461,12 +694,11 @@ export class GarageGameController {
       this.wrenchDragAccum += dist;
       if (this.wrenchDragAccum > 8) this.wrenchDragStart.moved = true;
 
-      // Live visual wrench preview rotation following the child's drag!
       const previewDeg = this.wrenchRotationDeg + Math.min(55, this.wrenchDragAccum * 1.4);
       this.liveWrench.style.setProperty('--wrench-deg', `${previewDeg.toFixed(1)}deg`);
 
       const now = performance.now();
-      if (this.wrenchDragAccum >= 26 && now - this.lastWrenchStepMs > 240) {
+      if (this.wrenchDragAccum >= 24 && now - this.lastWrenchStepMs > 180) {
         this.wrenchDragAccum = 0;
         this.lastWrenchStepMs = now;
         this._turnWrenchStep();
@@ -480,21 +712,25 @@ export class GarageGameController {
       this.wrenchDragAccum = 0;
       if (wasTap && !this.tasks.wrench && this.selectedTool === 'wrench') {
         const now = performance.now();
-        if (now - this.lastWrenchStepMs > 200) {
+        if (now - this.lastWrenchStepMs > 90) {
           this.lastWrenchStepMs = now;
           this._turnWrenchStep();
         }
       } else {
         this.liveWrench.style.setProperty('--wrench-deg', `${this.wrenchRotationDeg}deg`);
       }
+      if (this.pendingToolRelease) {
+        this.pendingToolRelease = false;
+        this._selectTool(null);
+      }
     };
     this.brokenZone.addEventListener('pointerup', endWrenchGesture);
     this.brokenZone.addEventListener('pointercancel', endWrenchGesture);
 
-    // Horn finale button
+    // 7. Full-Width 2-Honk Encore Finale Button!
     this.hornBtn.addEventListener('click', () => {
       unlockGarageAudio();
-      this._honkAndDepart();
+      this._handleHornPress();
     });
 
     window.addEventListener('resize', this._onResize);
@@ -502,13 +738,21 @@ export class GarageGameController {
 
   start() {
     this._clearTimers();
-    this.starCountEl.textContent = String(this.getStars());
+    this._updateCollectionBadges();
+    // P0: Preserve mid-round state if the user accidentally popped Home and came right back!
+    if (this.hasLoadedOnce && !this.departing && this._completedCount() < 3) {
+      this._resizeCanvasesPreservingMud();
+      this._startHintWatcher();
+      return;
+    }
     this._loadVehicle(this.vehicleIndex);
   }
 
   stop() {
     this._clearTimers();
     this.isScrubbing = false;
+    this.dockDrag = null;
+    if (this.dragGhost) this.dragGhost.hidden = true;
     if (this.foamRaf) {
       cancelAnimationFrame(this.foamRaf);
       this.foamRaf = null;
@@ -529,17 +773,25 @@ export class GarageGameController {
 
   _loadVehicle(idx) {
     this._clearTimers();
+    this.celebrations.clear(); // Cleanly stop leftover bubbles/confetti before the next vehicle rolls in!
+
+    this.hasLoadedOnce = true;
     this.vehicleIndex = idx % VEHICLES.length;
+    this.visitCount += 1;
     const veh = this._currentVehicle();
 
     this.departing = false;
+    this.honkStage = 0;
+    this.pendingToolRelease = false;
     this.tasks = { mud: false, tire: false, wrench: false };
-    this.mismatchCounts = { mud: 0, tire: 0, wrench: 0 };
+    this.pairMismatchCounts = {};
+    this.lastAttemptedDefect = null;
     this.pumpProgress = 0;
     this.wrenchProgress = 0;
     this.wrenchRotationDeg = 22;
     this.foamBubbles = [];
     this.hornBtn.hidden = true;
+    this.transitionPill.hidden = true;
     this.dockEl.hidden = false;
 
     const needle = this.livePump.querySelector('.pump-gauge-needle');
@@ -547,25 +799,22 @@ export class GarageGameController {
 
     this.vehicleHost.innerHTML = veh.renderSVG();
 
-    // Update top-right visual vehicle queue
-    this.vehQueueEl.querySelectorAll('.veh-q-dot').forEach((dot, i) => {
-      dot.classList.toggle('is-current', i === this.vehicleIndex);
-    });
+    // Update clickable top-right vehicle switcher & collection badges
+    this._updateCollectionBadges();
 
-    // Position translucent zones cleanly over the flat tire and loose bolt
+    // Position translucent zones over flat tire & loose bolt
     this.tireZone.style.left = `${veh.tireHotspot.x * 100}%`;
     this.tireZone.style.top = `${veh.tireHotspot.y * 100}%`;
     this.tireZone.dataset.side = veh.tireHotspot.side || 'right';
     this.tireZone.hidden = false;
-    this.tireZone.classList.remove('is-fixed', 'is-active');
+    this.tireZone.classList.remove('is-fixed', 'is-active', 'is-hint-glow');
 
     this.brokenZone.style.left = `${veh.brokenHotspot.x * 100}%`;
     this.brokenZone.style.top = `${veh.brokenHotspot.y * 100}%`;
     this.brokenZone.hidden = false;
-    this.brokenZone.classList.remove('is-fixed', 'is-active');
+    this.brokenZone.classList.remove('is-fixed', 'is-active', 'is-hint-glow');
     this.liveWrench.style.setProperty('--wrench-deg', `${this.wrenchRotationDeg}deg`);
 
-    // Reset rig state & roll in with spinning wheels!
     this.vehicleRig.dataset.mood = '0';
     this.vehicleRig.classList.remove(
       'is-departing-drive',
@@ -574,6 +823,7 @@ export class GarageGameController {
       'is-arriving',
       'is-clean-sparkle',
       'is-happy-hop',
+      'is-mud-hint',
       'tire-is-fixed',
       'part-is-fixed'
     );
@@ -581,7 +831,6 @@ export class GarageGameController {
     this.vehicleRig.classList.add('is-arriving');
     playVehicleArrive(veh.id);
 
-    // NO forced tool selection on arrival! Child inspects the vehicle & chooses freely!
     this._selectTool(null);
     this._applyVehicleDamageVisuals();
     this._updateProgressUI();
@@ -590,10 +839,19 @@ export class GarageGameController {
       if (!this.destroyed) this._setupMudCanvas();
     });
 
-    this._resetIdleHintTimer();
+    this._markRealProgress();
+    this._startHintWatcher();
   }
 
-  _selectTool(toolId) {
+  _updateCollectionBadges() {
+    this.vehQueueEl.querySelectorAll('.veh-q-btn').forEach((btn, i) => {
+      const v = VEHICLES[i];
+      btn.classList.toggle('is-current', i === this.vehicleIndex);
+      btn.classList.toggle('is-collected', Boolean(v && this.collection[v.id] > 0));
+    });
+  }
+
+  _selectTool(toolId, { fromDrag = false } = {}) {
     this.selectedTool = toolId;
     this.shell.dataset.tool = toolId || 'none';
 
@@ -604,22 +862,21 @@ export class GarageGameController {
       btn.classList.remove('is-nudged');
     });
 
-    // Live Sponge resting invitation right on the first mud spot when Sponge is selected
     if (toolId === 'sponge' && !this.tasks.mud) {
       const veh = this._currentVehicle();
       const spot = (veh.mudSpots && veh.mudSpots[0]) || { cx: 0.45, cy: 0.56 };
       this.liveSponge.hidden = false;
       this.liveSponge.classList.remove('is-scrubbing');
-      this._positionLiveSponge(spot.cx, spot.cy, -8, false);
+      if (!fromDrag) {
+        this._positionLiveSponge(spot.cx, spot.cy, -8, false);
+      }
     } else {
       this.liveSponge.hidden = true;
     }
 
-    // Contextual translucent halos & live attached pump/wrench ONLY when matching tool is active!
     this.tireZone.classList.toggle('is-active', toolId === 'pump' && !this.tasks.tire);
     this.brokenZone.classList.toggle('is-active', toolId === 'wrench' && !this.tasks.wrench);
 
-    // When sponge is selected and mud remains, let pointer strokes scrub smoothly even over zones!
     const passThrough = toolId === 'sponge' && !this.tasks.mud;
     this.tireZone.style.pointerEvents = passThrough ? 'none' : 'auto';
     this.brokenZone.style.pointerEvents = passThrough ? 'none' : 'auto';
@@ -642,15 +899,15 @@ export class GarageGameController {
     btn.classList.add('is-nudged');
   }
 
-  _hitTestDefect(normX, normY) {
+  _hitTestDefect(normX, normY, radius = 0.145) {
     const veh = this._currentVehicle();
     if (!this.tasks.tire) {
       const dt = Math.hypot(normX - veh.tireHotspot.x, (normY - veh.tireHotspot.y) * 0.7);
-      if (dt < 0.145) return 'tire';
+      if (dt < radius) return 'tire';
     }
     if (!this.tasks.wrench) {
       const db = Math.hypot(normX - veh.brokenHotspot.x, (normY - veh.brokenHotspot.y) * 0.7);
-      if (db < 0.145) return 'wrench';
+      if (db < radius) return 'wrench';
     }
     return null;
   }
@@ -659,31 +916,31 @@ export class GarageGameController {
     const w = this.mudCanvas.width;
     const h = this.mudCanvas.height;
     if (!w || !h) return false;
-    const x0 = Math.max(0, Math.floor(cx - 18));
-    const y0 = Math.max(0, Math.floor(cy - 18));
-    const sw = Math.min(w - x0, 36);
-    const sh = Math.min(h - y0, 36);
+    const pad = Math.round(18 * this.dpr);
+    const x0 = Math.max(0, Math.floor(cx - pad));
+    const y0 = Math.max(0, Math.floor(cy - pad));
+    const sw = Math.min(w - x0, pad * 2);
+    const sh = Math.min(h - y0, pad * 2);
     if (sw <= 0 || sh <= 0) return false;
     const data = this.mudCtx.getImageData(x0, y0, sw, sh).data;
-    for (let i = 3; i < data.length; i += 16) {
+    for (let i = 3; i < data.length; i += 24) {
       if (data[i] > 50) return true;
     }
     return false;
   }
 
   /**
-   * Playful, educational non-punitive feedback for every wrong-tool or bare-hand touch!
+   * Playful, educational non-punitive feedback counted per (tool × defect) pair!
    */
   _handleMismatch(defectKey, pt) {
-    const neededTool = defectKey === 'mud' ? 'sponge' : defectKey === 'tire' ? 'pump' : 'wrench';
-    this.mismatchCounts[defectKey] = (this.mismatchCounts[defectKey] || 0) + 1;
+    this.lastAttemptedDefect = defectKey;
+    const pairKey = `${this.selectedTool || 'hand'}:${defectKey}`;
+    this.pairMismatchCounts[pairKey] = (this.pairMismatchCounts[pairKey] || 0) + 1;
 
     if (this.selectedTool === 'pump') {
-      // Pump blows a cute harmless air puff!
       playPlayfulMismatch('puff');
       this._spawnAirPuff(pt.x, pt.y);
     } else if (defectKey === 'tire') {
-      // Rubbery flat-tire boing wobble!
       playPlayfulMismatch('boing');
       const tireEl = this.vehicleHost.querySelector('.veh-tire-flat');
       if (tireEl) {
@@ -692,7 +949,6 @@ export class GarageGameController {
         tireEl.classList.add('is-wobble');
       }
     } else if (defectKey === 'wrench') {
-      // Loose metal rattle!
       playPlayfulMismatch('rattle');
       const partEl = this.vehicleHost.querySelector('.veh-broken-part');
       if (partEl) {
@@ -701,14 +957,13 @@ export class GarageGameController {
         partEl.classList.add('is-rattle-tap');
       }
     } else {
-      // Mud squishy splat!
       playPlayfulMismatch('generic');
       this._spawnMudSpeck(pt.x, pt.y);
     }
 
-    // Gentle scaffolding: wink the right tool in the dock on 2nd attempt (or if bare-handed)
-    if (this.selectedTool === null || this.mismatchCounts[defectKey] >= 2) {
-      this._winkTool(neededTool);
+    // Trigger warm 3-bounce dock hint + on-defect glow on 2nd attempt of this pair (or 2nd bare-hand tap)
+    if (this.pairMismatchCounts[pairKey] >= 2 || (this.selectedTool === null && this.pairMismatchCounts[pairKey] >= 1)) {
+      this._triggerSmartHint(defectKey);
     }
   }
 
@@ -731,100 +986,141 @@ export class GarageGameController {
   }
 
   // =========================================================================
-  // STRICTLY CLIPPED CANVAS 2D MUD LAYER ('destination-out' + glossy bubbles!)
+  // HIGH-DPI STORYBOOK MUD CANVAS (Exact SVG Box + #3D2616 Ink Outlines!)
   // =========================================================================
+  _getSvgBoxSize() {
+    const svgEl = this.vehicleHost.querySelector('.vehicle-svg') || this.vehicleRig;
+    const rect = svgEl.getBoundingClientRect();
+    return {
+      w: Math.max(220, Math.round(rect.width || 460)),
+      h: Math.max(124, Math.round(rect.height || 260))
+    };
+  }
+
   _setupMudCanvas() {
     const veh = this._currentVehicle();
-    const rect = this.vehicleRig.getBoundingClientRect();
-    const w = Math.max(240, Math.round(rect.width || 460));
-    const h = Math.max(136, Math.round(rect.height || 260));
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const { w, h } = this._getSvgBoxSize();
 
-    this.mudCanvas.width = w;
-    this.mudCanvas.height = h;
-    this.foamCanvas.width = w;
-    this.foamCanvas.height = h;
+    this.mudCanvas.width = Math.round(w * this.dpr);
+    this.mudCanvas.height = Math.round(h * this.dpr);
+    this.foamCanvas.width = Math.round(w * this.dpr);
+    this.foamCanvas.height = Math.round(h * this.dpr);
 
     const ctx = this.mudCtx;
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
-    ctx.clearRect(0, 0, w, h);
+    ctx.clearRect(0, 0, this.mudCanvas.width, this.mudCanvas.height);
 
-    // Strictly clip mud to the vehicle's exact chassis path (windshield stays 100% clear!)
+    // Work directly in exact 460x260 SVG viewBox coordinates scaled by dpr!
+    ctx.scale((w * this.dpr) / 460, (h * this.dpr) / 260);
+
     if (veh.mudClipPath && typeof Path2D !== 'undefined') {
-      ctx.scale(w / 460, h / 260);
       const clip = new Path2D(veh.mudClipPath);
       ctx.clip(clip, veh.mudClipRule || 'nonzero');
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
-    // Draw organic layered storybook mud splatters (irregular lobes, drips, speckles!)
+    // Draw bold storybook ink-outlined matte mud splatters (zero "berries"!)
+    const jitterSeed = (this.visitCount % 3) * 0.55;
     veh.mudSpots.forEach((spot, idx) => {
-      const cx = spot.cx * w;
-      const cy = spot.cy * h;
-      const r = spot.r * Math.min(w, h);
+      const cx = spot.cx * 460 + (idx % 2 === 0 ? jitterSeed * 6 : -jitterSeed * 5);
+      const cy = spot.cy * 260 + (idx % 3 === 0 ? -jitterSeed * 4 : jitterSeed * 4);
+      const r = spot.r * 255;
 
-      // Smooth organic mud splatter blob using quadratic Bézier curves (zero sharp angles!)
-      ctx.fillStyle = idx % 2 === 0 ? '#784726' : '#653A1E';
-      const pts = 10;
+      // Asymmetric multi-arm organic mud splash (harmonics 3 + 5 -> genuine splat, never a bean!)
+      const pts = 14;
       const verts = [];
       for (let i = 0; i < pts; i++) {
         const ang = (Math.PI * 2 * i) / pts;
-        const wobble = 0.80 + 0.28 * Math.sin(ang * 3 + idx * 1.7) * Math.cos(ang * 2 - idx);
+        const splash =
+          0.84 +
+          0.24 * Math.sin(ang * 3 + idx * 1.6 + jitterSeed) +
+          0.16 * Math.cos(ang * 5 - idx * 2.1);
         verts.push({
-          x: cx + Math.cos(ang) * r * wobble,
-          y: cy + Math.sin(ang) * r * wobble * 0.86
+          x: cx + Math.cos(ang) * r * splash,
+          y: cy + Math.sin(ang) * r * splash * 0.86
         });
       }
+
       ctx.beginPath();
-      const firstMidX = (verts[pts - 1].x + verts[0].x) / 2;
-      const firstMidY = (verts[pts - 1].y + verts[0].y) / 2;
-      ctx.moveTo(firstMidX, firstMidY);
+      const mx0 = (verts[pts - 1].x + verts[0].x) / 2;
+      const my0 = (verts[pts - 1].y + verts[0].y) / 2;
+      ctx.moveTo(mx0, my0);
       for (let i = 0; i < pts; i++) {
-        const curr = verts[i];
-        const next = verts[(i + 1) % pts];
-        ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) / 2, (curr.y + next.y) / 2);
+        const c = verts[i];
+        const n = verts[(i + 1) % pts];
+        ctx.quadraticCurveTo(c.x, c.y, (c.x + n.x) / 2, (c.y + n.y) / 2);
       }
+      ctx.closePath();
+
+      // Matte rich dark earth mud (#4A2A12) + crisp #3D2616 storybook ink outline!
+      ctx.fillStyle = idx % 2 === 0 ? '#4A2A12' : '#5A3519';
+      ctx.fill();
+      ctx.lineWidth = 3.8;
+      ctx.strokeStyle = '#3D2616';
+      ctx.stroke();
+
+      // Subtle irregular matte dry-clay smudge inside the splash
+      ctx.fillStyle = '#6F4624';
+      ctx.beginPath();
+      ctx.moveTo(cx - r * 0.28, cy);
+      ctx.quadraticCurveTo(cx - r * 0.08, cy - r * 0.24, cx + r * 0.22, cy - r * 0.08);
+      ctx.quadraticCurveTo(cx + r * 0.08, cy + r * 0.16, cx - r * 0.28, cy);
       ctx.closePath();
       ctx.fill();
 
-      // Lighter textured dry mud patches & dark wet splatters
-      for (let k = 0; k < 5; k++) {
-        const ang = (Math.PI * 2 * k) / 5 + idx * 0.9;
-        const dist = r * (0.45 + (k % 3) * 0.26);
-        const ox = cx + Math.cos(ang) * dist;
-        const oy = cy + Math.sin(ang) * dist * 0.85;
-        const sr = r * (0.14 + (k % 3) * 0.08);
-        ctx.fillStyle = k % 2 === 0 ? '#915C36' : '#532E16';
+      // 3 crisp ink-outlined splatter droplets radiating from the splash!
+      for (let k = 0; k < 3; k++) {
+        const ang = idx * 1.4 + k * 2.1;
+        const dist = r * (1.06 + (k % 2) * 0.22);
+        const fx = cx + Math.cos(ang) * dist;
+        const fy = cy + Math.sin(ang) * dist * 0.85;
+        ctx.fillStyle = '#4A2A12';
+        ctx.strokeStyle = '#3D2616';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(ox, oy, sr, 0, Math.PI * 2);
+        ctx.arc(fx, fy, 4.2 + (k % 2) * 2.4, 0, Math.PI * 2);
         ctx.fill();
-      }
-
-      // Soft organic teardrop mud drip
-      if (idx % 2 === 0) {
-        ctx.fillStyle = '#653A1E';
-        const dx = cx + (idx % 4 === 0 ? -r * 0.14 : r * 0.16);
-        const dy = cy + r * 0.48;
-        ctx.beginPath();
-        ctx.moveTo(dx - r * 0.11, dy);
-        ctx.quadraticCurveTo(dx - r * 0.13, dy + r * 0.52, dx, dy + r * 0.56);
-        ctx.quadraticCurveTo(dx + r * 0.13, dy + r * 0.52, dx + r * 0.11, dy);
-        ctx.closePath();
-        ctx.fill();
+        ctx.stroke();
       }
     });
+
+    // P2 surprise detail: on repeat washes, a cute green leaf stuck right in the mud (wipes away!)
+    if (this.visitCount % 2 === 0 && veh.mudSpots[1]) {
+      const lx = veh.mudSpots[1].cx * 460;
+      const ly = veh.mudSpots[1].cy * 260;
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(-0.4);
+      ctx.fillStyle = '#4ADE80';
+      ctx.strokeStyle = '#3D2616';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-16, 2);
+      ctx.quadraticCurveTo(0, -14, 18, 0);
+      ctx.quadraticCurveTo(0, 14, -16, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-12, 1);
+      ctx.lineTo(12, 0);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.restore();
     this.initialMudPixels = Math.max(1, this._countOpaqueMudPixels());
   }
 
   _resizeCanvasesPreservingMud() {
-    const rect = this.vehicleRig.getBoundingClientRect();
-    const w = Math.max(240, Math.round(rect.width || 460));
-    const h = Math.max(136, Math.round(rect.height || 260));
-    if (w === this.mudCanvas.width && h === this.mudCanvas.height) return;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const { w, h } = this._getSvgBoxSize();
+    const targetW = Math.round(w * this.dpr);
+    const targetH = Math.round(h * this.dpr);
+    if (targetW === this.mudCanvas.width && targetH === this.mudCanvas.height) return;
 
-    // Preserve partially scrubbed mud progress!
     let snap = null;
     if (!this.tasks.mud && this.mudCanvas.width > 0 && this.mudCanvas.height > 0) {
       snap = document.createElement('canvas');
@@ -834,14 +1130,14 @@ export class GarageGameController {
     }
 
     const oldArea = Math.max(1, this.mudCanvas.width * this.mudCanvas.height);
-    this.mudCanvas.width = w;
-    this.mudCanvas.height = h;
-    this.foamCanvas.width = w;
-    this.foamCanvas.height = h;
+    this.mudCanvas.width = targetW;
+    this.mudCanvas.height = targetH;
+    this.foamCanvas.width = targetW;
+    this.foamCanvas.height = targetH;
 
     if (snap) {
-      this.mudCtx.drawImage(snap, 0, 0, w, h);
-      this.initialMudPixels = Math.max(1, Math.round(this.initialMudPixels * ((w * h) / oldArea)));
+      this.mudCtx.drawImage(snap, 0, 0, targetW, targetH);
+      this.initialMudPixels = Math.max(1, Math.round(this.initialMudPixels * ((targetW * targetH) / oldArea)));
     }
   }
 
@@ -850,7 +1146,8 @@ export class GarageGameController {
     if (!width || !height) return 0;
     const data = this.mudCtx.getImageData(0, 0, width, height).data;
     let count = 0;
-    for (let i = 3; i < data.length; i += 32) {
+    const stride = Math.max(32, Math.round(32 * this.dpr));
+    for (let i = 3; i < data.length; i += stride) {
       if (data[i] > 60) count += 1;
     }
     return count;
@@ -858,9 +1155,8 @@ export class GarageGameController {
 
   _eraseMudStroke(p0, p1) {
     const ctx = this.mudCtx;
-    const brushR = Math.max(24, Math.round(Math.min(this.mudCanvas.width, this.mudCanvas.height) * 0.145));
+    const brushR = Math.max(26 * this.dpr, Math.round(Math.min(this.mudCanvas.width, this.mudCanvas.height) * 0.145));
 
-    // Canvas 2D destination-out erases mud smoothly right under the sponge!
     ctx.save();
     ctx.globalCompositeOperation = 'destination-out';
     ctx.lineCap = 'round';
@@ -875,23 +1171,28 @@ export class GarageGameController {
     ctx.fill();
     ctx.restore();
 
-    // Glossy iridescent soap bubbles & tiny cyan water sparkles!
-    for (let i = 0; i < 2; i++) {
-      this.foamBubbles.push({
-        kind: i === 0 ? 'bubble' : (Math.random() < 0.35 ? 'spark' : 'bubble'),
-        x: p1.x + (Math.random() - 0.5) * brushR * 1.1,
-        y: p1.y + (Math.random() - 0.5) * brushR * 0.9,
-        vx: (Math.random() - 0.5) * 18,
-        vy: -(20 + Math.random() * 28),
-        r: 7 + Math.random() * 11,
-        life: 0,
-        maxLife: 0.65 + Math.random() * 0.38
-      });
-    }
-    this._ensureFoamLoop();
+    this._markRealProgress();
 
-    this.scrubTick += 1;
-    if (this.scrubTick % 4 === 0) {
+    // Cap foam particles cleanly (max 36 live bubbles — buttery smooth & clear!)
+    if (this.foamBubbles.length < MAX_FOAM_BUBBLES) {
+      this.foamBubbles.push({
+        kind: Math.random() < 0.28 ? 'spark' : 'bubble',
+        x: p1.x + (Math.random() - 0.5) * brushR * 0.9,
+        y: p1.y + (Math.random() - 0.5) * brushR * 0.8,
+        vx: (Math.random() - 0.5) * 20 * this.dpr,
+        vy: -(22 + Math.random() * 26) * this.dpr,
+        r: (7 + Math.random() * 10) * this.dpr,
+        life: 0,
+        maxLife: 0.6 + Math.random() * 0.34
+      });
+      this._ensureFoamLoop();
+    }
+
+    // Throttle scrub sound cleanly to max ~7/sec (min 140ms between triggers!)
+    const now = performance.now();
+    if (now - this.lastScrubAudioMs >= 140) {
+      this.lastScrubAudioMs = now;
+      this.scrubTick += 1;
       playScrubBubble(this.scrubTick);
     }
 
@@ -909,11 +1210,11 @@ export class GarageGameController {
     for (let i = 0; i < 4; i++) {
       this.foamBubbles.push({
         kind: 'puff',
-        x: x + (Math.random() - 0.5) * 16,
-        y: y + (Math.random() - 0.5) * 12,
-        vx: (Math.random() - 0.5) * 55,
-        vy: -(16 + Math.random() * 34),
-        r: 8 + Math.random() * 7,
+        x: x + (Math.random() - 0.5) * 16 * this.dpr,
+        y: y + (Math.random() - 0.5) * 12 * this.dpr,
+        vx: (Math.random() - 0.5) * 52 * this.dpr,
+        vy: -(16 + Math.random() * 30) * this.dpr,
+        r: (8 + Math.random() * 6) * this.dpr,
         life: 0,
         maxLife: 0.42
       });
@@ -925,11 +1226,11 @@ export class GarageGameController {
     for (let i = 0; i < 4; i++) {
       this.foamBubbles.push({
         kind: 'mud',
-        x: x + (Math.random() - 0.5) * 14,
-        y: y + (Math.random() - 0.5) * 10,
-        vx: (Math.random() - 0.5) * 48,
-        vy: -(18 + Math.random() * 24),
-        r: 4 + Math.random() * 4,
+        x: x + (Math.random() - 0.5) * 14 * this.dpr,
+        y: y + (Math.random() - 0.5) * 10 * this.dpr,
+        vx: (Math.random() - 0.5) * 46 * this.dpr,
+        vy: -(16 + Math.random() * 22) * this.dpr,
+        r: (4 + Math.random() * 3.5) * this.dpr,
         life: 0,
         maxLife: 0.36
       });
@@ -965,20 +1266,22 @@ export class GarageGameController {
           ctx.arc(b.x, b.y, b.r * 0.36, 0, Math.PI * 2);
           ctx.fill();
         } else if (b.kind === 'mud') {
-          ctx.fillStyle = '#784726';
+          ctx.fillStyle = '#4A2A12';
+          ctx.strokeStyle = '#3D2616';
+          ctx.lineWidth = 1.5 * this.dpr;
           ctx.beginPath();
           ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
           ctx.fill();
+          ctx.stroke();
         } else if (b.kind === 'puff') {
           ctx.fillStyle = '#FFFFFF';
           ctx.strokeStyle = '#BAE6FD';
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 2 * this.dpr;
           ctx.beginPath();
           ctx.arc(b.x, b.y, b.r * (0.9 + b.life), 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         } else {
-          // Glossy iridescent soap bubble with white specular crescent!
           const grad = ctx.createRadialGradient(
             b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.12,
             b.x, b.y, b.r
@@ -988,15 +1291,14 @@ export class GarageGameController {
           grad.addColorStop(1, 'rgba(125, 211, 252, 0.85)');
           ctx.fillStyle = grad;
           ctx.strokeStyle = '#38BDF8';
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 2 * this.dpr;
           ctx.beginPath();
           ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
 
-          // White glossy specular highlight arc
           ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 2.2;
+          ctx.lineWidth = 2.2 * this.dpr;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.arc(b.x, b.y, b.r * 0.56, Math.PI * 1.12, Math.PI * 1.52);
@@ -1017,39 +1319,35 @@ export class GarageGameController {
   _completeMudTask() {
     if (this.tasks.mud) return;
     this.tasks.mud = true;
-    this.isScrubbing = false;
     this.liveSponge.hidden = true;
-
     this.mudCtx.clearRect(0, 0, this.mudCanvas.width, this.mudCanvas.height);
 
-    // Trigger sparkling clean shine sweep!
     this.vehicleRig.classList.remove('is-clean-sparkle');
     void this.vehicleRig.offsetWidth;
     this.vehicleRig.classList.add('is-clean-sparkle');
 
     playTaskSparkle();
     const r = this.vehicleRig.getBoundingClientRect();
-    this.celebrations.burstAt(r.left + r.width * 0.5, r.top + r.height * 0.48, '#38BDF8', 24);
+    this.celebrations.burstAt(r.left + r.width * 0.5, r.top + r.height * 0.48, '#38BDF8', 20);
 
-    this._onTaskFinished();
+    this._onTaskFinished('mud');
   }
 
   // =========================================================================
-  // PUMPING THE FLAT TIRE (Live plunging bicycle pump + bouncy tire inflation!)
+  // PUMPING THE FLAT TIRE (Visibly un-tilts chassis & morphs deflated folds!)
   // =========================================================================
   _pumpTireStep() {
     this.pumpProgress = Math.min(PUMP_STEPS, this.pumpProgress + 1);
     const done = this.pumpProgress >= PUMP_STEPS;
 
+    this._markRealProgress();
     playPumpStep(this.pumpProgress, done);
     this._applyVehicleDamageVisuals();
 
-    // Physically plunge the bicycle pump handle & puff air into the tire!
     this.livePump.classList.remove('is-pumping');
     void this.livePump.offsetWidth;
     this.livePump.classList.add('is-pumping');
 
-    // Rotate the little dial gauge needle up with pressure!
     const needle = this.livePump.querySelector('.pump-gauge-needle');
     if (needle) {
       const angle = -45 + (this.pumpProgress / PUMP_STEPS) * 145;
@@ -1057,7 +1355,6 @@ export class GarageGameController {
       needle.style.transformOrigin = '46px 66px';
     }
 
-    // Rubber inflation bounce on the tire
     const tireEl = this.vehicleHost.querySelector('.veh-tire-flat');
     if (tireEl) {
       tireEl.classList.remove('is-inflating');
@@ -1066,7 +1363,7 @@ export class GarageGameController {
     }
 
     const r = this.tireZone.getBoundingClientRect();
-    this.celebrations.burstAt(r.left + r.width / 2, r.top + r.height / 2, '#F59E0B', done ? 22 : 8);
+    this.celebrations.burstAt(r.left + r.width / 2, r.top + r.height / 2, '#F59E0B', done ? 20 : 8);
 
     if (done) {
       this.tasks.tire = true;
@@ -1075,32 +1372,28 @@ export class GarageGameController {
       this._schedule(() => {
         this.tireZone.hidden = true;
       }, 360);
-      this._onTaskFinished();
+      this._onTaskFinished('tire');
     } else {
       this._updateProgressUI();
     }
   }
 
   // =========================================================================
-  // FIXING THE LOOSE PART WITH THE LIVE WRENCH (Real turn + bolt rotation!)
+  // FIXING THE LOOSE PART WITH THE LIVE WRENCH
   // =========================================================================
   _turnWrenchStep() {
     this.wrenchProgress = Math.min(WRENCH_STEPS, this.wrenchProgress + 1);
     const done = this.wrenchProgress >= WRENCH_STEPS;
 
+    this._markRealProgress();
     playWrenchTurn(this.wrenchProgress, done);
 
-    // Visually turn the attached wrench 65 degrees & rotate the hex bolt!
     this.wrenchRotationDeg += 65;
     this.liveWrench.style.setProperty('--wrench-deg', `${this.wrenchRotationDeg}deg`);
-    this.liveWrench.classList.remove('is-turning');
-    void this.liveWrench.offsetWidth;
-    this.liveWrench.classList.add('is-turning');
-
     this._applyVehicleDamageVisuals();
 
     const r = this.brokenZone.getBoundingClientRect();
-    this.celebrations.burstAt(r.left + r.width / 2, r.top + r.height / 2, '#10B981', done ? 22 : 10);
+    this.celebrations.burstAt(r.left + r.width / 2, r.top + r.height / 2, '#10B981', done ? 20 : 9);
 
     if (done) {
       this.tasks.wrench = true;
@@ -1108,24 +1401,37 @@ export class GarageGameController {
       this.brokenZone.classList.add('is-fixed');
       this._schedule(() => {
         this.brokenZone.hidden = true;
-      }, 380);
-      this._onTaskFinished();
+      }, 360);
+      this._onTaskFinished('wrench');
     } else {
       this._updateProgressUI();
     }
   }
 
   _applyVehicleDamageVisuals() {
-    // 1. Flat tire squish -> progressive inflation
-    const tireEl = this.vehicleHost.querySelector('.veh-tire-flat');
-    if (tireEl) {
-      const ratio = this.pumpProgress / PUMP_STEPS;
-      const sy = 0.54 + ratio * 0.46;
-      const sx = 1.26 - ratio * 0.26;
-      tireEl.style.transform = `scale(${sx.toFixed(2)}, ${sy.toFixed(2)})`;
+    const veh = this._currentVehicle();
+    const pumpRatio = this.pumpProgress / PUMP_STEPS;
+
+    // 1. REAL CHASSIS TILT! Whole truck/tractor leans toward flat tire and levels up step-by-step!
+    const tiltEl = this.vehicleHost.querySelector('.veh-chassis-tilt');
+    if (tiltEl) {
+      const deg = (veh.tiltDeg || 0) * (1 - pumpRatio);
+      const dropY = 5.5 * (1 - pumpRatio);
+      tiltEl.style.transform = `translateY(${dropY.toFixed(1)}px) rotate(${deg.toFixed(2)}deg)`;
     }
 
-    // 2. Broken/crooked part -> unmistakable -28deg tilt straightening cran par cran!
+    // 2. Deflated rubber folds fade out while plump circular wheel grows in cleanly!
+    const foldsEl = this.vehicleHost.querySelector('.tire-deflated-folds');
+    const plumpEl = this.vehicleHost.querySelector('.tire-plump-wheel');
+    if (foldsEl && plumpEl) {
+      foldsEl.style.opacity = String(Math.max(0, 1 - pumpRatio * 1.15).toFixed(2));
+      const sy = 0.42 + pumpRatio * 0.58;
+      const sx = 1.08 - pumpRatio * 0.08;
+      plumpEl.style.opacity = String(Math.min(1, pumpRatio * 1.35).toFixed(2));
+      plumpEl.style.transform = `scale(${sx.toFixed(2)}, ${sy.toFixed(2)})`;
+    }
+
+    // 3. Crooked part straightens -28deg -> 0deg cran par cran!
     const brokenEl = this.vehicleHost.querySelector('.veh-broken-part');
     if (brokenEl) {
       const ratio = this.wrenchProgress / WRENCH_STEPS;
@@ -1134,7 +1440,7 @@ export class GarageGameController {
       brokenEl.style.transform = `translateY(${dy.toFixed(1)}px) rotate(${deg.toFixed(1)}deg)`;
     }
 
-    // 3. Spin the SVG hex bolt itself!
+    // 4. Spin SVG hex bolt!
     const boltEl = this.vehicleHost.querySelector('.veh-bolt');
     if (boltEl) {
       boltEl.style.transform = `rotate(${this.wrenchProgress * 60}deg)`;
@@ -1145,69 +1451,105 @@ export class GarageGameController {
     const completed = this._completedCount();
     this.vehicleRig.dataset.mood = String(completed);
 
-    // Top 3 gleaming repair star sockets (zero order spoilers!)
     this.progressStarsEl.querySelectorAll('.gp-star').forEach((el, i) => {
       el.classList.toggle('is-lit', i < completed);
     });
 
-    // Bottom tool dock done checkmarks
     const map = { sponge: this.tasks.mud, pump: this.tasks.tire, wrench: this.tasks.wrench };
     Object.entries(map).forEach(([toolId, done]) => {
       const btn = this.dockEl.querySelector(`[data-tool="${toolId}"]`);
       if (btn) btn.classList.toggle('is-done', done);
     });
 
-    // Circular progress arcs around tire & bolt (circumference = 2*pi*44 ≈ 276.46)
     const C = 276.46;
     this.tireArcFg.style.strokeDashoffset = String(C * (1 - this.pumpProgress / PUMP_STEPS));
     this.wrenchArcFg.style.strokeDashoffset = String(C * (1 - this.wrenchProgress / WRENCH_STEPS));
   }
 
-  _onTaskFinished() {
+  _onTaskFinished(completedKind = 'mud') {
+    this._markRealProgress();
     this._updateProgressUI();
     this._triggerVehicleHop();
 
     if (this._completedCount() >= 3) {
-      // ALL 3 REPAIRS COMPLETE! Vehicle beams happily & Horn replaces Dock in the SAME footer box!
-      if (this.idleTimer) {
-        clearTimeout(this.idleTimer);
-        this.idleTimer = null;
-      }
       this._selectTool(null);
       this.vehicleRig.classList.add('is-ready');
       this.dockEl.hidden = true;
+      this.transitionPill.hidden = true;
       this.hornBtn.hidden = false;
-      this.hornBtn.classList.remove('is-popping');
+      this.hornBtn.classList.remove('is-popping', 'is-encore');
       void this.hornBtn.offsetWidth;
       this.hornBtn.classList.add('is-popping');
 
       const veh = this._currentVehicle();
-      const labels = { firetruck: 'PIN-PON !', tractor: 'POUET-POUET !', rocket: '3 · 2 · 1 !' };
+      const labels = { firetruck: 'PIN-PON !', tractor: 'POUET-POUET !', rocket: 'WOOOSH !' };
       this.hornArt.innerHTML = renderHornIconSVG(veh.id);
       this.hornText.textContent = labels[veh.id] || 'TUT-TUT !';
+      const bravoPhrase = completedKind === 'mud' ? 'Bravo ! Tout propre !' : 'Bravo ! Tout réparé !';
+      this._schedule(() => speakGarageWord(bravoPhrase, { force: true }), 260);
     } else {
-      // Executive Function: release the completed tool so the child observes & chooses what to fix next!
-      this._schedule(() => {
-        if (!this.departing) {
-          this._selectTool(null);
-          this._resetIdleHintTimer();
-        }
-      }, 380);
+      // Do NOT yank the tool mid-touch! Release cleanly on pointer-up (or shortly after if already up)
+      const touching = this.isScrubbing || this.dockDrag || this.pumpGestureStartY !== null || this.wrenchDragStart !== null;
+      if (touching) {
+        this.pendingToolRelease = true;
+      } else {
+        this._schedule(() => {
+          if (!this.departing && !this.isScrubbing && !this.dockDrag) {
+            this._selectTool(null);
+          }
+        }, 420);
+      }
     }
+  }
+
+  /**
+   * Joyful 2-Honk Encore Finale:
+   *  - 1st press: plays the funny horn, vehicle jumps & cheers, invites one more joyous press
+   *               (or auto-departs smoothly after 2.1s if the toddler is simply watching!)
+   *  - 2nd press: full horn fanfare + celebration + drive-out/blastoff!
+   */
+  _handleHornPress() {
+    if (this.departing) return;
+    const veh = this._currentVehicle();
+
+    if (this.honkStage === 0) {
+      this.honkStage = 1;
+      playHornPreview(veh.id);
+      this._triggerVehicleHop();
+      this.hornBtn.classList.add('is-encore');
+      const r = this.hornBtn.getBoundingClientRect();
+      this.celebrations.burstAt(r.left + r.width / 2, r.top + r.height / 2, '#F59E0B', 14);
+      // Auto-depart gently after 2.1s if toddler only wanted 1 press
+      this._schedule(() => {
+        if (!this.departing && this.honkStage === 1) {
+          this._honkAndDepart();
+        }
+      }, 2100);
+      return;
+    }
+
+    this._honkAndDepart();
   }
 
   _honkAndDepart() {
     if (this.departing) return;
     this.departing = true;
+    this.honkStage = 2;
     this.hornBtn.hidden = true;
 
+    // Show warm pre-reader transition pill with incoming vehicle SVG icon (never an empty dead void!)
+    const nextVeh = VEHICLES[(this.vehicleIndex + 1) % VEHICLES.length];
+    this.transVehIcon.innerHTML = renderMiniVehicleIcon(nextVeh.id);
+    this.transLabel.textContent = `${nextVeh.name} arrive…`;
+    this.transitionPill.hidden = false;
+
     const veh = this._currentVehicle();
+    this.collection[veh.id] = (this.collection[veh.id] || 0) + 1;
+    saveCollection(this.collection);
+    this._updateCollectionBadges();
+
     playVehicleHorn(veh.id, this.celebrationIdx);
-    const stars = this.onStarEarned();
-    this.starCountEl.textContent = String(stars);
-    this.starPill.classList.remove('star-pop');
-    void this.starPill.offsetWidth;
-    this.starPill.classList.add('star-pop');
+    this.onStarEarned();
 
     const dur = this.celebrations.playVictory(this.celebrationIdx);
     this.celebrationIdx += 1;
@@ -1217,6 +1559,6 @@ export class GarageGameController {
 
     this._schedule(() => {
       this._loadVehicle(this.vehicleIndex + 1);
-    }, Math.max(2000, dur - 180));
+    }, Math.max(1850, Math.min(2200, dur - 250)));
   }
 }

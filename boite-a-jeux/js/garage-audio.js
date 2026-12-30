@@ -14,6 +14,42 @@ import { getAudioSettings, playCelebration } from './audio.js';
 
 let ctx = null;
 let noiseBuf = null;
+let voiceEnabled = true;
+let lastVoiceMs = 0;
+
+export function setGarageVoiceEnabled(enabled) {
+  voiceEnabled = Boolean(enabled);
+}
+
+/**
+ * Warm, gentle French toddler spoken cue ("L'éponge !", "La pompe !", "La clé !", "Bravo !")
+ * Uses Web Speech API only when available & enabled, never blocks SFX, respects mute & cooldown.
+ */
+export function speakGarageWord(text, { force = false } = {}) {
+  if (!voiceEnabled) return;
+  const g = getMasterGain();
+  if (g <= 0.001) return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const now = performance.now();
+  if (!force && now - lastVoiceMs < 700) return;
+  lastVoiceMs = now;
+
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'fr-FR';
+    u.rate = 0.94;
+    u.pitch = 1.12;
+    u.volume = Math.min(1, g * 0.95);
+    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    const fr = voices.find((v) => /fr/i.test(v.lang) && /natural|google|amelie|thomas|hortense|denise/i.test(v.name))
+      || voices.find((v) => /^fr/i.test(v.lang));
+    if (fr) u.voice = fr;
+    window.speechSynthesis.speak(u);
+  } catch (_) {
+    // Gracefully ignore if browser speech synthesis is unavailable
+  }
+}
 
 function ensureCtx() {
   if (!ctx) {
@@ -384,6 +420,68 @@ export function playVehicleArrive(vehicleId = 'firetruck') {
   gain.connect(ac.destination);
   osc.start(now);
   osc.stop(now + 0.45);
+}
+
+export function playHornPreview(vehicleId) {
+  const g = getMasterGain();
+  const ac = ensureCtx();
+  if (!ac || g <= 0.001) return;
+  const now = ac.currentTime;
+
+  if (vehicleId === 'firetruck') {
+    [659.25, 493.88].forEach((f, i) => {
+      const t = now + i * 0.2;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sawtooth';
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1500, t);
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(0.14 * g, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.2);
+    });
+  } else if (vehicleId === 'tractor') {
+    [246.94, 311.13].forEach((f) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sawtooth';
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(920, now);
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.13 * g, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    });
+  } else {
+    // Rocket playful booster rev beep!
+    [523.25, 783.99].forEach((f, i) => {
+      const t = now + i * 0.12;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(0.16 * g, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    });
+  }
 }
 
 export function playVehicleHorn(vehicleId, celebrationIdx = 0) {

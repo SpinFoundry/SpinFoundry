@@ -16,8 +16,8 @@ const PALETTE = [
   '#F59E0B', // Sunny gold
   '#10B981', // Mint green
   '#0EA5E9', // Lagoon blue
-  '#A855F7', // Grape purple
-  '#EC4899'  // Candy pink
+  '#FB923C', // Warm tangerine
+  '#FDE047'  // Warm buttercup
 ];
 
 const REDUCED_MOTION = () =>
