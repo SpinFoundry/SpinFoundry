@@ -12,6 +12,7 @@
 import {
   playInstrument,
   playGentleOops,
+  playLevelDownCue,
   playTurnCue,
   playCelebration,
   unlockAudio
@@ -323,6 +324,15 @@ export class EchoGameController {
           </div>
         </div>
 
+        <!-- Friendly visual transition banner when switching to an easier sequence -->
+        <div class="echo-shift-banner" id="echoShiftBanner" hidden aria-live="polite">
+          <span class="shift-icon" aria-hidden="true">🔄</span>
+          <div class="shift-body">
+            <span class="shift-title">Nouvelle musique plus facile !</span>
+            <div class="shift-pearls" id="echoShiftPearls" aria-hidden="true"></div>
+          </div>
+        </div>
+
         <!-- 3 Huge Side-by-Side Tactile Instruments -->
         <div class="instruments-stage" id="instrumentsStage">
           <button type="button" class="instrument-pad inst-boom" data-inst="boom" aria-label="Tambour grave Boom">
@@ -356,6 +366,8 @@ export class EchoGameController {
     this.cueIcon = this.root.querySelector('#echoCueIcon');
     this.cueText = this.root.querySelector('#echoCueText');
     this.pearlBar = this.root.querySelector('#echoPearlBar');
+    this.shiftBanner = this.root.querySelector('#echoShiftBanner');
+    this.shiftPearls = this.root.querySelector('#echoShiftPearls');
     this.padEls = {
       boom: this.root.querySelector('[data-inst="boom"]'),
       tchak: this.root.querySelector('[data-inst="tchak"]'),
@@ -541,8 +553,12 @@ export class EchoGameController {
 
   _clearAllPadVisuals() {
     Object.values(this.padEls).forEach((el) => {
-      el.classList.remove('is-playing', 'is-tapped', 'is-oops', 'is-dancing', 'is-hint');
+      el.classList.remove('is-playing', 'is-tapped', 'is-oops', 'is-dancing', 'is-hint', 'is-resetting');
     });
+    if (this.shiftBanner) {
+      this.shiftBanner.hidden = true;
+      this.shiftBanner.classList.remove('is-visible');
+    }
   }
 
   _triggerPadAnimation(instId, mode = 'demo', durationMs = 460) {
@@ -690,14 +706,14 @@ export class EchoGameController {
       }
 
       this._setMilo('oops', 'center');
-      this._setCue('On réécoute !');
+      this._setCue('On réécoute !', '👂');
       this.onStateChange(this.getSnapshot());
 
       if (outcome.status === 'level-down') {
-        // Automatically stepped down to an easier sequence!
+        // After 3 attempts, clearly announce the switch to a brand-new easier sequence!
         this._schedule(() => {
-          this._beginFreshRound(260);
-        }, 950);
+          this._runStepDownTransition(outcome);
+        }, 520);
       } else {
         // Gently replay the exact same sequence slightly slower
         this._schedule(() => {
@@ -710,6 +726,60 @@ export class EchoGameController {
         }, 950);
       }
     }
+  }
+
+  _runStepDownTransition(outcome) {
+    this._clearTimers();
+    this._setPhase('step-down');
+    this._setMilo('happy', 'center');
+    this._setCue('Plus facile !', '🔄');
+    playLevelDownCue();
+
+    // Animate the last pearl in the HUD bar dropping away so the shorter length is unmistakable
+    const hudPearls = this.pearlBar.querySelectorAll('.pearl');
+    const lastPearl = hudPearls[hudPearls.length - 1];
+    if (lastPearl) {
+      lastPearl.classList.add('is-dropping');
+    }
+
+    // Build visual pearl comparison inside the friendly banner: e.g. ● ● ● → ● ●
+    const oldLen = Math.max(2, outcome.previousLevel || (outcome.newLevel + 1));
+    const newLen = Math.max(1, outcome.newLevel);
+    const oldDots = Array.from({ length: oldLen }, (_, i) =>
+      `<span class="shift-dot ${i === oldLen - 1 ? 'is-removed' : ''}"></span>`
+    ).join('');
+    const newDots = Array.from({ length: newLen }, () =>
+      `<span class="shift-dot is-new"></span>`
+    ).join('');
+
+    if (this.shiftPearls && this.shiftBanner) {
+      this.shiftPearls.innerHTML = `
+        <span class="shift-group">${oldDots}</span>
+        <span class="shift-arrow">→</span>
+        <span class="shift-group">${newDots}</span>
+      `;
+      this.shiftBanner.hidden = false;
+      this.shiftBanner.classList.remove('is-visible');
+      void this.shiftBanner.offsetWidth;
+      this.shiftBanner.classList.add('is-visible');
+    }
+
+    // Gentle reset sway on all 3 instruments so it's clearly a fresh round
+    Object.values(this.padEls).forEach((el, idx) => {
+      el.classList.remove('is-oops');
+      el.style.setProperty('--dance-delay', `${idx * 70}ms`);
+      el.classList.add('is-resetting');
+    });
+
+    this._schedule(() => {
+      if (this.shiftBanner) {
+        this.shiftBanner.classList.remove('is-visible');
+      }
+      this._schedule(() => {
+        if (this.shiftBanner) this.shiftBanner.hidden = true;
+        this._beginFreshRound(360);
+      }, 260);
+    }, 1750);
   }
 
   _runCelebration(outcome) {

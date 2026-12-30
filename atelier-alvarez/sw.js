@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'atelier-alvarez-';
-const CACHE_NAME = 'atelier-alvarez-v3';
+const CACHE_NAME = 'atelier-alvarez-v4';
 const SHELL_FETCH_TIMEOUT_MS = 2500;
 const SHELL_ASSETS = [
   '/atelier-alvarez/',

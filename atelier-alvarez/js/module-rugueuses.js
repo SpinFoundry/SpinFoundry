@@ -46,7 +46,9 @@ export class ModuleRugueuses {
     this.canvas = null;
     this.c2d = null;
     this.isDrawing = false;
-    this.checkpoints = [];
+    this.lastPt = null;
+    this.strokeCheckpoints = [];
+    this.userPaths = [];
     this.tracedDone = false;
     this.sparkleTick = 0;
     this._onResize = () => {
@@ -272,25 +274,38 @@ export class ModuleRugueuses {
     this.c2d.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.traceSize = size;
 
-    // Sample checkpoints along each stroke so toddler tracing feels generous & forgiving!
-    this.checkpoints = [];
-    soundObj.strokes.forEach((stroke) => {
+    // Sample dense per-stroke checkpoints proportionally by distance so every
+    // stroke (and its end!) must actually be traced before validating.
+    this.strokeCheckpoints = soundObj.strokes.map((stroke) => {
+      const cps = [];
       for (let i = 0; i < stroke.length - 1; i++) {
         const [x1, y1] = stroke[i];
         const [x2, y2] = stroke[i + 1];
-        const segSteps = 5;
-        for (let k = 0; k <= segSteps; k++) {
+        const segLen = Math.hypot(x2 - x1, y2 - y1);
+        const segSteps = Math.max(4, Math.ceil(segLen / 4));
+        const startK = i === 0 ? 0 : 1;
+        for (let k = startK; k <= segSteps; k++) {
           const t = k / segSteps;
-          this.checkpoints.push({
+          cps.push({
             x: ((x1 + (x2 - x1) * t) / 100) * size,
             y: ((y1 + (y2 - y1) * t) / 100) * size,
             hit: false
           });
         }
       }
+      return cps;
     });
+    this.userPaths = [];
+    this.lastPt = null;
 
-    this._drawGuide(soundObj);
+    this._redrawTraceScene(soundObj);
+
+    const isStrokeComplete = (cps) => {
+      if (!cps.length) return true;
+      const hits = cps.filter((c) => c.hit).length;
+      const endHit = cps[cps.length - 1].hit;
+      return endHit && hits / cps.length >= 0.92;
+    };
 
     const getPt = (e) => {
       const r = this.canvas.getBoundingClientRect();
@@ -300,41 +315,56 @@ export class ModuleRugueuses {
       };
     };
 
+    const markSegmentHits = (p0, p1) => {
+      // Matched tightly to the visual groove width (radius ~0.0625 * size)
+      // so adjacent strokes are never accidentally triggered.
+      const hitRad = Math.max(12, size * 0.08);
+      const hitRadSq = hitRad * hitRad;
+      const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      const samples = Math.max(1, Math.ceil(dist / (hitRad * 0.45)));
+      let newlyHit = 0;
+
+      for (let s = 0; s <= samples; s++) {
+        const t = s / samples;
+        const sx = p0.x + (p1.x - p0.x) * t;
+        const sy = p0.y + (p1.y - p0.y) * t;
+
+        for (const cps of this.strokeCheckpoints) {
+          for (const cp of cps) {
+            if (cp.hit) continue;
+            const dx = sx - cp.x;
+            const dy = sy - cp.y;
+            if (dx * dx + dy * dy <= hitRadSq) {
+              cp.hit = true;
+              newlyHit += 1;
+            }
+          }
+        }
+      }
+      return newlyHit;
+    };
+
     const handleMove = (e) => {
       if (!this.isDrawing || this.tracedDone) return;
       e.preventDefault();
       const pt = getPt(e);
-      const roleColor = COLOR_ROLES[soundObj.role].hex;
+      const prev = this.lastPt || pt;
+      this.lastPt = pt;
 
-      // Paint tactile sand stroke
-      const ctx = this.c2d;
-      ctx.fillStyle = roleColor;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, Math.max(10, size * 0.055), 0, Math.PI * 2);
-      ctx.fill();
+      const currentPath = this.userPaths[this.userPaths.length - 1];
+      if (currentPath) currentPath.push(pt);
 
-      // Generous hit radius for a 3-year-old finger
-      const hitRad = Math.max(24, size * 0.14);
-      let newlyHit = 0;
-      for (const cp of this.checkpoints) {
-        if (cp.hit) continue;
-        const dx = pt.x - cp.x;
-        const dy = pt.y - cp.y;
-        if (dx * dx + dy * dy <= hitRad * hitRad) {
-          cp.hit = true;
-          newlyHit += 1;
-        }
-      }
+      const newlyHit = markSegmentHits(prev, pt);
+      this._redrawTraceScene(soundObj, isStrokeComplete);
 
       if (newlyHit > 0) {
         this.sparkleTick += 1;
-        if (this.sparkleTick % 2 === 0) {
+        if (this.sparkleTick % 3 === 0) {
           playSandSparkle(this.sparkleTick);
         }
       }
 
-      const hitCount = this.checkpoints.filter((c) => c.hit).length;
-      if (this.checkpoints.length > 0 && hitCount / this.checkpoints.length >= 0.72) {
+      if (this.strokeCheckpoints.length > 0 && this.strokeCheckpoints.every(isStrokeComplete)) {
         this._completeTrace(soundObj);
       }
     };
@@ -343,17 +373,26 @@ export class ModuleRugueuses {
       e.preventDefault();
       unlockAudio();
       this.isDrawing = true;
+      const pt = getPt(e);
+      this.lastPt = pt;
+      this.userPaths.push([pt]);
       if (this.canvas.setPointerCapture) {
         try { this.canvas.setPointerCapture(e.pointerId); } catch (_) {}
       }
       handleMove(e);
     };
     this.canvas.onpointermove = handleMove;
-    this.canvas.onpointerup = () => { this.isDrawing = false; };
-    this.canvas.onpointercancel = () => { this.isDrawing = false; };
+    this.canvas.onpointerup = () => {
+      this.isDrawing = false;
+      this.lastPt = null;
+    };
+    this.canvas.onpointercancel = () => {
+      this.isDrawing = false;
+      this.lastPt = null;
+    };
   }
 
-  _drawGuide(soundObj) {
+  _redrawTraceScene(soundObj, isStrokeComplete) {
     const ctx = this.c2d;
     const size = this.traceSize;
     const roleMeta = COLOR_ROLES[soundObj.role];
@@ -363,7 +402,7 @@ export class ModuleRugueuses {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = roleMeta.hex + '28';
-    ctx.lineWidth = Math.max(22, size * 0.125);
+    ctx.lineWidth = Math.max(20, size * 0.125);
 
     soundObj.strokes.forEach((stroke) => {
       ctx.beginPath();
@@ -393,16 +432,50 @@ export class ModuleRugueuses {
     });
     ctx.restore();
 
-    // Starting bright green dot on stroke 1 so the child sees where to put their finger!
-    const start = soundObj.strokes[0]?.[0];
-    if (start) {
-      ctx.fillStyle = '#10B981';
-      ctx.beginPath();
-      ctx.arc((start[0] / 100) * size, (start[1] / 100) * size, Math.max(9, size * 0.048), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
+    // Smooth painted sand strokes drawn by the child
+    if (this.userPaths.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = roleMeta.hex;
+      ctx.fillStyle = roleMeta.hex;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const inkW = Math.max(16, size * 0.102);
+      ctx.lineWidth = inkW;
+      for (const path of this.userPaths) {
+        if (path.length === 1) {
+          ctx.beginPath();
+          ctx.arc(path[0].x, path[0].y, inkW / 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (path.length > 1) {
+          ctx.beginPath();
+          ctx.moveTo(path[0].x, path[0].y);
+          for (let i = 1; i < path.length; i++) {
+            ctx.lineTo(path[i].x, path[i].y);
+          }
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Starting bright green dot on the next unfinished stroke so the child
+    // always sees clearly where to trace next!
+    let nextStrokeIdx = 0;
+    if (typeof isStrokeComplete === 'function' && this.strokeCheckpoints.length) {
+      const idx = this.strokeCheckpoints.findIndex((cps) => !isStrokeComplete(cps));
+      nextStrokeIdx = idx >= 0 ? idx : -1;
+    }
+    if (nextStrokeIdx >= 0) {
+      const start = soundObj.strokes[nextStrokeIdx]?.[0];
+      if (start) {
+        ctx.fillStyle = '#10B981';
+        ctx.beginPath();
+        ctx.arc((start[0] / 100) * size, (start[1] / 100) * size, Math.max(8, size * 0.044), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
     }
   }
 

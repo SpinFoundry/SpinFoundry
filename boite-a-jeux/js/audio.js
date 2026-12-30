@@ -313,6 +313,23 @@ export function playGentleOops() {
 }
 
 /**
+ * Friendly, clearly distinct "fresh easier sequence" musical cue (G5 -> E5 -> C5 wooden cascade + soft bell)
+ * Signals unmistakably that we are switching to a new, shorter melody — warm & encouraging!
+ */
+export function playLevelDownCue() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  const t = ctx.currentTime;
+
+  playSample('woodblock', t, { gain: 0.45, semitones: 2 });
+  playAcousticNote('marimba', 19, t + 0.08, 0.55); // G5
+  playAcousticNote('marimba', 16, t + 0.21, 0.55); // E5
+  playAcousticNote('marimba', 12, t + 0.34, 0.62); // C5
+  playAcousticNote('glock', -5, t + 0.46, 0.36);   // warm G5 sparkle
+}
+
+/**
  * Subtle warm wooden cue when switching to the child's turn ("À toi !")
  */
 export function playTurnCue() {

@@ -43,6 +43,7 @@ export const LEVELS = {
 
 export const MIN_LEVEL = 1;
 export const MAX_LEVEL = 5;
+export const MAX_ATTEMPTS_BEFORE_STEP_DOWN = 3;
 
 export function clampLevel(level) {
   const n = Math.round(Number(level) || MIN_LEVEL);
@@ -227,8 +228,9 @@ export function submitTap(state, instrumentId) {
   state.attemptsOnCurrent += 1;
   state.failStreak += 1;
 
-  // Step down automatically if struggling twice above level 1
-  if (state.autoDifficulty && state.level > MIN_LEVEL && (state.attemptsOnCurrent >= 2 || state.failStreak >= 2)) {
+  // Give the child 3 full attempts on a sequence before stepping down a level
+  if (state.autoDifficulty && state.level > MIN_LEVEL && state.attemptsOnCurrent >= MAX_ATTEMPTS_BEFORE_STEP_DOWN) {
+    const previousLevel = state.level;
     state.level = Math.max(MIN_LEVEL, state.level - 1);
     state.failStreak = 0;
     state.attemptsOnCurrent = 0;
@@ -237,19 +239,21 @@ export function submitTap(state, instrumentId) {
       status: 'level-down',
       expected,
       tapped: instrumentId,
+      previousLevel,
       newLevel: state.level
     };
   }
 
   // Otherwise gently replay the same sequence, slightly slower to help!
   const cfg = getLevelConfig(state.level);
-  const slowdown = Math.min(1.28, 1 + state.attemptsOnCurrent * 0.14);
+  const slowdown = Math.min(1.28, 1 + state.attemptsOnCurrent * 0.12);
 
   return {
     status: 'retry',
     expected,
     tapped: instrumentId,
     attemptsOnCurrent: state.attemptsOnCurrent,
+    attemptsRemaining: Math.max(0, MAX_ATTEMPTS_BEFORE_STEP_DOWN - state.attemptsOnCurrent),
     retryStepMs: Math.round(cfg.stepMs * slowdown),
     retryNoteMs: Math.round(cfg.noteMs * Math.min(1.2, slowdown)),
     hintExpected: state.level === MIN_LEVEL && state.attemptsOnCurrent >= 2

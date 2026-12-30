@@ -73,7 +73,7 @@ function makeSeededRng(seed = 42) {
   assert.equal(state.level, 3);
 }
 
-// 3. Gentle retry on first mistake, automatic step down on second struggle
+// 3. Gentle retry on first 2 mistakes, automatic step down on 3rd failed attempt
 {
   const rng = makeSeededRng(99);
   const state = createEchoState({ level: 3, autoDifficulty: true });
@@ -82,12 +82,21 @@ function makeSeededRng(seed = 42) {
 
   const miss1 = submitTap(state, wrong);
   assert.equal(miss1.status, 'retry');
-  assert.equal(state.level, 3, 'First mistake gently retries the same sequence');
+  assert.equal(miss1.attemptsRemaining, 2);
+  assert.equal(state.level, 3, '1st mistake gently retries the same sequence');
   assert.ok(miss1.retryStepMs > r.stepMs, 'Retry plays slightly slower to help');
 
   const miss2 = submitTap(state, wrong);
-  assert.equal(miss2.status, 'level-down');
-  assert.equal(state.level, 2, 'Second mistake automatically steps down to Level 2');
+  assert.equal(miss2.status, 'retry');
+  assert.equal(miss2.attemptsRemaining, 1);
+  assert.equal(state.level, 3, '2nd mistake still retries the same sequence');
+  assert.ok(miss2.retryStepMs >= miss1.retryStepMs, '2nd retry is at least as gentle');
+
+  const miss3 = submitTap(state, wrong);
+  assert.equal(miss3.status, 'level-down');
+  assert.equal(miss3.previousLevel, 3);
+  assert.equal(miss3.newLevel, 2);
+  assert.equal(state.level, 2, '3rd mistake automatically steps down to Level 2');
 }
 
 // 4. Manual difficulty mode does not auto-level up or down
@@ -98,8 +107,9 @@ function makeSeededRng(seed = 42) {
   const wrong = INSTRUMENTS.find((id) => id !== r.sequence[0]);
 
   submitTap(state, wrong);
-  const miss2 = submitTap(state, wrong);
-  assert.equal(miss2.status, 'retry');
+  submitTap(state, wrong);
+  const miss3 = submitTap(state, wrong);
+  assert.equal(miss3.status, 'retry');
   assert.equal(state.level, 2);
 
   setManualLevel(state, 4);
