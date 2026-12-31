@@ -431,6 +431,29 @@ export function playVehicleArrive(vehicleId = 'firetruck') {
     return;
   }
 
+  if (vehicleId === 'excavator' || vehicleId === 'dumptruck' || vehicleId === 'mixer') {
+    // Deep heavy diesel construction truck rumble!
+    [0, 0.14, 0.28].forEach((off, idx) => {
+      const t = now + off;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(280, t);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(86 - idx * 6, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(0.16 * g, t + 0.024);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    });
+    return;
+  }
+
   if (vehicleId === 'boat') {
     // Soft deep boat engine rumble + gentle splash
     const osc = ac.createOscillator();
@@ -561,6 +584,61 @@ export function playHornPreview(vehicleId) {
         osc.start(t);
         osc.stop(t + 0.16);
       });
+    });
+  } else if (vehicleId === 'excavator') {
+    // Playful bright construction site BIP-BIP!
+    [0, 0.18].forEach((off) => {
+      const t = now + off;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(880, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(0.17 * g, t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.14);
+    });
+  } else if (vehicleId === 'dumptruck') {
+    // Deep friendly heavy truck air-horn POUET!
+    [164.81, 207.65].forEach((f) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(680, now);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.15 * g, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.36);
+    });
+  } else if (vehicleId === 'mixer') {
+    // Cheerful melodic mixer truck horn ROULE!
+    [311.13, 392.0, 466.16].forEach((f, i) => {
+      const t = now + i * 0.11;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1100, t);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(0.13 * g, t + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.17);
     });
   } else if (vehicleId === 'tractor') {
     [246.94, 311.13].forEach((f) => {
@@ -739,6 +817,62 @@ export function playVehicleHorn(vehicleId, celebrationIdx = 0) {
           osc.start(t);
           osc.stop(t + 0.18);
         });
+      });
+    } else if (vehicleId === 'excavator') {
+      [0, 0.2, 0.4].forEach((off) => {
+        const t = now + off;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(880, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.18 * g, t + 0.014);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + 0.15);
+      });
+    } else if (vehicleId === 'dumptruck') {
+      [0, 0.34].forEach((off, idx) => {
+        const t = now + off;
+        const dur = idx === 0 ? 0.25 : 0.42;
+        [164.81, 207.65].forEach((f) => {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          const lp = ac.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(720, t);
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(f, t);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.exponentialRampToValueAtTime(0.16 * g, t + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          osc.connect(lp);
+          lp.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.03);
+        });
+      });
+    } else if (vehicleId === 'mixer') {
+      [311.13, 392.0, 466.16, 622.25].forEach((f, i) => {
+        const t = now + i * 0.13;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        const lp = ac.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1200, t);
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.14 * g, t + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + 0.19);
       });
     } else if (vehicleId === 'tractor') {
       [0, 0.28].forEach((offset) => {

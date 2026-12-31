@@ -24,6 +24,11 @@ import {
   recordTemplateStamp
 } from '../js/pic-engine.js';
 import {
+  VEHICLES,
+  pickVehiclePalette,
+  createShuffledQueue
+} from '../js/garage-vehicles.js';
+import {
   TOTAL_SCENES,
   SCENES,
   LULU_WAIT_X,
@@ -406,3 +411,64 @@ function countSceneSolutions(scene) {
 }
 
 console.log('All Cache-Cache au Jardin engine tests passed!');
+
+// ============================================================================
+// STATION DE LAVAGE — 11 VEHICLES, RANDOM ORDER & COLOR VARIATION TESTS
+// ============================================================================
+
+// 11. Fleet contains 11 vehicles (including excavator, dumptruck, mixer) & strict standardized color locks
+{
+  assert.equal(VEHICLES.length, 11, 'Garage must define 11 vehicles');
+  const ids = VEHICLES.map((v) => v.id);
+  for (const requiredId of ['firetruck', 'ambulance', 'police', 'excavator', 'dumptruck', 'mixer']) {
+    assert.ok(ids.includes(requiredId), `Missing vehicle: ${requiredId}`);
+  }
+
+  const rng = makeSeededRng(2026);
+  const standardizedIds = new Set(['firetruck', 'ambulance', 'police']);
+  for (const veh of VEHICLES) {
+    if (standardizedIds.has(veh.id)) {
+      assert.equal(veh.standardized, true, `${veh.id} must be standardized`);
+      const picked = pickVehiclePalette(veh, -1, rng);
+      assert.equal(picked.palette, null, `${veh.id} must never randomize color`);
+      assert.equal(picked.paletteIdx, -1);
+      assert.ok(veh.renderSVG(picked.palette).includes('<svg'), `${veh.id} SVG must render`);
+    } else {
+      assert.equal(veh.standardized, false, `${veh.id} should allow color variations`);
+      assert.ok(Array.isArray(veh.palettes) && veh.palettes.length >= 4, `${veh.id} must provide >= 4 palettes`);
+      let prevIdx = -1;
+      const seenIndices = new Set();
+      for (let i = 0; i < 16; i += 1) {
+        const picked = pickVehiclePalette(veh, prevIdx, rng);
+        assert.ok(picked.palette !== null);
+        assert.notEqual(picked.paletteIdx, prevIdx, `${veh.id} must avoid immediate repeat palette`);
+        seenIndices.add(picked.paletteIdx);
+        prevIdx = picked.paletteIdx;
+      }
+      assert.ok(seenIndices.size >= 3, `${veh.id} should cycle multiple distinct color palettes`);
+      const svg0 = veh.renderSVG(veh.palettes[0]);
+      const svg1 = veh.renderSVG(veh.palettes[1]);
+      assert.notEqual(svg0, svg1, `${veh.id} renderSVG must reflect distinct color palettes`);
+    }
+  }
+}
+
+// 12. Shuffled appearance queue covers all 11 vehicles per bag with zero back-to-back repeats across refills
+{
+  const rng = makeSeededRng(31415);
+  let lastIdx = -1;
+  let allSameAsSorted = true;
+  for (let bag = 0; bag < 5; bag += 1) {
+    const q = createShuffledQueue(VEHICLES.length, lastIdx, rng);
+    assert.equal(q.length, VEHICLES.length);
+    assert.equal(new Set(q).size, VEHICLES.length, 'Every bag must visit all 11 vehicles exactly once');
+    if (lastIdx >= 0) {
+      assert.notEqual(q[0], lastIdx, 'New shuffled bag must never repeat previous bag tail');
+    }
+    if (q.some((v, idx) => v !== idx)) allSameAsSorted = false;
+    lastIdx = q[q.length - 1];
+  }
+  assert.ok(!allSameAsSorted, 'Shuffled queue must randomize appearance order');
+}
+
+console.log('All Station de Lavage fleet & randomization tests passed!');

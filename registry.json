@@ -102,7 +102,7 @@
     {
       "id": "boite-a-jeux",
       "title": "La Boîte à Jeux : 4 Jeux d'Éveil (3–4 ans)",
-      "description": "Boîte à jeux PWA en mode paysage pour les 3–4 ans : Écho Musical adaptatif, Station de Lavage (8 véhicules), Le Goûter de Pic (36 manches) et Cache-Cache au Jardin (24 scènes à occlusion pixel-exacte).",
+      "description": "Boîte à jeux PWA en mode paysage pour les 3–4 ans : Écho Musical adaptatif, Station de Lavage (11 véhicules avec engins de chantier, ordre et couleurs aléatoires), Le Goûter de Pic (36 manches) et Cache-Cache au Jardin (24 scènes à occlusion pixel-exacte).",
       "category": "games",
       "path": "/boite-a-jeux/",
       "dateAdded": "2026-12-29"

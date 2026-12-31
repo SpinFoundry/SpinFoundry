@@ -15,7 +15,7 @@
  *        leaf + full-width 2-honk encore finale + zero empty footer + gentle French spoken words
  */
 
-import { VEHICLES } from './garage-vehicles.js';
+import { VEHICLES, pickVehiclePalette, createShuffledQueue } from './garage-vehicles.js';
 import {
   renderToolSVG,
   renderLivePumpSVG,
@@ -83,6 +83,9 @@ export class GarageGameController {
     this.timeUpFlag = false;
 
     this.vehicleIndex = 0;
+    this.vehicleQueue = [];
+    this.lastPaletteByVehicle = {};
+    this.currentPalette = null;
     this.visitCount = 0;
     this.celebrationIdx = 0;
     this.collection = loadCollection();
@@ -151,6 +154,7 @@ export class GarageGameController {
 
     this._renderShell();
     this._bindShellEvents();
+    this.root.__garageCtrl = this;
   }
 
   _schedule(fn, ms) {
@@ -253,12 +257,12 @@ export class GarageGameController {
             <span class="gp-star" data-idx="2">${renderProgressStarSVG()}</span>
           </div>
 
-          <!-- Compact 8-Vehicle Garage Picker Pill + Quick Next Arrow -->
+          <!-- Compact Garage Picker Pill + Quick Next Arrow -->
           <div class="garage-hud-right">
             <div class="garage-fleet-pill" id="garageFleetPill">
-              <button type="button" class="fleet-open-btn" id="garageFleetBtn" aria-label="Choisir un véhicule parmi 8" title="Choisir un véhicule">
+              <button type="button" class="fleet-open-btn" id="garageFleetBtn" aria-label="Choisir un véhicule parmi ${VEHICLES.length}" title="Choisir un véhicule">
                 <span class="fleet-cur-icon" id="fleetCurIcon" aria-hidden="true"></span>
-                <span class="fleet-count" id="fleetCount">1/8</span>
+                <span class="fleet-count" id="fleetCount">1/${VEHICLES.length}</span>
               </button>
               <button type="button" class="fleet-next-btn" id="garageNextBtn" aria-label="Véhicule suivant" title="Véhicule suivant">
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -485,7 +489,7 @@ export class GarageGameController {
       if (this.departing) return;
       unlockGarageAudio();
       playToolSelect();
-      this._loadVehicle(this.vehicleIndex + 1);
+      this._loadVehicle(this._popNextQueuedIndex());
     });
 
     this.fleetCloseBtn.addEventListener('click', () => {
@@ -510,6 +514,9 @@ export class GarageGameController {
           return;
         }
         playToolSelect();
+        // Remove manually chosen vehicle from the upcoming bag so it won't immediately repeat next
+        const qPos = this.vehicleQueue.indexOf(targetIdx);
+        if (qPos >= 0) this.vehicleQueue.splice(qPos, 1);
         this._loadVehicle(targetIdx);
       });
     });
@@ -877,7 +884,7 @@ export class GarageGameController {
         playToolSelect();
         this.onResetTimer();
         this._resetSessionState();
-        this._loadVehicle(this.vehicleIndex + 1);
+        this._loadVehicle(this._popNextQueuedIndex());
         return;
       }
       this.replayHoldRaf = requestAnimationFrame(stepReplayHold);
@@ -894,7 +901,7 @@ export class GarageGameController {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         this._resetSessionState();
-        this._loadVehicle(this.vehicleIndex + 1);
+        this._loadVehicle(this._popNextQueuedIndex());
       }
     });
 
@@ -940,7 +947,7 @@ export class GarageGameController {
     // If previous session finished completely, start a fresh session cleanly!
     if (this.sessionComplete) {
       this._resetSessionState();
-      this._loadVehicle(this.vehicleIndex + 1);
+      this._loadVehicle(this._popNextQueuedIndex());
       return;
     }
     // P0: Preserve mid-round state if the user accidentally popped Home and came right back!
@@ -949,7 +956,24 @@ export class GarageGameController {
       this._startHintWatcher();
       return;
     }
-    this._loadVehicle(this.vehicleIndex);
+    this._loadVehicle(this._popNextQueuedIndex());
+  }
+
+  _ensureQueue() {
+    if (!this.vehicleQueue || this.vehicleQueue.length === 0) {
+      const lastIdx = this.hasLoadedOnce ? this.vehicleIndex : -1;
+      this.vehicleQueue = createShuffledQueue(VEHICLES.length, lastIdx);
+    }
+  }
+
+  _peekNextQueuedIndex() {
+    this._ensureQueue();
+    return this.vehicleQueue[0];
+  }
+
+  _popNextQueuedIndex() {
+    this._ensureQueue();
+    return this.vehicleQueue.shift();
   }
 
   stop() {
@@ -980,9 +1004,14 @@ export class GarageGameController {
     this.celebrations.clear(); // Cleanly stop leftover bubbles/confetti before the next vehicle rolls in!
 
     this.hasLoadedOnce = true;
-    this.vehicleIndex = idx % VEHICLES.length;
+    this.vehicleIndex = ((idx % VEHICLES.length) + VEHICLES.length) % VEHICLES.length;
     this.visitCount += 1;
     const veh = this._currentVehicle();
+    const picked = pickVehiclePalette(veh, this.lastPaletteByVehicle[veh.id] ?? -1);
+    this.currentPalette = picked.palette;
+    if (picked.paletteIdx >= 0) {
+      this.lastPaletteByVehicle[veh.id] = picked.paletteIdx;
+    }
 
     this.departing = false;
     this.honkStage = 0;
@@ -1002,7 +1031,7 @@ export class GarageGameController {
     const needle = this.livePump.querySelector('.pump-gauge-needle');
     if (needle) needle.style.transform = '';
 
-    this.vehicleHost.innerHTML = veh.renderSVG();
+    this.vehicleHost.innerHTML = veh.renderSVG(this.currentPalette);
 
     // Update clickable top-right vehicle switcher & collection badges
     this._updateCollectionBadges();
@@ -1060,7 +1089,7 @@ export class GarageGameController {
   _updateCollectionBadges() {
     const veh = this._currentVehicle();
     if (this.fleetCurIcon && veh) {
-      this.fleetCurIcon.innerHTML = renderMiniVehicleIcon(veh.id);
+      this.fleetCurIcon.innerHTML = renderMiniVehicleIcon(veh.id, this.currentPalette);
     }
     if (this.fleetCountEl) {
       const timeEnding = this.timeUpFlag || this.isTimeUp();
@@ -1781,14 +1810,15 @@ export class GarageGameController {
     this.hornBtn.hidden = true;
 
     const veh = this._currentVehicle();
+    const activePalette = this.currentPalette;
     this.sessionRepairedCount += 1;
-    this.sessionVehicles.push(veh);
+    this.sessionVehicles.push({ veh, palette: activePalette });
     const reachedLimit = (this.maxVehicles > 0 && this.sessionRepairedCount >= this.maxVehicles) || this.timeUpFlag || this.isTimeUp();
 
-    // Show warm pre-reader transition pill (next vehicle OR cozy closing notice!)
-    const nextVeh = VEHICLES[(this.vehicleIndex + 1) % VEHICLES.length];
+    // Show warm pre-reader transition pill (next shuffled vehicle OR cozy closing notice!)
+    const nextVeh = VEHICLES[this._peekNextQueuedIndex()];
     if (reachedLimit) {
-      this.transVehIcon.innerHTML = renderMiniVehicleIcon(veh.id);
+      this.transVehIcon.innerHTML = renderMiniVehicleIcon(veh.id, activePalette);
       this.transLabel.textContent = 'Bravo ! Tous les véhicules sont propres !';
     } else {
       this.transVehIcon.innerHTML = renderMiniVehicleIcon(nextVeh.id);
@@ -1813,7 +1843,7 @@ export class GarageGameController {
       if (reachedLimit) {
         this._showSessionEndScreen();
       } else {
-        this._loadVehicle(this.vehicleIndex + 1);
+        this._loadVehicle(this._popNextQueuedIndex());
       }
     }, Math.max(1850, Math.min(2200, dur - 250)));
   }
@@ -1834,22 +1864,26 @@ export class GarageGameController {
     // If > 6 vehicles (e.g. 10, 20 or 50!), group cleanly by vehicle type with ×N multiplier so it ALWAYS fits!
     let paradeEntries = [];
     if (this.sessionVehicles.length <= 6) {
-      paradeEntries = this.sessionVehicles.map((v) => ({ veh: v, count: 1 }));
+      paradeEntries = this.sessionVehicles.map((item) => ({ veh: item.veh, palette: item.palette, count: 1 }));
     } else {
       const map = new Map();
-      this.sessionVehicles.forEach((v) => {
-        const entry = map.get(v.id);
-        if (entry) entry.count += 1;
-        else map.set(v.id, { veh: v, count: 1 });
+      this.sessionVehicles.forEach((item) => {
+        const entry = map.get(item.veh.id);
+        if (entry) {
+          entry.count += 1;
+          entry.palette = item.palette;
+        } else {
+          map.set(item.veh.id, { veh: item.veh, palette: item.palette, count: 1 });
+        }
       });
       paradeEntries = Array.from(map.values());
     }
 
     this.endParadeEl.innerHTML = paradeEntries
-      .map(({ veh: v, count: c }, idx) => `
-        <button type="button" class="end-parade-item" data-parade-id="${v.id}" style="--parade-delay:${idx * 80}ms" aria-label="Dire au revoir à ${v.name}">
+      .map(({ veh: v, palette, count: c }, idx) => `
+        <button type="button" class="end-parade-item" data-parade-id="${v.id}" data-accent="${(palette && palette.accent) || v.accent || '#F59E0B'}" style="--parade-delay:${idx * 80}ms" aria-label="Dire au revoir à ${v.name}">
           <span class="end-parade-star" aria-hidden="true">${c > 1 ? `×${c}` : '★'}</span>
-          <span class="end-parade-icon" aria-hidden="true">${renderMiniVehicleIcon(v.id)}</span>
+          <span class="end-parade-icon" aria-hidden="true">${renderMiniVehicleIcon(v.id, palette)}</span>
           <span class="end-parade-name">${v.name.split(' ')[0]}</span>
         </button>
       `)
@@ -1865,7 +1899,7 @@ export class GarageGameController {
         void btn.offsetWidth;
         btn.classList.add('is-honking');
         const r = btn.getBoundingClientRect();
-        this.celebrations.burstAt(r.left + r.width / 2, r.top + r.height * 0.35, v.accent || '#F59E0B', 10);
+        this.celebrations.burstAt(r.left + r.width / 2, r.top + r.height * 0.35, btn.dataset.accent || v.accent || '#F59E0B', 10);
       });
     });
 
