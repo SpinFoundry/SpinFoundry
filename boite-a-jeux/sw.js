@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'boite-a-jeux-';
-const CACHE_NAME = 'boite-a-jeux-v14';
+const CACHE_NAME = 'boite-a-jeux-v15';
 const SHELL_FETCH_TIMEOUT_MS = 2500;
 const SHELL_ASSETS = [
   '/boite-a-jeux/',

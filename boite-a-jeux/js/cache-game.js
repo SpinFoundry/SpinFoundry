@@ -22,11 +22,14 @@ import {
   LULU_WAIT_X,
   REST_BAND_Y,
   loadCacheProgress,
-  saveCacheProgress,
+  recordCacheSceneCompletion,
   getSceneForIndex,
   getObstacleCentersX,
   computeSnapRadius,
-  getAnimalRestX
+  getAnimalRestX,
+  computeResumeX,
+  isReadyForNext,
+  shouldEscalateAssist
 } from './cache-engine.js';
 
 import {
@@ -50,9 +53,9 @@ import {
 const TUCK_MS = 280;
 const RETURN_MS = 250;
 const DRAG_OFFSET_Y = 24;       // Dragged animal floats +24 px ABOVE finger
-const SHORT_TAP_MS = 250;
-const SHORT_TAP_DIST = 12;
-const BACK_HOLD_MS = 700;
+const SHORT_TAP_DIST = 12;      // Tap is decided by distance ALONE (slow 300-600ms toddler taps always work!)
+const IDLE_RELANCE_MS = 12000;  // Gentle 12s foot-tap relance on Lulu (never auto-launches walk!)
+const BACK_HOLD_MS = 1200;      // Consistent 1200ms toddler-safe exit hold
 const BACK_RING_CIRC = 2 * Math.PI * 19;
 
 const REDUCED_MOTION_MQ =
@@ -107,6 +110,9 @@ export class CacheGameController {
       speedPxPerSec: 185
     };
     this.leftmostModifiedX = Infinity;
+    this.sceneSightingsCount = 0;
+    this.assistedRound = false;
+    this.lastInteractionMs = performance.now();
 
     // Mono-pointer drag state
     this.activePointerId = null;
@@ -156,9 +162,8 @@ export class CacheGameController {
             <circle class="home-hold-bg" cx="23" cy="23" r="19"/>
             <circle class="home-hold-fg" id="cacheHomeHoldFg" cx="23" cy="23" r="19"/>
           </svg>
-          <svg class="cache-home-glyph" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#2E2A26" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 10.5L12 3l9 7.5"/>
-            <path d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-5.5h3V21h4a1 1 0 0 0 1-1V9.5"/>
+          <svg class="cache-home-glyph" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 5 8 12 15 19"/>
           </svg>
         </button>
 
@@ -349,7 +354,9 @@ export class CacheGameController {
       isHidden: false,
       visiblePixels: 999,
       laughingUntil: 0,
-      spottedStreak: 0,
+      totalSightingsThisScene: 0,
+      hintUsedThisScene: false,
+      hintUntil: 0,
       glanceTargetX: null,
       popped: false,
       popBounceStart: 0
@@ -358,6 +365,9 @@ export class CacheGameController {
     this.selectedAnimalIdx = null;
     this.hoverObsIdx = -1;
     this.leftmostModifiedX = Infinity;
+    this.sceneSightingsCount = 0;
+    this.assistedRound = false;
+    this.lastInteractionMs = performance.now();
     this._cancelDrag();
 
     this.lulu = {
@@ -375,13 +385,12 @@ export class CacheGameController {
 
     this.shell.dataset.sceneId = this.scene.id;
     this.shell.dataset.tier = String(this.scene.tier);
+    this.shell.dataset.assisted = 'false';
     this._setState('PLACEMENT');
   }
 
   _advanceToNextScene() {
-    this.progress.sceneIndex += 1;
-    this.progress.completedCount += 1;
-    saveCacheProgress(this.progress);
+    recordCacheSceneCompletion(this.progress, this.scene.id, this.assistedRound);
 
     if (this.timeUpFlag) {
       this.scene = null;
@@ -476,6 +485,7 @@ export class CacheGameController {
 
     unlockCacheAudio();
     e.preventDefault();
+    this.lastInteractionMs = performance.now();
     const pt = this._clientToLogical(e.clientX, e.clientY);
 
     // FINALE: tap any wiggling occupied obstacle to make its hidden animal pop out + sneeze!
@@ -497,7 +507,18 @@ export class CacheGameController {
       return;
     }
 
-    // 1. Check tap on Lulu vs grabbing an animal (never let Lulu steal a tap on a spotted animal right beside him!)
+    // P0 #1: ALWAYS test tap-to-place BEFORE Lulu when an animal is selected (Lulu NEVER steals P4 Caillou!)
+    if (this.selectedAnimalIdx !== null) {
+      const tapObs = this._findNearestFreeObstacle(pt, Math.max(this.snapRadius, 68));
+      if (tapObs !== -1) {
+        const aIdx = this.selectedAnimalIdx;
+        this.selectedAnimalIdx = null;
+        this._placeAnimalAtObstacle(aIdx, tapObs, true);
+        return;
+      }
+    }
+
+    // Check tap on Lulu vs grabbing an animal (never let Lulu steal a tap on an animal right beside him!)
     const hitLulu = this._hitTestLulu(pt);
     const hitAnimalIdx = this._findAnimalAt(pt);
 
@@ -516,18 +537,7 @@ export class CacheGameController {
       }
     }
 
-    // 2. If an animal on the ground is selected (tap-to-place fallback!) and user taps a FREE obstacle -> place it!
-    if (this.selectedAnimalIdx !== null) {
-      const tapObs = this._findNearestFreeObstacle(pt, Math.max(this.snapRadius, 68));
-      if (tapObs !== -1) {
-        const aIdx = this.selectedAnimalIdx;
-        this.selectedAnimalIdx = null;
-        this._placeAnimalAtObstacle(aIdx, tapObs, true);
-        return;
-      }
-    }
-
-    // 3. Check grabbing an animal (ground OR already placed behind an obstacle!)
+    // Check grabbing an animal (ground OR already placed behind an obstacle!)
     if (hitAnimalIdx !== -1) {
       const animal = this.animals[hitAnimalIdx];
       this.activePointerId = e.pointerId;
@@ -619,25 +629,23 @@ export class CacheGameController {
       return;
     }
 
-    // Short TAP (< 250ms, < 12px)
-    if (elapsed < SHORT_TAP_MS) {
-      if (d.originZone === 'obstacle' && animal.obsIdx >= 0) {
-        // §3: Short tap on placed animal -> untuck (280ms) & glide back to ground (250ms)!
-        const oldObs = this.obstacles[animal.obsIdx];
-        if (oldObs) {
-          this._recordModifiedX(oldObs.x);
-          oldObs.occupiedBy = null;
-        }
-        animal.obsIdx = -1;
-        animal.zone = 'ground';
-        animal.isHidden = false;
-        animal.pendingOcclusionObs = -1;
-        this._animateTuck(animal, 0);
-        this._returnAnimalToGround(animal);
-      } else if (d.originZone === 'ground') {
-        // §3: Native tap-to-place selection (gentle +8px lift!)
-        this.selectedAnimalIdx = this.selectedAnimalIdx === animal.idx ? null : animal.idx;
+    // P1 #1: Tap is decided by DISTANCE ALONE (< 12px) — slow 300-600ms toddler taps ALWAYS work!
+    if (d.originZone === 'obstacle' && animal.obsIdx >= 0) {
+      // Tap on placed animal -> untuck (280ms) & glide back to ground (250ms)!
+      const oldObs = this.obstacles[animal.obsIdx];
+      if (oldObs) {
+        this._recordModifiedX(oldObs.x);
+        oldObs.occupiedBy = null;
       }
+      animal.obsIdx = -1;
+      animal.zone = 'ground';
+      animal.isHidden = false;
+      animal.pendingOcclusionObs = -1;
+      this._animateTuck(animal, 0);
+      this._returnAnimalToGround(animal);
+    } else if (d.originZone === 'ground') {
+      // Native tap-to-place selection (gentle +8px lift!)
+      this.selectedAnimalIdx = this.selectedAnimalIdx === animal.idx ? null : animal.idx;
     }
   }
 
@@ -717,9 +725,8 @@ export class CacheGameController {
     obs.occupiedBy = animal.idx;
     animal.zone = 'obstacle';
     animal.obsIdx = obs.idx;
-    animal.spottedStreak = 0;
-    animal.glanceTargetX = null;
     animal.pendingOcclusionObs = obs.idx;
+    this.lastInteractionMs = performance.now();
     this._recordModifiedX(obs.x);
 
     if (!silent) playRustle();
@@ -796,14 +803,12 @@ export class CacheGameController {
           nearest = ga;
         }
       }
-      this._spotAnimal(nearest, 800);
+      this._spotAnimal(nearest, 800, false);
       return;
     }
 
-    // Anti-deadlock coherent resume (§3): x_reprise = min(lulu.x, leftmostModifiedX)
-    const resumeX = Number.isFinite(this.leftmostModifiedX)
-      ? Math.max(LULU_WAIT_X, Math.min(this.lulu.x, this.leftmostModifiedX - 42))
-      : this.lulu.x;
+    // Anti-deadlock coherent resume (§3): x_reprise = max(LULU_WAIT_X, min(lulu.x, leftmostModifiedX - 42))
+    const resumeX = computeResumeX(this.lulu.x, this.leftmostModifiedX);
 
     this.leftmostModifiedX = Infinity;
     this.obstacles.forEach((obs) => {
@@ -832,8 +837,9 @@ export class CacheGameController {
     }
   }
 
-  _spotAnimal(animal, durationMs = 1100) {
+  _spotAnimal(animal, durationMs = 1100, countAsWalkSighting = true) {
     const now = performance.now();
+    this.lastInteractionMs = now;
     this._setState('LULU_PAUSED');
     this.lulu.mode = 'pointing';
     this.lulu.facing = animal.x >= this.lulu.x ? 1 : -1;
@@ -842,18 +848,57 @@ export class CacheGameController {
 
     playChirp();
 
-    // Animal untucks (280ms) laughing joyfully!
     if (animal.tuck > 0) {
       this._animateTuck(animal, 0);
     }
     animal.laughingUntil = now + 1150;
-    animal.spottedStreak += 1;
 
-    // §4 Gentle diegetic hint: if spotted 2 times in a row, glance softly toward a compatible obstacle & tap foot!
-    if (animal.spottedStreak >= 2) {
-      const compatibleObs = this.obstacles.find((o) => testOcclusion(animal.id, o.id).hidden);
-      animal.glanceTargetX = compatibleObs ? compatibleObs.x : null;
+    if (countAsWalkSighting) {
+      this.sceneSightingsCount += 1;
+      animal.totalSightingsThisScene += 1;
+
+      // P1 #3: Safety-net escalation after 3 walk sightings on the same scene -> Lulu shrugs kindly -> READY_NEXT (assisted)!
+      if (shouldEscalateAssist(this.sceneSightingsCount)) {
+        this.assistedRound = true;
+        this.shell.dataset.assisted = 'true';
+        return;
+      }
+
+      // P1 #2: Gentle diegetic hint ONCE per animal per scene, glancing toward the CLOSEST compatible obstacle!
+      if (animal.totalSightingsThisScene >= 2 && !animal.hintUsedThisScene) {
+        let closestObs = null;
+        let bestDist = Infinity;
+        for (const o of this.obstacles) {
+          if (!testOcclusion(animal.id, o.id).hidden) continue;
+          const dist = Math.abs(o.x - animal.x);
+          if (dist < bestDist) {
+            bestDist = dist;
+            closestObs = o;
+          }
+        }
+        if (closestObs) {
+          animal.glanceTargetX = closestObs.x;
+          animal.hintUntil = now + 2600;
+          animal.hintUsedThisScene = true;
+        }
+      }
     }
+  }
+
+  _enterAssistedReadyNext() {
+    this._setState('READY_NEXT');
+    this.lulu.mode = 'shrug';
+    this.lulu.facing = 1;
+    this.lulu.pointTarget = null;
+    this.obstacles.forEach((o) => { o.occupiedBy = null; });
+    this.animals.forEach((a) => {
+      a.popped = true;
+      a.zone = 'popped';
+      a.obsIdx = -1;
+      a.popBounceStart = performance.now();
+      a.laughingUntil = performance.now() + 2600;
+      this._animateTuck(a, 0);
+    });
   }
 
   _enterFinale() {
@@ -882,7 +927,7 @@ export class CacheGameController {
     playSneeze();
 
     // Check if ALL hidden animals have popped out at least once -> READY_NEXT!
-    if (this.animals.every((a) => a.popped)) {
+    if (isReadyForNext(this.animals)) {
       this._setState('READY_NEXT');
       this.lulu.mode = 'happy';
       this.lulu.facing = 1;
@@ -940,8 +985,13 @@ export class CacheGameController {
     // 2. Update Lulu state transitions
     if (this.state === 'LULU_PAUSED' && this.lulu.mode === 'pointing') {
       if (now >= this.lulu.pauseActionUntil) {
-        this.lulu.mode = 'waiting';
-        this.lulu.pointTarget = null;
+        if (this.assistedRound) {
+          this._enterAssistedReadyNext();
+        } else {
+          this.lulu.mode = 'waiting';
+          this.lulu.pointTarget = null;
+          this.lastInteractionMs = now;
+        }
       }
     } else if (this.state === 'LULU_WALKING') {
       // Brief rewind step if user modified an obstacle behind Lulu (<= 1s)
@@ -1061,10 +1111,11 @@ export class CacheGameController {
     // -----------------------------------------------------------------------
     for (const a of this.animals) {
       if (a.zone !== 'obstacle' || a.idx === draggedIdx) continue;
-      const glanceDir = a.glanceTargetX !== null
+      const hintActive = now < a.hintUntil;
+      const glanceDir = hintActive && a.glanceTargetX !== null
         ? (a.glanceTargetX > a.x ? 1 : a.glanceTargetX < a.x ? -1 : 0)
         : 0;
-      const footTap = !reduced && a.spottedStreak >= 2 ? now * 0.012 : 0;
+      const footTap = !reduced && hintActive ? now * 0.012 : 0;
 
       drawAnimal(ctx, a.id, a.x, a.y, {
         tuck: a.tuck,
@@ -1102,25 +1153,31 @@ export class CacheGameController {
       });
     }
 
-    // Lulu the Rabbit
-    const waitingPulse = !reduced && (this.state === 'PLACEMENT' || this.state === 'LULU_PAUSED') && this.lulu.mode === 'waiting'
-      ? now * 0.005
-      : 0;
+    // Lulu the Rabbit (high-contrast ring >= 3:1 + gentle 12s relance foot-tap!)
+    const isLuluWaiting = (this.state === 'PLACEMENT' || this.state === 'LULU_PAUSED') && this.lulu.mode === 'waiting';
+    const allPlaced = this.animals.length > 0 && this.animals.every((a) => a.zone === 'obstacle');
+    const waitingPulse = !reduced && isLuluWaiting ? now * (allPlaced ? 0.0065 : 0.0042) : 0;
+    const relanceActive = !reduced && isLuluWaiting && (now - this.lastInteractionMs >= IDLE_RELANCE_MS);
+    const relanceBounce = relanceActive ? now * 0.009 : 0;
+
     drawLulu(ctx, this.lulu.x, this.lulu.y, {
       mode: this.lulu.mode,
       walkPhase: reduced ? 0 : this.lulu.walkPhase,
       facing: this.lulu.facing,
       pointTarget: this.lulu.pointTarget,
-      readyPulse: waitingPulse
+      readyPulse: waitingPulse,
+      relanceBounce,
+      allPlaced
     });
 
     // Resting animals on foreground path (y = 87%)
     for (const a of this.animals) {
       if (a.zone !== 'ground' || a.idx === draggedIdx) continue;
-      const glanceDir = a.glanceTargetX !== null
+      const hintActive = now < a.hintUntil;
+      const glanceDir = hintActive && a.glanceTargetX !== null
         ? (a.glanceTargetX > a.x ? 1 : a.glanceTargetX < a.x ? -1 : 0)
         : 0;
-      const footTap = !reduced && a.spottedStreak >= 2 ? now * 0.012 : 0;
+      const footTap = !reduced && hintActive ? now * 0.012 : 0;
 
       drawAnimal(ctx, a.id, a.x, a.y, {
         tuck: a.tuck,

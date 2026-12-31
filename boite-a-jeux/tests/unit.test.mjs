@@ -23,6 +23,22 @@ import {
   evaluateRound,
   recordTemplateStamp
 } from '../js/pic-engine.js';
+import {
+  TOTAL_SCENES,
+  SCENES,
+  LULU_WAIT_X,
+  LULU_PATH_Y,
+  GROUND_Y,
+  MAX_SIGHTINGS_BEFORE_ASSIST,
+  createDefaultCacheProgress,
+  recordCacheSceneCompletion,
+  getSceneForIndex,
+  getObstacleCentersX,
+  computeSnapRadius,
+  computeResumeX,
+  isReadyForNext,
+  shouldEscalateAssist
+} from '../js/cache-engine.js';
 
 function makeSeededRng(seed = 42) {
   let s = seed >>> 0;
@@ -267,3 +283,126 @@ console.log('All Echo Musical engine tests passed!');
 }
 
 console.log('All Le Goûter de Pic engine tests passed!');
+
+// ============================================================================
+// CACHE-CACHE AU JARDIN — PURE ENGINE UNIT TESTS (24 scenes, 10x10 matrix, anti-deadlock, closure)
+// ============================================================================
+
+// Expected 10x10 compatibility matrix (mirrors the real pixel-exact Canvas Path2D occlusion verified in browser!)
+const CACHE_COMPAT_MATRIX = {
+  souris:    { caillou: true,  buisson: true,  caisse: true,  sapin: true,  tronc: true,  muret: true,  souche: true,  barriere: false, grande_barriere: false, herbes: false },
+  herisson:  { caillou: false, buisson: true,  caisse: true,  sapin: true,  tronc: false, muret: false, souche: false, barriere: false, grande_barriere: false, herbes: false },
+  canard:    { caillou: false, buisson: true,  caisse: true,  sapin: true,  tronc: false, muret: false, souche: false, barriere: false, grande_barriere: false, herbes: false },
+  ours:      { caillou: false, buisson: false, caisse: false, sapin: true,  tronc: false, muret: false, souche: false, barriere: false, grande_barriere: false, herbes: false },
+  flamant:   { caillou: false, buisson: false, caisse: false, sapin: true,  tronc: true,  muret: false, souche: false, barriere: false, grande_barriere: false, herbes: false },
+  girafe:    { caillou: false, buisson: false, caisse: false, sapin: true,  tronc: true,  muret: false, souche: false, barriere: false, grande_barriere: false, herbes: false },
+  heron:     { caillou: false, buisson: false, caisse: false, sapin: true,  tronc: true,  muret: false, souche: false, barriere: false, grande_barriere: false, herbes: false },
+  crocodile: { caillou: false, buisson: false, caisse: false, sapin: true,  tronc: false, muret: true,  souche: false, barriere: false, grande_barriere: false, herbes: false },
+  teckel:    { caillou: false, buisson: false, caisse: false, sapin: true,  tronc: false, muret: true,  souche: false, barriere: false, grande_barriere: false, herbes: false },
+  tortue:    { caillou: false, buisson: false, caisse: false, sapin: true,  tronc: false, muret: true,  souche: false, barriere: false, grande_barriere: false, herbes: false }
+};
+
+function countSceneSolutions(scene) {
+  const n = scene.obstacles.length;
+  const k = scene.animals.length;
+  let wins = 0;
+  let total = 0;
+  const used = new Array(n).fill(false);
+
+  function backtrack(ai) {
+    if (ai === k) {
+      wins += 1;
+      total += 1;
+      return;
+    }
+    for (let oi = 0; oi < n; oi++) {
+      if (used[oi]) continue;
+      used[oi] = true;
+      if (CACHE_COMPAT_MATRIX[scene.animals[ai]][scene.obstacles[oi]]) {
+        backtrack(ai + 1);
+      } else {
+        let rem = 1;
+        for (let r = 0; r < k - ai - 1; r++) rem *= (n - ai - 1 - r);
+        total += rem;
+      }
+      used[oi] = false;
+    }
+  }
+  backtrack(0);
+  return { wins, total };
+}
+
+// 9. Solvability & exact combinatorial counts across ALL 24 scenes + 10x10 matrix integrity
+{
+  assert.equal(SCENES.length, TOTAL_SCENES, 'Cache-Cache must define exactly 24 scenes');
+  assert.equal(Object.keys(CACHE_COMPAT_MATRIX).length, 10, '10 distinct animals in compatibility matrix');
+
+  // Perforated obstacles must NEVER hide ANY animal in the 10x10 matrix
+  for (const animal of Object.keys(CACHE_COMPAT_MATRIX)) {
+    assert.equal(CACHE_COMPAT_MATRIX[animal].barriere, false, `${animal} must be visible behind barriere`);
+    assert.equal(CACHE_COMPAT_MATRIX[animal].grande_barriere, false, `${animal} must be visible behind grande_barriere`);
+    assert.equal(CACHE_COMPAT_MATRIX[animal].herbes, false, `${animal} must be visible behind herbes`);
+  }
+
+  const expectedBySub = {
+    'P1-a': [2, 6],
+    'P1-b': [1, 6],
+    'P2':   [1, 6],
+    'P3-a': [2, 6],
+    'P3-b': [1, 6],
+    'P4-a': [1, 24],
+    'P4-b': [1, 24]
+  };
+
+  for (let i = 0; i < SCENES.length; i++) {
+    const sc = SCENES[i];
+    assert.equal(sc.id, `c${i + 1}`);
+    const { wins, total } = countSceneSolutions(sc);
+    const [ew, et] = expectedBySub[sc.sub];
+    assert.deepEqual([wins, total], [ew, et], `${sc.id} (${sc.sub}) solution ratio mismatch`);
+  }
+
+  // Geometry guard: P4 R_snap = 72 px (< 80 px half-gap) AND Lulu waiting at x=28 clears P4 Caillou at x=80!
+  const p4Centers = getObstacleCentersX(4);
+  assert.equal(computeSnapRadius(p4Centers), 72);
+  const distLuluToCaillou = Math.hypot(p4Centers[0] - LULU_WAIT_X, (GROUND_Y - 24) - (LULU_PATH_Y - 34));
+  assert.ok(distLuluToCaillou > 55, 'Lulu waiting position must clearly separate from P4 obstacle 0');
+
+  // Loop replay past scene 24 preserves exact animals & obstacle sets
+  const rng = makeSeededRng(77);
+  const replayed = getSceneForIndex(24, rng);
+  assert.equal(replayed.id, 'c1');
+  assert.deepEqual(replayed.obstacles.slice().sort(), SCENES[0].obstacles.slice().sort());
+}
+
+// 10. Anti-deadlock resumeX, READY_NEXT closure, and 3-sighting gentle assist escalation
+{
+  // Anti-deadlock: modifying an obstacle behind Lulu forces rewind to min(luluX, leftmostModified - 42)
+  assert.equal(computeResumeX(300, Infinity), 300);
+  assert.equal(computeResumeX(300, 499), 300, 'Modifying ahead of Lulu resumes in place');
+  assert.equal(computeResumeX(300, 141), 99, 'Modifying behind Lulu rewinds before that obstacle');
+  assert.equal(computeResumeX(300, 50), LULU_WAIT_X, 'Rewind never goes past LULU_WAIT_X');
+
+  // READY_NEXT strictly requires ALL animals popped
+  assert.equal(isReadyForNext([]), false);
+  assert.equal(isReadyForNext([{ popped: true }, { popped: false }]), false);
+  assert.equal(isReadyForNext([{ popped: true }, { popped: true }]), true);
+
+  // Escalation triggers on the 3rd walk sighting in the same scene
+  assert.equal(shouldEscalateAssist(0), false);
+  assert.equal(shouldEscalateAssist(2), false);
+  assert.equal(shouldEscalateAssist(MAX_SIGHTINGS_BEFORE_ASSIST), true);
+
+  // Completion recording tracks assisted flag and always advances sceneIndex
+  const mem = new Map();
+  const fakeStorage = { getItem: (k) => mem.get(k), setItem: (k, v) => mem.set(k, String(v)) };
+  const prog = createDefaultCacheProgress();
+  recordCacheSceneCompletion(prog, 'c19', true, fakeStorage);
+  assert.equal(prog.sceneIndex, 1);
+  assert.equal(prog.assistedScenes.c19, true);
+  recordCacheSceneCompletion(prog, 'c19', false, fakeStorage);
+  assert.equal(prog.sceneIndex, 2);
+  assert.equal(prog.assistedScenes.c19, undefined);
+}
+
+console.log('All Cache-Cache au Jardin engine tests passed!');
