@@ -17,6 +17,7 @@ import { CelebrationStage } from './js/celebrations.js';
 import { EchoGameController } from './js/echo-game.js';
 import { GarageGameController } from './js/garage-game.js';
 import { PicGameController } from './js/pic-game.js';
+import { CacheGameController } from './js/cache-game.js';
 import {
   setGarageVoiceEnabled,
   playGarageGoodbyeLullaby,
@@ -147,9 +148,11 @@ function initApp() {
   let echoController = null;
   let garageController = null;
   let picController = null;
+  let cacheController = null;
   let echoMountEl = null;
   let garageMountEl = null;
   let picMountEl = null;
+  let cacheMountEl = null;
   let activeGameId = null;
   let deferredInstallPrompt = null;
 
@@ -179,6 +182,7 @@ function initApp() {
     if (echoController) echoController.clearTimeUp();
     if (garageController) garageController.clearTimeUp();
     if (picController) picController.clearTimeUp();
+    if (cacheController) cacheController.clearTimeUp();
     syncDisplays();
   }
 
@@ -189,6 +193,7 @@ function initApp() {
     }
     if (echoController) echoController.stop();
     if (picController) picController.stop();
+    if (cacheController) cacheController.stop();
     timeUpOverlay.hidden = false;
     playGarageGoodbyeLullaby();
     setTimeout(() => speakWord('Bravo ! La Boîte à Jeux fait dodo ! À bientôt !', { force: true }), 320);
@@ -210,6 +215,8 @@ function initApp() {
         echoController.notifyTimeUp();
       } else if (activeGameId === 'pic' && picController) {
         picController.notifyTimeUp();
+      } else if (activeGameId === 'cache-cache' && cacheController) {
+        cacheController.notifyTimeUp();
       }
     }
   }, 1000);
@@ -384,6 +391,21 @@ function initApp() {
     return picController;
   }
 
+  function ensureCacheController() {
+    if (!cacheController) {
+      cacheMountEl = document.createElement('div');
+      cacheMountEl.className = 'game-mount-slot';
+      cacheMountEl.hidden = true;
+      gameMount.appendChild(cacheMountEl);
+
+      cacheController = new CacheGameController(cacheMountEl, {
+        onBack: () => showHome(),
+        onTimeUpReached: () => showAppTimeUpOverlay()
+      });
+    }
+    return cacheController;
+  }
+
   function syncDisplays() {
     const snap = echoController ? echoController.getSnapshot() : {
       level: store.preferredStartLevel,
@@ -441,9 +463,11 @@ function initApp() {
     if (echoController) echoController.stop();
     if (garageController) garageController.stop();
     if (picController) picController.stop();
+    if (cacheController) cacheController.stop();
     if (echoMountEl) echoMountEl.hidden = true;
     if (garageMountEl) garageMountEl.hidden = true;
     if (picMountEl) picMountEl.hidden = true;
+    if (cacheMountEl) cacheMountEl.hidden = true;
   }
 
   function showHome() {
@@ -484,6 +508,13 @@ function initApp() {
       homeScreen.hidden = true;
       gameScreen.hidden = false;
       picMountEl.hidden = false;
+      syncDisplays();
+      ctrl.start();
+    } else if (gameId === 'cache-cache') {
+      const ctrl = ensureCacheController();
+      homeScreen.hidden = true;
+      gameScreen.hidden = false;
+      cacheMountEl.hidden = false;
       syncDisplays();
       ctrl.start();
     }
