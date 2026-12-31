@@ -9,13 +9,19 @@ import {
   setVolume,
   setMuted,
   setVoiceEnabled,
+  speakWord,
   playMysteryWiggle
 } from './js/audio.js';
 import { getLevelConfig, clampLevel } from './js/echo-engine.js';
 import { CelebrationStage } from './js/celebrations.js';
 import { EchoGameController } from './js/echo-game.js';
 import { GarageGameController } from './js/garage-game.js';
-import { setGarageVoiceEnabled } from './js/garage-audio.js';
+import {
+  setGarageVoiceEnabled,
+  playGarageGoodbyeLullaby,
+  playVehicleGiggle
+} from './js/garage-audio.js';
+import { renderGoodbyeMiloSVG } from './js/garage-tools.js';
 
 const STORAGE_KEY = 'spinfoundry_boite_a_jeux_v1';
 
@@ -29,7 +35,8 @@ const DEFAULT_STORE = {
   volume: 0.85,
   muted: false,
   garageVoice: true,
-  garageMaxVehicles: 0 // 0 = Illimité, or 2 | 3 | 5 | 8
+  garageMaxVehicles: 0, // 0 = Illimité, or 5 | 10 | 20 | 50
+  sessionMaxMinutes: 0  // 0 = Illimité, or 5 | 10 | 15 | 20
 };
 
 function loadStore() {
@@ -48,7 +55,8 @@ function loadStore() {
       muted: Boolean(parsed.muted),
       autoDifficulty: parsed.autoDifficulty !== undefined ? Boolean(parsed.autoDifficulty) : true,
       garageVoice: parsed.garageVoice !== undefined ? Boolean(parsed.garageVoice) : true,
-      garageMaxVehicles: [0, 2, 3, 5, 8].includes(Number(parsed.garageMaxVehicles)) ? Number(parsed.garageMaxVehicles) : 0
+      garageMaxVehicles: [0, 5, 10, 20, 50].includes(Number(parsed.garageMaxVehicles)) ? Number(parsed.garageMaxVehicles) : 0,
+      sessionMaxMinutes: [0, 5, 10, 15, 20].includes(Number(parsed.sessionMaxMinutes)) ? Number(parsed.sessionMaxMinutes) : 0
     };
   } catch (_) {
     return { ...DEFAULT_STORE };
@@ -119,6 +127,14 @@ function initApp() {
   const levelPills = document.getElementById('levelPills');
   const garageLimitPills = document.getElementById('garageLimitPills');
   const parentGarageLimitDesc = document.getElementById('parentGarageLimitDesc');
+  const timeLimitPills = document.getElementById('timeLimitPills');
+  const parentTimeLimitDesc = document.getElementById('parentTimeLimitDesc');
+  const resetTimerBtn = document.getElementById('resetTimerBtn');
+  const timeUpOverlay = document.getElementById('timeUpOverlay');
+  const timeUpMiloBtn = document.getElementById('timeUpMiloBtn');
+  const timeUpHomeBtn = document.getElementById('timeUpHomeBtn');
+  const timeUpReplayBtn = document.getElementById('timeUpReplayBtn');
+  const timeUpReplayFill = document.getElementById('timeUpReplayFill');
   const muteToggleBtn = document.getElementById('muteToggleBtn');
   const volumeSlider = document.getElementById('volumeSlider');
   const garageVoiceToggle = document.getElementById('garageVoiceToggle');
@@ -131,7 +147,65 @@ function initApp() {
   let garageController = null;
   let echoMountEl = null;
   let garageMountEl = null;
+  let activeGameId = null;
   let deferredInstallPrompt = null;
+
+  // Optional zero-frustration session time limit (ticks only during active play)
+  let sessionElapsedSec = 0;
+  let timeUpNotified = false;
+
+  function isTimeUp() {
+    return store.sessionMaxMinutes > 0 && sessionElapsedSec >= store.sessionMaxMinutes * 60;
+  }
+
+  function formatRemainingTime() {
+    const total = store.sessionMaxMinutes * 60;
+    const rem = Math.max(0, total - sessionElapsedSec);
+    if (rem <= 0) return 'Temps écoulé · Fin douce à la fin de l’étape en cours';
+    const mins = Math.floor(rem / 60);
+    const secs = rem % 60;
+    return mins > 0
+      ? `Temps restant : ${mins} min ${secs < 10 ? '0' : ''}${secs} s`
+      : `Temps restant : ${secs} s`;
+  }
+
+  function resetSessionTimer() {
+    sessionElapsedSec = 0;
+    timeUpNotified = false;
+    if (timeUpOverlay) timeUpOverlay.hidden = true;
+    if (echoController) echoController.clearTimeUp();
+    if (garageController) garageController.clearTimeUp();
+    syncDisplays();
+  }
+
+  function showAppTimeUpOverlay() {
+    if (!timeUpOverlay || !timeUpOverlay.hidden) return;
+    if (timeUpMiloBtn && !timeUpMiloBtn.innerHTML.trim()) {
+      timeUpMiloBtn.innerHTML = renderGoodbyeMiloSVG();
+    }
+    if (echoController) echoController.stop();
+    timeUpOverlay.hidden = false;
+    playGarageGoodbyeLullaby();
+    setTimeout(() => speakWord('Bravo ! La Boîte à Jeux fait dodo ! À bientôt !', { force: true }), 320);
+  }
+
+  setInterval(() => {
+    if (store.sessionMaxMinutes <= 0) return;
+    if (gameScreen.hidden || !parentOverlay.hidden || (timeUpOverlay && !timeUpOverlay.hidden)) return;
+    if (garageController && garageController.sessionComplete) return;
+
+    sessionElapsedSec += 1;
+    if (!parentOverlay.hidden) syncDisplays();
+
+    if (isTimeUp() && !timeUpNotified) {
+      timeUpNotified = true;
+      if (activeGameId === 'garage' && garageController) {
+        garageController.notifyTimeUp();
+      } else if (activeGameId === 'echo-musical' && echoController) {
+        echoController.notifyTimeUp();
+      }
+    }
+  }, 1000);
 
   // Attempt landscape lock immediately (works automatically in installed PWA on Android)
   tryLockLandscape();
@@ -238,6 +312,7 @@ function initApp() {
 
       echoController = new EchoGameController(echoMountEl, celebrationStage, {
         onBack: () => showHome(),
+        onTimeUpReached: () => showAppTimeUpOverlay(),
         onStateChange: (snap) => {
           store.stars = snap.stars;
           store.starProgress = snap.starProgress ?? 0;
@@ -271,6 +346,8 @@ function initApp() {
         onBack: () => showHome(),
         getStars: () => store.stars,
         maxVehicles: store.garageMaxVehicles,
+        isTimeUp: () => isTimeUp(),
+        onResetTimer: () => resetSessionTimer(),
         onStarEarned: () => {
           store.stars += 1;
           saveStore(store);
@@ -320,9 +397,25 @@ function initApp() {
         ? `${store.garageMaxVehicles} véhicules par séance · Puis écran de fin « le garage fait dodo ! »`
         : 'Illimité · Pas de fin automatique';
     }
+
+    if (timeLimitPills) {
+      timeLimitPills.querySelectorAll('.level-pill').forEach((btn) => {
+        const mins = Number(btn.dataset.minutes);
+        btn.classList.toggle('is-active', mins === store.sessionMaxMinutes);
+      });
+    }
+    if (parentTimeLimitDesc) {
+      parentTimeLimitDesc.textContent = store.sessionMaxMinutes > 0
+        ? `${store.sessionMaxMinutes} min · ${formatRemainingTime()}`
+        : 'Illimité · Pas de minuteur';
+    }
+    if (resetTimerBtn) {
+      resetTimerBtn.hidden = store.sessionMaxMinutes <= 0;
+    }
   }
 
   function stopAllGames() {
+    activeGameId = null;
     if (echoController) echoController.stop();
     if (garageController) garageController.stop();
     if (echoMountEl) echoMountEl.hidden = true;
@@ -331,6 +424,7 @@ function initApp() {
 
   function showHome() {
     stopAllGames();
+    if (timeUpOverlay) timeUpOverlay.hidden = true;
     gameScreen.hidden = true;
     homeScreen.hidden = false;
     syncDisplays();
@@ -339,7 +433,12 @@ function initApp() {
   function launchGame(gameId) {
     unlockAudio();
     tryLockLandscape();
+    if (isTimeUp()) {
+      showAppTimeUpOverlay();
+      return;
+    }
     stopAllGames();
+    activeGameId = gameId;
 
     if (gameId === 'echo-musical') {
       const ctrl = ensureEchoController();
@@ -479,6 +578,84 @@ function initApp() {
         }
         syncDisplays();
       });
+    });
+  }
+
+  if (timeLimitPills) {
+    timeLimitPills.querySelectorAll('.level-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mins = Number(btn.dataset.minutes) || 0;
+        store.sessionMaxMinutes = mins;
+        saveStore(store);
+        resetSessionTimer();
+      });
+    });
+  }
+
+  if (resetTimerBtn) {
+    resetTimerBtn.addEventListener('click', () => {
+      resetSessionTimer();
+    });
+  }
+
+  // App-wide Time-Up Bedtime Screen controls
+  if (timeUpMiloBtn) {
+    timeUpMiloBtn.addEventListener('click', () => {
+      unlockAudio();
+      playVehicleGiggle();
+      timeUpMiloBtn.classList.remove('is-waving-pop');
+      void timeUpMiloBtn.offsetWidth;
+      timeUpMiloBtn.classList.add('is-waving-pop');
+      const r = timeUpMiloBtn.getBoundingClientRect();
+      celebrationStage.burstAt(r.left + r.width / 2, r.top + r.height * 0.35, '#FACC15', 14);
+    });
+  }
+
+  if (timeUpHomeBtn) {
+    timeUpHomeBtn.addEventListener('click', () => {
+      showHome();
+    });
+  }
+
+  if (timeUpReplayBtn && timeUpReplayFill) {
+    const EXTEND_HOLD_MS = 1200;
+    let extStart = 0;
+    let extRaf = null;
+    const resetExt = () => {
+      if (extRaf) cancelAnimationFrame(extRaf);
+      extRaf = null;
+      extStart = 0;
+      timeUpReplayFill.style.transform = 'scaleX(0)';
+    };
+    const stepExt = (ts) => {
+      if (!extStart) return;
+      const pct = Math.min(1, (ts - extStart) / EXTEND_HOLD_MS);
+      timeUpReplayFill.style.transform = `scaleX(${pct.toFixed(3)})`;
+      if (pct >= 1) {
+        resetExt();
+        const resumeId = activeGameId;
+        resetSessionTimer();
+        if (resumeId) launchGame(resumeId);
+        else showHome();
+        return;
+      }
+      extRaf = requestAnimationFrame(stepExt);
+    };
+    timeUpReplayBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      extStart = performance.now();
+      extRaf = requestAnimationFrame(stepExt);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => {
+      timeUpReplayBtn.addEventListener(ev, resetExt);
+    });
+    timeUpReplayBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        const resumeId = activeGameId;
+        resetSessionTimer();
+        if (resumeId) launchGame(resumeId);
+      }
     });
   }
 

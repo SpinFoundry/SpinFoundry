@@ -293,6 +293,30 @@
     <div id="gameMount" class="game-mount"></div>
   </section>
 
+  <!-- COZY APP-WIDE TIME-UP CLOSING SCREEN (when optional timer finishes!) -->
+  <div id="timeUpOverlay" class="garage-end-overlay" hidden>
+    <div class="garage-end-card" role="dialog" aria-modal="true" aria-labelledby="timeUpTitle">
+      <div class="garage-end-awning" aria-hidden="true"></div>
+      <div class="garage-end-body">
+        <button type="button" class="end-milo-btn" id="timeUpMiloBtn" aria-label="Milo fait dodo"></button>
+        <div class="end-content">
+          <h2 class="end-title" id="timeUpTitle">La Boîte à Jeux fait dodo !</h2>
+          <p class="end-sub" id="timeUpSub">Bravo pour cette super séance ! Milo va se reposer, à très vite !</p>
+          <div class="end-actions">
+            <button type="button" class="end-home-btn" id="timeUpHomeBtn">
+              <span aria-hidden="true">🏠</span>
+              <span>Accueil</span>
+            </button>
+            <button type="button" class="end-replay-btn" id="timeUpReplayBtn" title="Parents : maintenir 1,2s pour relancer le chrono">
+              <span class="end-replay-fill" id="timeUpReplayFill" aria-hidden="true"></span>
+              <span class="end-replay-txt">🔄 Prolonger (maintenir)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- PARENT DRAWER (Gated behind 1.2s hold) -->
   <div id="parentOverlay" class="parent-overlay" hidden>
     <div class="parent-sheet" role="dialog" aria-modal="true" aria-labelledby="parentTitle">
@@ -364,14 +388,32 @@
 
         <!-- Screen-time Vehicle Limit (Station de Lavage) -->
         <div class="parent-card">
-          <div class="parent-row-title">Temps de jeu · Max véhicules (Station de Lavage)</div>
+          <div class="parent-row-title">Max véhicules (Station de Lavage)</div>
           <div class="parent-row-desc" id="parentGarageLimitDesc">Illimité · Pas de fin automatique</div>
           <div class="level-pills" id="garageLimitPills" role="group" aria-label="Nombre maximum de véhicules par séance">
-            <button type="button" class="level-pill" data-limit="2">2</button>
-            <button type="button" class="level-pill" data-limit="3">3</button>
             <button type="button" class="level-pill" data-limit="5">5</button>
-            <button type="button" class="level-pill" data-limit="8">8</button>
+            <button type="button" class="level-pill" data-limit="10">10</button>
+            <button type="button" class="level-pill" data-limit="20">20</button>
+            <button type="button" class="level-pill" data-limit="50">50</button>
             <button type="button" class="level-pill" data-limit="0">∞</button>
+          </div>
+        </div>
+
+        <!-- Optional Session Time Limit (Zero-Frustration Finish-Current-Round Timer) -->
+        <div class="parent-card">
+          <div class="parent-row">
+            <div>
+              <div class="parent-row-title">Limite de temps (optionnelle)</div>
+              <div class="parent-row-desc" id="parentTimeLimitDesc">Illimité · Pas de minuteur</div>
+            </div>
+            <button type="button" id="resetTimerBtn" class="parent-mini-btn" hidden>↻ Relancer</button>
+          </div>
+          <div class="level-pills" id="timeLimitPills" role="group" aria-label="Durée maximale de jeu">
+            <button type="button" class="level-pill" data-minutes="5">5m</button>
+            <button type="button" class="level-pill" data-minutes="10">10m</button>
+            <button type="button" class="level-pill" data-minutes="15">15m</button>
+            <button type="button" class="level-pill" data-minutes="20">20m</button>
+            <button type="button" class="level-pill" data-minutes="0">∞</button>
           </div>
         </div>
 

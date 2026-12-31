@@ -256,9 +256,11 @@ export class EchoGameController {
     this.celebrations = celebrationStage;
     this.onStateChange = callbacks.onStateChange || (() => {});
     this.onBack = callbacks.onBack || (() => {});
+    this.onTimeUpReached = callbacks.onTimeUpReached || (() => {});
 
     this.state = createEchoState();
     this.phase = 'idle'; // 'idle' | 'freeplay' | 'demo' | 'input' | 'oops' | 'step-down' | 'celebrate'
+    this.timeUpPending = false;
     this.freeplayTried = new Set();
     this.celebrationFreeTapReady = false;
     this.timers = new Set();
@@ -539,8 +541,26 @@ export class EchoGameController {
     this.onStateChange(this.getSnapshot());
   }
 
+  notifyTimeUp() {
+    this.timeUpPending = true;
+    // In freeplay, wait a brief cozy beat and then show the bedtime overlay cleanly
+    if (this.phase === 'freeplay') {
+      this._schedule(() => {
+        if (this.timeUpPending && this.phase === 'freeplay') {
+          this.timeUpPending = false;
+          this.onTimeUpReached();
+        }
+      }, 1200);
+    }
+  }
+
+  clearTimeUp() {
+    this.timeUpPending = false;
+  }
+
   start() {
     this._clearTimers();
+    this.timeUpPending = false;
     this._updateSetStars(false);
     // Open immediately into joyful Free-Play Discovery so the 3yo's first tap always makes music!
     this._enterFreePlay();
@@ -953,7 +973,12 @@ export class EchoGameController {
       this._schedule(() => {
         this.celebrationFreeTapReady = false;
         Object.values(this.padEls).forEach((el) => el.classList.remove('is-dancing'));
-        this._beginFreshRound(300);
+        if (this.timeUpPending) {
+          this.timeUpPending = false;
+          this.onTimeUpReached();
+        } else {
+          this._beginFreshRound(300);
+        }
       }, 1650);
     }, 180);
   }

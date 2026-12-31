@@ -78,6 +78,9 @@ export class GarageGameController {
     this.onBack = callbacks.onBack || (() => {});
     this.onStarEarned = callbacks.onStarEarned || (() => 0);
     this.maxVehicles = Math.max(0, Number(callbacks.maxVehicles) || 0);
+    this.isTimeUp = callbacks.isTimeUp || (() => false);
+    this.onResetTimer = callbacks.onResetTimer || (() => {});
+    this.timeUpFlag = false;
 
     this.vehicleIndex = 0;
     this.visitCount = 0;
@@ -872,6 +875,7 @@ export class GarageGameController {
         resetReplayHold();
         unlockGarageAudio();
         playToolSelect();
+        this.onResetTimer();
         this._resetSessionState();
         this._loadVehicle(this.vehicleIndex + 1);
         return;
@@ -899,7 +903,7 @@ export class GarageGameController {
 
   setMaxVehicles(limit) {
     this.maxVehicles = Math.max(0, Number(limit) || 0);
-    if (this.maxVehicles === 0 && this.sessionComplete) {
+    if (this.maxVehicles === 0 && !this.isTimeUp() && this.sessionComplete) {
       this._resetSessionState();
       this._loadVehicle(this.vehicleIndex);
       return;
@@ -907,10 +911,26 @@ export class GarageGameController {
     this._updateCollectionBadges();
   }
 
+  notifyTimeUp() {
+    if (this.sessionComplete) return;
+    this.timeUpFlag = true;
+    this._updateCollectionBadges();
+    // Gentle early-childhood warning so the child finishes washing THIS vehicle calmly!
+    if (!this.departing) {
+      speakGarageWord('C’est le dernier véhicule !', { force: true });
+    }
+  }
+
+  clearTimeUp() {
+    this.timeUpFlag = false;
+    this._updateCollectionBadges();
+  }
+
   _resetSessionState() {
     this.sessionRepairedCount = 0;
     this.sessionVehicles = [];
     this.sessionComplete = false;
+    this.timeUpFlag = false;
     if (this.endOverlay) this.endOverlay.hidden = true;
   }
 
@@ -1043,13 +1063,14 @@ export class GarageGameController {
       this.fleetCurIcon.innerHTML = renderMiniVehicleIcon(veh.id);
     }
     if (this.fleetCountEl) {
+      const timeEnding = this.timeUpFlag || this.isTimeUp();
       if (this.maxVehicles > 0) {
         const curNum = Math.min(this.maxVehicles, this.sessionRepairedCount + 1);
-        this.fleetCountEl.textContent = `${curNum}/${this.maxVehicles}`;
-        this.fleetBtn.classList.toggle('is-last-vehicle', curNum === this.maxVehicles);
+        this.fleetCountEl.textContent = timeEnding ? 'Dernier' : `${curNum}/${this.maxVehicles}`;
+        this.fleetBtn.classList.toggle('is-last-vehicle', timeEnding || curNum === this.maxVehicles);
       } else {
-        this.fleetCountEl.textContent = `${this.vehicleIndex + 1}/${VEHICLES.length}`;
-        this.fleetBtn.classList.remove('is-last-vehicle');
+        this.fleetCountEl.textContent = timeEnding ? 'Dernier' : `${this.vehicleIndex + 1}/${VEHICLES.length}`;
+        this.fleetBtn.classList.toggle('is-last-vehicle', timeEnding);
       }
     }
     if (this.fleetGrid) {
@@ -1762,7 +1783,7 @@ export class GarageGameController {
     const veh = this._currentVehicle();
     this.sessionRepairedCount += 1;
     this.sessionVehicles.push(veh);
-    const reachedLimit = this.maxVehicles > 0 && this.sessionRepairedCount >= this.maxVehicles;
+    const reachedLimit = (this.maxVehicles > 0 && this.sessionRepairedCount >= this.maxVehicles) || this.timeUpFlag || this.isTimeUp();
 
     // Show warm pre-reader transition pill (next vehicle OR cozy closing notice!)
     const nextVeh = VEHICLES[(this.vehicleIndex + 1) % VEHICLES.length];
@@ -1809,11 +1830,25 @@ export class GarageGameController {
       ? `${count} véhicules tout propres ! Touche-les pour leur dire au revoir !`
       : 'Ton véhicule est tout propre ! Touche-le pour lui dire au revoir !';
 
-    // Build interactive farewell parade of the exact vehicles washed in this session!
-    this.endParadeEl.innerHTML = this.sessionVehicles
-      .map((v, idx) => `
-        <button type="button" class="end-parade-item" data-parade-idx="${idx}" style="--parade-delay:${idx * 90}ms" aria-label="Dire au revoir à ${v.name}">
-          <span class="end-parade-star" aria-hidden="true">★</span>
+    // Build interactive farewell parade!
+    // If > 6 vehicles (e.g. 10, 20 or 50!), group cleanly by vehicle type with ×N multiplier so it ALWAYS fits!
+    let paradeEntries = [];
+    if (this.sessionVehicles.length <= 6) {
+      paradeEntries = this.sessionVehicles.map((v) => ({ veh: v, count: 1 }));
+    } else {
+      const map = new Map();
+      this.sessionVehicles.forEach((v) => {
+        const entry = map.get(v.id);
+        if (entry) entry.count += 1;
+        else map.set(v.id, { veh: v, count: 1 });
+      });
+      paradeEntries = Array.from(map.values());
+    }
+
+    this.endParadeEl.innerHTML = paradeEntries
+      .map(({ veh: v, count: c }, idx) => `
+        <button type="button" class="end-parade-item" data-parade-id="${v.id}" style="--parade-delay:${idx * 80}ms" aria-label="Dire au revoir à ${v.name}">
+          <span class="end-parade-star" aria-hidden="true">${c > 1 ? `×${c}` : '★'}</span>
           <span class="end-parade-icon" aria-hidden="true">${renderMiniVehicleIcon(v.id)}</span>
           <span class="end-parade-name">${v.name.split(' ')[0]}</span>
         </button>
@@ -1822,7 +1857,7 @@ export class GarageGameController {
 
     this.endParadeEl.querySelectorAll('.end-parade-item').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const v = this.sessionVehicles[Number(btn.dataset.paradeIdx)];
+        const v = VEHICLES.find((item) => item.id === btn.dataset.paradeId);
         if (!v) return;
         unlockGarageAudio();
         playHornPreview(v.id);
