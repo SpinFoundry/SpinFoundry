@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>La Boîte à Jeux — Éveil &amp; Jeux pour Tout-Petits</title>
-  <meta name="description" content="Boîte à jeux PWA en mode paysage pour les 3 ans : Écho Musical avec vrais instruments acoustiques et Station de Lavage & Réparation de véhicules.">
+  <meta name="description" content="Boîte à jeux PWA en mode paysage pour les 3 ans : Écho Musical, Station de Lavage & Réparation et Le Goûter de Pic.">
   <link rel="canonical" href="https://spinfoundry.pages.dev/boite-a-jeux/">
 
   <!-- PWA (Android Chrome, iOS Safari, iPadOS) -->
@@ -275,6 +275,80 @@
           <div class="game-card-meta">
             <h2 class="game-card-title">Station de Lavage</h2>
             <span class="game-card-play game-card-play-garage" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              Jouer
+            </span>
+          </div>
+        </button>
+
+        <!-- Featured Game 3: Le Goûter de Pic (Montessori 1-to-1 correspondence & cardinality) -->
+        <button type="button" class="game-card game-card-featured game-card-pic" data-launch="pic">
+          <div class="card-sheen" aria-hidden="true"></div>
+          <div class="game-card-art">
+            <svg viewBox="0 0 320 146" aria-hidden="true">
+              <!-- Warm woodland cream halo (#FDF3E0) -->
+              <ellipse cx="160" cy="84" rx="134" ry="54" fill="#FDF3E0" stroke="#EAD8BE" stroke-width="2"/>
+
+              <!-- Wooden top branch holding ripe red berries (#C8402E) -->
+              <path d="M24 26 Q160 18 296 24" fill="none" stroke="#3D2616" stroke-width="11" stroke-linecap="round"/>
+              <path d="M24 26 Q160 18 296 24" fill="none" stroke="#A67C52" stroke-width="6" stroke-linecap="round"/>
+              <g class="card-float-notes">
+                <!-- Left berry -->
+                <circle cx="64" cy="36" r="14" fill="#C8402E" stroke="#3D2616" stroke-width="3.2"/>
+                <path d="M58 31 Q61 27 66 27" fill="none" stroke="#F6C8BE" stroke-width="2.5" stroke-linecap="round"/>
+                <!-- Center berry -->
+                <circle cx="114" cy="34" r="14" fill="#C8402E" stroke="#3D2616" stroke-width="3.2"/>
+                <path d="M108 29 Q111 25 116 25" fill="none" stroke="#F6C8BE" stroke-width="2.5" stroke-linecap="round"/>
+                <!-- Right berry -->
+                <circle cx="256" cy="35" r="14" fill="#C8402E" stroke="#3D2616" stroke-width="3.2"/>
+                <path d="M250 30 Q253 26 258 26" fill="none" stroke="#F6C8BE" stroke-width="2.5" stroke-linecap="round"/>
+              </g>
+
+              <!-- Quiet Pic the Hedgehog sitting behind his wooden bowl -->
+              <g transform="translate(104, 34)">
+                <path d="M14 68 L8 54 L16 44 L12 30 L24 26 L28 14 L42 16 L56 6 L70 16 L84 14 L88 26 L100 30 L96 44 L104 54 L98 68 Z"
+                      fill="#8B684B" stroke="#3D2616" stroke-width="3.4" stroke-linejoin="round"/>
+                <circle cx="32" cy="34" r="8.5" fill="#E8D5B7" stroke="#3D2616" stroke-width="3"/>
+                <circle cx="80" cy="34" r="8.5" fill="#E8D5B7" stroke="#3D2616" stroke-width="3"/>
+                <path d="M24 68 Q22 32 56 30 Q90 32 88 68 Z" fill="#F6E8CE" stroke="#3D2616" stroke-width="3.4"/>
+                <circle cx="44" cy="48" r="3.4" fill="#3D2616"/>
+                <circle cx="68" cy="48" r="3.4" fill="#3D2616"/>
+                <ellipse cx="56" cy="57" rx="5.5" ry="4" fill="#3D2616"/>
+              </g>
+
+              <!-- Wooden Bowl (#F0D9B5) with 2 berries peeking & golden crescent notches (#FFD166) -->
+              <g transform="translate(102, 74)">
+                <ellipse cx="58" cy="52" rx="46" ry="6" fill="#3D2616" opacity="0.12"/>
+                <ellipse cx="58" cy="18" rx="50" ry="12" fill="#D8BC92" stroke="#3D2616" stroke-width="3.4"/>
+                <!-- Two berries nestled inside -->
+                <circle cx="44" cy="13" r="13" fill="#C8402E" stroke="#3D2616" stroke-width="3"/>
+                <circle cx="72" cy="13" r="13" fill="#C8402E" stroke="#3D2616" stroke-width="3"/>
+                <!-- Bowl front wall -->
+                <path d="M8 18 Q8 52 58 52 Q108 52 108 18 Q58 29 8 18 Z"
+                      fill="#F0D9B5" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
+                <!-- 3 Crescent-moon notches (2 filled gold, 1 waiting cream) -->
+                <g transform="translate(32, 35)">
+                  <path d="M-8 -5 A8 8 0 1 0 8 -5 Q0 2 -8 -5 Z" fill="#FFD166" stroke="#3D2616" stroke-width="2.6"/>
+                </g>
+                <g transform="translate(58, 36)">
+                  <path d="M-8 -5 A8 8 0 1 0 8 -5 Q0 2 -8 -5 Z" fill="#FFD166" stroke="#3D2616" stroke-width="2.6"/>
+                </g>
+                <g transform="translate(84, 35)">
+                  <path d="M-8 -5 A8 8 0 1 0 8 -5 Q0 2 -8 -5 Z" fill="#FDF3E0" stroke="#3D2616" stroke-width="2.6"/>
+                </g>
+              </g>
+
+              <!-- 3 Smooth Reference Pebbles (#E8E2D6) aligned in front of the bowl -->
+              <g transform="translate(122, 134)">
+                <ellipse cx="14" cy="0" rx="9" ry="7" fill="#E8E2D6" stroke="#3D2616" stroke-width="2.8"/>
+                <ellipse cx="38" cy="0" rx="9" ry="7" fill="#E8E2D6" stroke="#3D2616" stroke-width="2.8"/>
+                <ellipse cx="62" cy="0" rx="9" ry="7" fill="#E8E2D6" stroke="#3D2616" stroke-width="2.8"/>
+              </g>
+            </svg>
+          </div>
+          <div class="game-card-meta">
+            <h2 class="game-card-title">Le Goûter de Pic</h2>
+            <span class="game-card-play game-card-play-pic" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
               Jouer
             </span>

@@ -278,7 +278,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 .home-inner {
   width: 100%;
-  max-width: 980px;
+  max-width: 1120px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -365,8 +365,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(14px, 2.6vw, 28px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 2vw, 24px);
   align-items: stretch;
   width: 100%;
   padding-bottom: 4px;
@@ -375,7 +375,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 @media (max-width: 560px) {
   .toybox-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 1fr 1fr;
+    grid-template-rows: repeat(3, 1fr);
   }
 }
 
@@ -392,9 +392,9 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(8px, 2vh, 18px);
-  padding: clamp(12px, 2.6vh, 26px) clamp(14px, 2.4vw, 26px);
-  border-radius: clamp(26px, 3.2vw, 38px);
+  gap: clamp(6px, 1.8vh, 16px);
+  padding: clamp(10px, 2.2vh, 22px) clamp(10px, 1.8vw, 20px);
+  border-radius: clamp(22px, 2.8vw, 34px);
   background: var(--paper);
   border: 4px solid var(--ink);
   box-shadow:
@@ -417,11 +417,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   background: linear-gradient(180deg, #FFFFFF 0%, #F0F9FF 65%, #E0F2FE 100%);
 }
 
-.game-card-play-garage {
-  background: linear-gradient(180deg, #38BDF8 0%, #0EA5E9 100%);
-  box-shadow:
-    inset 0 3px 0 rgba(255, 255, 255, 0.35),
-    0 5px 0 var(--tchak-dark);
+.game-card-pic {
+  background: linear-gradient(180deg, #FFFFFF 0%, #FDF3E0 65%, #F7E6C8 100%);
 }
 
 .card-sheen {
@@ -437,8 +434,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 .game-card-art {
   width: 100%;
-  max-width: min(330px, 46vw);
-  max-height: 54%;
+  max-width: min(300px, 31vw);
+  max-height: 52%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -448,7 +445,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .game-card-art svg {
   width: 100%;
   height: 100%;
-  max-height: clamp(92px, 30vh, 184px);
+  max-height: clamp(82px, 28vh, 170px);
   display: block;
 }
 
@@ -460,19 +457,18 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(8px, 1.8vh, 14px);
+  gap: clamp(6px, 1.5vh, 12px);
 }
 
 @media (max-height: 430px) and (orientation: landscape) {
   .game-card-meta {
-    flex-direction: row;
-    gap: 18px;
+    gap: 6px;
   }
 }
 
 .game-card-title {
   margin: 0;
-  font-size: clamp(20px, 3.6vw, 32px);
+  font-size: clamp(16px, 2.4vw, 26px);
   font-weight: 900;
   color: var(--ink);
   line-height: 1.1;
@@ -482,19 +478,33 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-width: clamp(136px, 18vw, 190px);
-  min-height: clamp(46px, 10vh, 60px);
-  padding: 0 26px;
+  gap: 6px;
+  min-width: clamp(108px, 13vw, 164px);
+  min-height: clamp(38px, 8.8vh, 54px);
+  padding: 0 18px;
   border-radius: 999px;
   background: linear-gradient(180deg, #1ED497 0%, var(--mint) 100%);
   color: #FFFFFF;
-  font-size: clamp(18px, 2.8vw, 23px);
+  font-size: clamp(15px, 2vw, 20px);
   font-weight: 900;
   border: 3.5px solid var(--ink);
   box-shadow:
     inset 0 3px 0 rgba(255, 255, 255, 0.35),
     0 5px 0 var(--mint-dark);
+}
+
+.game-card-play-garage {
+  background: linear-gradient(180deg, #38BDF8 0%, #0EA5E9 100%);
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.35),
+    0 5px 0 var(--tchak-dark);
+}
+
+.game-card-play-pic {
+  background: linear-gradient(180deg, #DC5442 0%, #C8402E 100%);
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.3),
+    0 5px 0 #8F2B1D;
 }
 
 .game-card-mystery {
@@ -3138,5 +3148,584 @@ button:focus-visible, a:focus-visible, input:focus-visible {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ==========================================================================
+   GAME 3: LE GOÛTER DE PIC (Montessori 1-to-1 Correspondence & Cardinality)
+   Visual Grammar (§3):
+     - Background : #FDF3E0 (calm flat paper cream, ZERO gradients/photos/emojis)
+     - Bowl       : #F0D9B5
+     - Pebble     : #E8E2D6
+     - Berry      : #C8402E (ONLY saturated red on screen)
+     - Ink stroke : #3D2616 (4-5px)
+     - Crescent   : #FFD166
+   ========================================================================== */
+.pic-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #FDF3E0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.pic-floating-controls {
+  position: fixed;
+  top: calc(10px + var(--safe-t));
+  left: calc(12px + var(--safe-l));
+  z-index: 62;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* On compact heights (1024x600 tablets & landscape phones), anchor in the empty bottom-left table corner so the top-left branch berry is 100% unobstructed! */
+@media (max-height: 640px) {
+  .pic-floating-controls {
+    top: auto;
+    bottom: calc(10px + var(--safe-b));
+    left: calc(12px + var(--safe-l));
+  }
+}
+
+.pic-ctrl-btn {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #FFFDF7;
+  border: 3.5px solid #3D2616;
+  box-shadow: 0 4px 0 rgba(61, 38, 22, 0.16);
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s ease;
+}
+
+.pic-ctrl-btn:active {
+  transform: translateY(2px);
+}
+
+.pic-home-hold .home-hold-ring {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.pic-home-hold.is-holding {
+  transform: scale(1.06);
+}
+
+/* Centered scaling viewport preserving exact 1024x600 spec geometry */
+.pic-viewport {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #FDF3E0;
+}
+
+.pic-stage {
+  position: relative;
+  width: 1024px;
+  height: 600px;
+  flex: none;
+  transform-origin: center center;
+  background: #FDF3E0;
+  touch-action: none;
+}
+
+/* Calm wooden tabletop strip grounding bowls, pebbles & cart (seamless edge-to-edge on all aspect ratios!) */
+.pic-table-surface {
+  position: absolute;
+  left: -800px;
+  right: -800px;
+  top: 326px;
+  bottom: -800px;
+  background: #F6E6CA;
+  border-top: 4px solid #3D2616;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* 1. Top Horizontal Wooden Branch & 6 Berries */
+.pic-branch-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1024px;
+  height: 170px;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.pic-branch-svg {
+  position: absolute;
+  left: 32px;
+  top: 20px;
+  width: 960px;
+  height: 72px;
+  display: block;
+  filter: drop-shadow(0 5px 0 rgba(61, 38, 22, 0.1));
+}
+
+.pic-branch-berries {
+  position: absolute;
+  inset: 0;
+}
+
+/* Invisible 168px pickup hit zone (expands to 224px at Help Tier 2) */
+.pic-branch-berry-hit {
+  position: absolute;
+  width: 168px;
+  height: 168px;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.pic-stage.help-t2 .pic-branch-berry-hit {
+  width: 224px;
+  height: 224px;
+}
+
+/* Visual Berry: exact 96px (grows to 120px at Help Tier 3) */
+.pic-berry-visual {
+  width: 96px;
+  height: 96px;
+  display: block;
+  filter: drop-shadow(0 5px 0 rgba(61, 38, 22, 0.14));
+  transition: transform 0.08s ease-out, width 0.22s ease, height 0.22s ease;
+}
+
+.pic-berry-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pic-stage.help-t3 .pic-branch-berry-hit .pic-berry-visual {
+  width: 120px;
+  height: 120px;
+}
+
+/* §4: Pressed berry sinks exactly 4px with ZERO color highlight! */
+.pic-branch-berry-hit.is-pressed .pic-berry-visual {
+  transform: translateY(4px);
+}
+
+.pic-bowl-berry.is-pressed .pic-berry-visual {
+  transform: translateY(4px);
+}
+
+.is-dragging-source {
+  opacity: 0.18;
+  pointer-events: none;
+}
+
+/* Help Tier 3: subtle gentle pulse on the last placed berry */
+.is-help-last-berry .pic-berry-visual {
+  animation: picHelpBerryPulse 1.6s ease-in-out infinite;
+}
+
+/* 2, 3, 4. Hedgehogs + Wooden Bowls + Pebble Reference Lines */
+.pic-bowls-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pic-station {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+}
+
+.pic-hedgehog {
+  position: absolute;
+  left: 0;
+  top: 158px;
+  width: 144px;
+  height: 108px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 1;
+  transition: transform 0.35s ease;
+}
+
+.pic-stage[data-bowl-count="4"] .pic-hedgehog {
+  width: 132px;
+  height: 99px;
+  top: 168px;
+}
+
+.pic-hedgehog-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.pic-ear-r,
+.pic-spoon,
+.pic-nose {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.pic-eyes-sniff {
+  opacity: 0;
+}
+
+/* §4 & §10: One-time right ear perk on first bowl contact (acknowledgment, never verdict) */
+.pic-hedgehog.is-ear-perked .pic-ear-r {
+  animation: picEarPerk 0.62s ease-in-out 1;
+}
+
+/* §5 Step 5 & §7: Unclosed round (branch empty + wrong bowl) -> static lifted wooden spoon, SILENCE */
+.pic-spoon {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: transform 0.32s ease, opacity 0.28s ease;
+}
+
+.pic-stage.is-unclosed .pic-spoon {
+  opacity: 1;
+  transform: translateY(-10px) rotate(-6deg);
+}
+
+/* §5 Step 6: End-of-round Flairage sniffing & interactive table-tap giggle! */
+.pic-hedgehog.is-sniffing {
+  transform: translateX(-50%) translateY(10px);
+}
+
+.pic-hedgehog.is-sniffing .pic-eyes-calm {
+  opacity: 0;
+}
+
+.pic-hedgehog.is-sniffing .pic-eyes-sniff {
+  opacity: 1;
+}
+
+.pic-hedgehog.is-sniffing .pic-nose {
+  animation: picNoseSniff 0.28s ease-in-out 3;
+}
+
+.pic-hedgehog.is-giggling {
+  animation: picHedgehogGiggle 0.42s ease-in-out 1;
+}
+
+/* Wooden Bowl Target (144x96 in N1/N2, 132x88 in N3) centered at y = 304 */
+.pic-bowl-unit {
+  position: absolute;
+  left: 0;
+  top: 304px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.pic-bowl-back,
+.pic-bowl-front,
+.pic-bowl-berries {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pic-bowl-back { z-index: 1; }
+.pic-bowl-berries { z-index: 2; }
+.pic-bowl-front { z-index: 3; }
+
+.pic-bowl-back-svg,
+.pic-bowl-front-svg,
+.pic-lid-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Berries nestled inside the bowl (peeking clearly above back rim, behind front crescent rim, never covering hedgehog face!) */
+.pic-bowl-berry {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  width: 52px;
+  height: 52px;
+  margin-left: -26px;
+  margin-top: -26px;
+  transition: opacity 0.25s ease, top 0.3s ease;
+}
+
+.pic-berry-in-bowl {
+  width: 52px;
+  height: 52px;
+  filter: drop-shadow(0 3px 0 rgba(61, 38, 22, 0.14));
+}
+
+/* Tuck berries neatly under the wooden lid when the round closes! */
+.pic-stage.is-solved .pic-bowl-berry {
+  top: 46%;
+  opacity: 0;
+}
+
+/* Matching Wooden Lid: glides onto each bowl when solved (§4 & §5) */
+.pic-bowl-lid {
+  position: absolute;
+  left: 0;
+  top: -10px;
+  width: 100%;
+  height: 52px;
+  z-index: 5;
+  opacity: 0;
+  transform: translateY(-28px);
+  pointer-events: none;
+  transition: opacity 0.35s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pic-stage.is-solved .pic-bowl-lid {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Reference Pebbles line directly in front of each bowl (y = 382, exact 24px pebbles) */
+.pic-pebbles-row {
+  position: absolute;
+  left: 0;
+  top: 382px;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 3px solid transparent;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.pic-pebble {
+  width: 24px;
+  height: 22px;
+  display: block;
+  flex: none;
+}
+
+.pic-pebble-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* §8 Help Tier 1 (8s): Reference pebbles pulse slowly with a dashed ring (never pointing to answer!) */
+.pic-stage.help-t1 .pic-pebbles-row {
+  border: 3px dashed #3D2616;
+  animation: picPebbleHelpPulse 1.9s ease-in-out infinite;
+}
+
+/* 5. Bottom Wooden Wheelbarrow / Cart Basket (exact 144px basket target at x = 512, y = 516) */
+.pic-cart-zone {
+  position: absolute;
+  left: 512px;
+  top: 516px;
+  width: 144px;
+  height: 92px;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  cursor: pointer;
+}
+
+.pic-cart-art {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 184px;
+  height: 96px;
+  transform: translate(-52%, -48%);
+  pointer-events: none;
+}
+
+.pic-cart-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pic-cart-berries {
+  position: absolute;
+  left: 50%;
+  top: 32%;
+  width: 0;
+  height: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pic-basket-berry {
+  position: absolute;
+  left: -27px;
+  top: -27px;
+  width: 54px;
+  height: 54px;
+}
+
+/* Floating Drag Layer (renders dragged berry 24px ABOVE the finger!) */
+.pic-drag-layer {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  transform: translate(-50%, -50%);
+  z-index: 25;
+  pointer-events: none;
+  filter: drop-shadow(0 12px 10px rgba(61, 38, 22, 0.22));
+}
+
+.pic-stage.help-t3 .pic-drag-layer {
+  width: 120px;
+  height: 120px;
+}
+
+/* Entry calm fade-in (1.2s passive reveal) */
+.pic-shell[data-phase="entry"] .pic-branch-berry-hit {
+  animation: picEntryFade 0.55s ease-out both;
+}
+
+/* 36-Slot Cabane Consultation Modal (Pure Visual, ZERO text/digits!) */
+.pic-cabane-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: rgba(61, 38, 22, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.pic-cabane-sheet {
+  position: relative;
+  width: min(94vw, 620px);
+  max-height: 90dvh;
+  background: #FDF3E0;
+  border: 4.5px solid #3D2616;
+  border-radius: 30px;
+  box-shadow: 0 12px 0 #3D2616;
+  padding: 28px 22px 22px;
+  overflow: hidden;
+}
+
+.pic-cabane-roof {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 16px;
+  background: #C59B6D;
+  border-bottom: 4px solid #3D2616;
+}
+
+.pic-cabane-close {
+  position: absolute;
+  top: 16px;
+  right: 14px;
+  z-index: 2;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #FFFDF7;
+  border: 3.5px solid #3D2616;
+  display: grid;
+  place-items: center;
+}
+
+.pic-cabane-grid {
+  margin-top: 40px;
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pic-cabane-slot {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+
+.cabane-stamp-svg {
+  width: 100%;
+  height: 100%;
+  max-width: 50px;
+  max-height: 50px;
+  display: block;
+}
+
+@media (max-height: 440px) {
+  .pic-cabane-sheet {
+    padding: 22px 16px 14px;
+  }
+  .pic-cabane-grid {
+    margin-top: 16px;
+    gap: 5px;
+  }
+  .pic-ctrl-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Keyframes for Le Goûter de Pic */
+@keyframes picEntryFade {
+  from { opacity: 0; transform: translate(-50%, -62%); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+
+@keyframes picEarPerk {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  40% { transform: rotate(16deg) translateY(-4px); }
+}
+
+@keyframes picPebbleHelpPulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.72; }
+  50% { transform: translate(-50%, -50%) scale(1.09); opacity: 1; }
+}
+
+@keyframes picHelpBerryPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+
+@keyframes picNoseSniff {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px) scale(1.08); }
+}
+
+@keyframes picHedgehogGiggle {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  35% { transform: translateX(-50%) translateY(-10px) rotate(-3deg); }
+  70% { transform: translateX(-50%) translateY(-5px) rotate(3deg); }
+}
+
+/* §14 Reduced Motion Accessibility: static 3px contours, instant Flairage, ZERO blinking */
+@media (prefers-reduced-motion: reduce) {
+  .pic-stage.help-t1 .pic-pebbles-row {
+    animation: none !important;
+    border: 3px solid #3D2616 !important;
+    opacity: 1 !important;
+  }
+  .is-help-last-berry .pic-berry-visual {
+    animation: none !important;
+    outline: 3px solid #3D2616;
+    border-radius: 50%;
   }
 }

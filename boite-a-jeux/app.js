@@ -16,6 +16,7 @@ import { getLevelConfig, clampLevel } from './js/echo-engine.js';
 import { CelebrationStage } from './js/celebrations.js';
 import { EchoGameController } from './js/echo-game.js';
 import { GarageGameController } from './js/garage-game.js';
+import { PicGameController } from './js/pic-game.js';
 import {
   setGarageVoiceEnabled,
   playGarageGoodbyeLullaby,
@@ -145,8 +146,10 @@ function initApp() {
 
   let echoController = null;
   let garageController = null;
+  let picController = null;
   let echoMountEl = null;
   let garageMountEl = null;
+  let picMountEl = null;
   let activeGameId = null;
   let deferredInstallPrompt = null;
 
@@ -175,6 +178,7 @@ function initApp() {
     if (timeUpOverlay) timeUpOverlay.hidden = true;
     if (echoController) echoController.clearTimeUp();
     if (garageController) garageController.clearTimeUp();
+    if (picController) picController.clearTimeUp();
     syncDisplays();
   }
 
@@ -184,6 +188,7 @@ function initApp() {
       timeUpMiloBtn.innerHTML = renderGoodbyeMiloSVG();
     }
     if (echoController) echoController.stop();
+    if (picController) picController.stop();
     timeUpOverlay.hidden = false;
     playGarageGoodbyeLullaby();
     setTimeout(() => speakWord('Bravo ! La Boîte à Jeux fait dodo ! À bientôt !', { force: true }), 320);
@@ -203,6 +208,8 @@ function initApp() {
         garageController.notifyTimeUp();
       } else if (activeGameId === 'echo-musical' && echoController) {
         echoController.notifyTimeUp();
+      } else if (activeGameId === 'pic' && picController) {
+        picController.notifyTimeUp();
       }
     }
   }, 1000);
@@ -362,6 +369,21 @@ function initApp() {
     return garageController;
   }
 
+  function ensurePicController() {
+    if (!picController) {
+      picMountEl = document.createElement('div');
+      picMountEl.className = 'game-mount-slot';
+      picMountEl.hidden = true;
+      gameMount.appendChild(picMountEl);
+
+      picController = new PicGameController(picMountEl, {
+        onBack: () => showHome(),
+        onTimeUpReached: () => showAppTimeUpOverlay()
+      });
+    }
+    return picController;
+  }
+
   function syncDisplays() {
     const snap = echoController ? echoController.getSnapshot() : {
       level: store.preferredStartLevel,
@@ -418,8 +440,10 @@ function initApp() {
     activeGameId = null;
     if (echoController) echoController.stop();
     if (garageController) garageController.stop();
+    if (picController) picController.stop();
     if (echoMountEl) echoMountEl.hidden = true;
     if (garageMountEl) garageMountEl.hidden = true;
+    if (picMountEl) picMountEl.hidden = true;
   }
 
   function showHome() {
@@ -453,6 +477,13 @@ function initApp() {
       homeScreen.hidden = true;
       gameScreen.hidden = false;
       garageMountEl.hidden = false;
+      syncDisplays();
+      ctrl.start();
+    } else if (gameId === 'pic') {
+      const ctrl = ensurePicController();
+      homeScreen.hidden = true;
+      gameScreen.hidden = false;
+      picMountEl.hidden = false;
       syncDisplays();
       ctrl.start();
     }
