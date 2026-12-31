@@ -1,12 +1,13 @@
 /**
- * La Boîte à Jeux — Le Goûter de Pic (Pure Deterministic Engine)
+ * La Boîte à Jeux — Le Goûter de Pic (Pure Deterministic Engine — V2)
  *
  * Core Montessori Pedagogical Invariants:
- *  1. Fixed dotation: ALWAYS 6 berries (berryIds 0..5), never lost, never duplicated.
- *  2. 36 distinct numbered templates (g1..g36):
- *       - N1 (g1..g12)  : 3 bowls -> permutations of {1,2,3} + {2,2,2}
- *       - N2 (g13..g24) : 3 bowls -> permutations of {1,2,3} + permutations of {1,1,4}
- *       - N3 (g25..g36) : 4 bowls -> permutations of {1,1,1,3} + permutations of {1,1,2,2}
+ *  1. Fixed dotation: ALWAYS 6 berries total (berryIds 0..5 = branch + optional preplaced), never lost/duplicated.
+ *  2. 36 distinct starting rounds (g1..g36) spanning the 20 unique target permutations possible for sum = 6:
+ *       - N1 (g1..g12)  : 3 bowls -> 7 unique permutations of {1,2,3} & {2,2,2} + 5 with 1 pre-placed berry
+ *       - N2 (g13..g24) : 3 bowls -> 3 new {1,1,4} permutations + 9 rounds with distinct pre-placed berry starts
+ *       - N3 (g25..g36) : 4 bowls -> 10 unique permutations of {1,1,1,3} & {1,1,2,2} + 2 with 1 pre-placed berry
+ *     Every single one of g1..g36 has a strictly unique starting state `(targets, preplaced)`!
  *  3. Level advances strictly by template index (g13, g25) — progression NEVER blocks!
  *  4. Close condition: branch is empty AND every bowl holds exact pebble count.
  *  5. Help tier flag ('none' | 8 | 16 | 24) ONLY affects the stamp border (solid vs dashed)
@@ -18,57 +19,67 @@ export const TOTAL_TEMPLATES = 36;
 export const STORAGE_KEY_PIC = 'spinfoundry_pic_v1';
 
 /**
- * 36 curated templates g1..g36 (each always sums to exactly 6 berries!).
- * Deliberately ordered so adjacent rounds never repeat the exact same bowl pattern,
- * starting gently in N1 and stepping smoothly to N2 (g13) and N3 (g25).
+ * 36 strictly distinct rounds g1..g36 (20 unique target vectors, 36 unique starting states!).
+ * Every template sums strictly to 6 berries total (`branch + preplaced === 6`).
+ * g1..g8 start with completely empty bowls; repeated target patterns add 1 pre-placed berry
+ * in a distinct bowl so the child compares what is already served vs still needed!
  */
 export const TEMPLATES = [
-  // N1 (g1..g12) — 3 bowls: {1,2,3} x9 varied orders + {2,2,2} x3
-  { id: 'g1',  level: 1, targets: [1, 2, 3] },
-  { id: 'g2',  level: 1, targets: [2, 2, 2] },
-  { id: 'g3',  level: 1, targets: [3, 2, 1] },
-  { id: 'g4',  level: 1, targets: [2, 1, 3] },
-  { id: 'g5',  level: 1, targets: [1, 3, 2] },
-  { id: 'g6',  level: 1, targets: [2, 2, 2] },
-  { id: 'g7',  level: 1, targets: [3, 1, 2] },
-  { id: 'g8',  level: 1, targets: [2, 3, 1] },
-  { id: 'g9',  level: 1, targets: [1, 2, 3] },
-  { id: 'g10', level: 1, targets: [3, 2, 1] },
-  { id: 'g11', level: 1, targets: [2, 2, 2] },
-  { id: 'g12', level: 1, targets: [2, 1, 3] },
+  // N1 (g1..g12) — 3 bowls: 7 unique target vectors (g1..g7 empty bowls) + 5 with 1 pre-placed berry
+  { id: 'g1',  level: 1, targets: [1, 2, 3], preplaced: [] },
+  { id: 'g2',  level: 1, targets: [2, 2, 2], preplaced: [] },
+  { id: 'g3',  level: 1, targets: [3, 2, 1], preplaced: [] },
+  { id: 'g4',  level: 1, targets: [2, 1, 3], preplaced: [] },
+  { id: 'g5',  level: 1, targets: [1, 3, 2], preplaced: [] },
+  { id: 'g6',  level: 1, targets: [3, 1, 2], preplaced: [] },
+  { id: 'g7',  level: 1, targets: [2, 3, 1], preplaced: [] },
+  { id: 'g8',  level: 1, targets: [2, 2, 2], preplaced: [0] },
+  { id: 'g9',  level: 1, targets: [1, 2, 3], preplaced: [2] },
+  { id: 'g10', level: 1, targets: [3, 2, 1], preplaced: [0] },
+  { id: 'g11', level: 1, targets: [2, 2, 2], preplaced: [1] },
+  { id: 'g12', level: 1, targets: [2, 1, 3], preplaced: [0] },
 
-  // N2 (g13..g24) — 3 bowls: {1,2,3} + {1,1,4} (introduces cardinality 4!)
-  { id: 'g13', level: 2, targets: [1, 1, 4] },
-  { id: 'g14', level: 2, targets: [2, 3, 1] },
-  { id: 'g15', level: 2, targets: [4, 1, 1] },
-  { id: 'g16', level: 2, targets: [1, 3, 2] },
-  { id: 'g17', level: 2, targets: [1, 4, 1] },
-  { id: 'g18', level: 2, targets: [3, 1, 2] },
-  { id: 'g19', level: 2, targets: [1, 1, 4] },
-  { id: 'g20', level: 2, targets: [2, 1, 3] },
-  { id: 'g21', level: 2, targets: [4, 1, 1] },
-  { id: 'g22', level: 2, targets: [3, 2, 1] },
-  { id: 'g23', level: 2, targets: [1, 4, 1] },
-  { id: 'g24', level: 2, targets: [1, 2, 3] },
+  // N2 (g13..g24) — 3 bowls: introduces cardinality 4 ({1,1,4}) + rich pre-placed variations
+  { id: 'g13', level: 2, targets: [1, 1, 4], preplaced: [] },
+  { id: 'g14', level: 2, targets: [2, 3, 1], preplaced: [1] },
+  { id: 'g15', level: 2, targets: [4, 1, 1], preplaced: [] },
+  { id: 'g16', level: 2, targets: [1, 3, 2], preplaced: [1] },
+  { id: 'g17', level: 2, targets: [1, 4, 1], preplaced: [] },
+  { id: 'g18', level: 2, targets: [3, 1, 2], preplaced: [0] },
+  { id: 'g19', level: 2, targets: [1, 1, 4], preplaced: [2] },
+  { id: 'g20', level: 2, targets: [2, 1, 3], preplaced: [2] },
+  { id: 'g21', level: 2, targets: [4, 1, 1], preplaced: [0] },
+  { id: 'g22', level: 2, targets: [3, 2, 1], preplaced: [1] },
+  { id: 'g23', level: 2, targets: [1, 4, 1], preplaced: [1] },
+  { id: 'g24', level: 2, targets: [1, 2, 3], preplaced: [1] },
 
-  // N3 (g25..g36) — 4 bowls: {1,1,1,3} x6 + {1,1,2,2} x6 (each sums to 6!)
-  { id: 'g25', level: 3, targets: [1, 1, 1, 3] },
-  { id: 'g26', level: 3, targets: [1, 2, 1, 2] },
-  { id: 'g27', level: 3, targets: [3, 1, 1, 1] },
-  { id: 'g28', level: 3, targets: [2, 1, 2, 1] },
-  { id: 'g29', level: 3, targets: [1, 3, 1, 1] },
-  { id: 'g30', level: 3, targets: [1, 1, 2, 2] },
-  { id: 'g31', level: 3, targets: [1, 1, 3, 1] },
-  { id: 'g32', level: 3, targets: [2, 2, 1, 1] },
-  { id: 'g33', level: 3, targets: [1, 1, 1, 3] },
-  { id: 'g34', level: 3, targets: [2, 1, 1, 2] },
-  { id: 'g35', level: 3, targets: [3, 1, 1, 1] },
-  { id: 'g36', level: 3, targets: [1, 2, 2, 1] }
+  // N3 (g25..g36) — 4 bowls: all 10 unique permutations of {1,1,1,3} & {1,1,2,2} + 2 with pre-placed berry
+  { id: 'g25', level: 3, targets: [1, 1, 1, 3], preplaced: [] },
+  { id: 'g26', level: 3, targets: [1, 2, 1, 2], preplaced: [] },
+  { id: 'g27', level: 3, targets: [3, 1, 1, 1], preplaced: [] },
+  { id: 'g28', level: 3, targets: [2, 1, 2, 1], preplaced: [] },
+  { id: 'g29', level: 3, targets: [1, 3, 1, 1], preplaced: [] },
+  { id: 'g30', level: 3, targets: [1, 1, 2, 2], preplaced: [] },
+  { id: 'g31', level: 3, targets: [1, 1, 3, 1], preplaced: [] },
+  { id: 'g32', level: 3, targets: [2, 2, 1, 1], preplaced: [] },
+  { id: 'g33', level: 3, targets: [2, 1, 1, 2], preplaced: [] },
+  { id: 'g34', level: 3, targets: [1, 2, 2, 1], preplaced: [] },
+  { id: 'g35', level: 3, targets: [3, 1, 1, 1], preplaced: [0] },
+  { id: 'g36', level: 3, targets: [1, 1, 1, 3], preplaced: [3] }
 ];
 
-export function loadPicProgress() {
+export function createDefaultProgress() {
+  return {
+    nextIndex: 0,
+    stamps: {}, // { g1: { assisted: false, tier: 'none' }, ... }
+    replayOrder: []
+  };
+}
+
+export function loadPicProgress(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_PIC);
+    if (!storage) return createDefaultProgress();
+    const raw = storage.getItem(STORAGE_KEY_PIC);
     if (!raw) return createDefaultProgress();
     const parsed = JSON.parse(raw);
     return {
@@ -81,17 +92,9 @@ export function loadPicProgress() {
   }
 }
 
-export function createDefaultProgress() {
-  return {
-    nextIndex: 0,
-    stamps: {}, // { g1: { assisted: false, tier: 'none' }, ... }
-    replayOrder: []
-  };
-}
-
-export function savePicProgress(progress) {
+export function savePicProgress(progress, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
   try {
-    localStorage.setItem(STORAGE_KEY_PIC, JSON.stringify(progress));
+    if (storage) storage.setItem(STORAGE_KEY_PIC, JSON.stringify(progress));
   } catch (_) {}
 }
 
@@ -124,17 +127,28 @@ export function getTemplateForIndex(progress, rng = Math.random) {
 
 /**
  * Create a fresh playable round state for a given template.
- * Every berry (0..5) has an explicit location:
- *   { zone: 'branch', slot: 0..5 } | { zone: 'bowl', bowlIdx: 0..n-1, order: number } | { zone: 'basket', order: number }
+ * Total berries is ALWAYS strictly 6 (`branch` + optional `preplaced` bowls).
  */
 export function createRoundState(template) {
-  const berries = Array.from({ length: TOTAL_BERRIES }, (_, id) => ({
-    id,
-    zone: 'branch',
-    slot: id,
-    bowlIdx: -1,
-    order: id
-  }));
+  const preplaced = Array.isArray(template.preplaced) ? template.preplaced : [];
+  const berries = Array.from({ length: TOTAL_BERRIES }, (_, id) => {
+    if (id < preplaced.length) {
+      return {
+        id,
+        zone: 'bowl',
+        slot: id,
+        bowlIdx: preplaced[id],
+        order: id
+      };
+    }
+    return {
+      id,
+      zone: 'branch',
+      slot: id,
+      bowlIdx: -1,
+      order: id
+    };
+  });
 
   return {
     template,
@@ -267,9 +281,10 @@ export function evaluateRound(round) {
 /**
  * Record completion of a template in the 36-slot Cabane.
  * Each template occupies exactly 1 slot (never duplicated).
+ * Always increments nextIndex so progression NEVER blocks (assisted or unassisted!).
  * If a template is later replayed without help, upgrade its dashed stamp to solid!
  */
-export function recordTemplateStamp(progress, templateId, helpTier) {
+export function recordTemplateStamp(progress, templateId, helpTier, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
   const assisted = helpTier !== 'none';
   const prev = progress.stamps[templateId];
   if (!prev) {
@@ -278,5 +293,5 @@ export function recordTemplateStamp(progress, templateId, helpTier) {
     progress.stamps[templateId] = { assisted: false, tier: 'none' };
   }
   progress.nextIndex = (progress.nextIndex || 0) + 1;
-  savePicProgress(progress);
+  savePicProgress(progress, storage);
 }

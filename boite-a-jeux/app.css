@@ -3179,21 +3179,26 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   touch-action: none;
 }
 
-.pic-floating-controls {
+/* Separated Controls: Exit chevron (left, 1200ms hold) | Cabane stamps (bottom-right, tap) */
+.pic-exit-wrap {
   position: fixed;
   top: calc(10px + var(--safe-t));
   left: calc(12px + var(--safe-l));
   z-index: 62;
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
-/* On compact heights (1024x600 tablets & landscape phones), anchor in the empty bottom-left table corner so the top-left branch berry is 100% unobstructed! */
+.pic-cabane-wrap {
+  position: fixed;
+  bottom: calc(12px + var(--safe-b));
+  right: calc(14px + var(--safe-r));
+  z-index: 62;
+}
+
+/* On compact heights (1024x600 tablets & landscape phones), anchor Exit chevron in bottom-left empty table corner so top-left branch berry stays 100% unobstructed! */
 @media (max-height: 640px) {
-  .pic-floating-controls {
+  .pic-exit-wrap {
     top: auto;
-    bottom: calc(10px + var(--safe-b));
+    bottom: calc(12px + var(--safe-b));
     left: calc(12px + var(--safe-l));
   }
 }
@@ -3384,6 +3389,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   overflow: visible;
 }
 
+.pic-ear-l,
 .pic-ear-r,
 .pic-spoon,
 .pic-nose {
@@ -3391,8 +3397,16 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   transform-origin: center;
 }
 
-.pic-eyes-sniff {
+.pic-eyes-happy,
+.pic-cheeks,
+.pic-mouth-happy {
   opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.pic-eyes-calm,
+.pic-mouth-calm {
+  transition: opacity 0.25s ease;
 }
 
 /* §4 & §10: One-time right ear perk on first bowl contact (acknowledgment, never verdict) */
@@ -3412,17 +3426,29 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   transform: translateY(-10px) rotate(-6deg);
 }
 
-/* §5 Step 6: End-of-round Flairage sniffing & interactive table-tap giggle! */
-.pic-hedgehog.is-sniffing {
-  transform: translateX(-50%) translateY(10px);
-}
-
-.pic-hedgehog.is-sniffing .pic-eyes-calm {
+/* Solved round: warm satisfied beaming hedgehog expression (NO bowl lids!) */
+.pic-stage.is-solved .pic-eyes-calm,
+.pic-stage.is-solved .pic-mouth-calm {
   opacity: 0;
 }
 
-.pic-hedgehog.is-sniffing .pic-eyes-sniff {
+.pic-stage.is-solved .pic-eyes-happy,
+.pic-stage.is-solved .pic-cheeks,
+.pic-stage.is-solved .pic-mouth-happy {
   opacity: 1;
+}
+
+.pic-stage.is-solved .pic-ear-l {
+  animation: picHappyEarL 0.65s ease-in-out 2;
+}
+
+.pic-stage.is-solved .pic-ear-r {
+  animation: picHappyEarR 0.65s ease-in-out 2;
+}
+
+/* §5 Step 6: End-of-round Flairage sniffing & interactive table-tap giggle! */
+.pic-hedgehog.is-sniffing {
+  transform: translateX(-50%) translateY(10px);
 }
 
 .pic-hedgehog.is-sniffing .pic-nose {
@@ -3444,6 +3470,10 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   z-index: 2;
 }
 
+.pic-stage.is-solved .pic-bowl-unit {
+  animation: picBowlSolvedPop 0.62s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+}
+
 .pic-bowl-back,
 .pic-bowl-front,
 .pic-bowl-berries {
@@ -3457,61 +3487,74 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .pic-bowl-front { z-index: 3; }
 
 .pic-bowl-back-svg,
-.pic-bowl-front-svg,
-.pic-lid-svg {
+.pic-bowl-front-svg {
   width: 100%;
   height: 100%;
   display: block;
 }
 
-/* Berries nestled inside the bowl (peeking clearly above back rim, behind front crescent rim, never covering hedgehog face!) */
+/* Berries nestled inside the bowl (72px for strong size constancy vs 96px on branch; rim notches sit OVER them at z-index 3!) */
 .pic-bowl-berry {
   position: absolute;
   left: 50%;
-  top: 30%;
-  width: 52px;
-  height: 52px;
-  margin-left: -26px;
-  margin-top: -26px;
-  transition: opacity 0.25s ease, top 0.3s ease;
+  top: 22%;
+  width: 72px;
+  height: 72px;
+  margin-left: -36px;
+  margin-top: -36px;
 }
 
 .pic-berry-in-bowl {
-  width: 52px;
-  height: 52px;
+  width: 72px;
+  height: 72px;
   filter: drop-shadow(0 3px 0 rgba(61, 38, 22, 0.14));
 }
 
-/* Tuck berries neatly under the wooden lid when the round closes! */
-.pic-stage.is-solved .pic-bowl-berry {
-  top: 46%;
-  opacity: 0;
-}
-
-/* Matching Wooden Lid: glides onto each bowl when solved (§4 & §5) */
-.pic-bowl-lid {
+/* Joyful golden sparkle aura radiating around filled bowls on solved round (replaces bowl lids!) */
+.pic-filled-sparkles {
   position: absolute;
-  left: 0;
-  top: -10px;
-  width: 100%;
-  height: 52px;
+  left: -12px;
+  right: -12px;
+  top: -22px;
+  bottom: 0;
   z-index: 5;
   opacity: 0;
-  transform: translateY(-28px);
   pointer-events: none;
-  transition: opacity 0.35s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.pic-stage.is-solved .pic-bowl-lid {
+.pic-filled-sparkles-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.pic-stage.is-solved .pic-filled-sparkles {
   opacity: 1;
-  transform: translateY(0);
 }
 
-/* Reference Pebbles line directly in front of each bowl (y = 382, exact 24px pebbles) */
+.pic-sparkle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.pic-stage.is-solved .pic-sparkle {
+  animation: picSparklePop 0.9s ease-in-out infinite alternate;
+}
+
+.pic-stage.is-solved .sp-2 {
+  animation-delay: 0.22s;
+}
+
+.pic-stage.is-solved .sp-3 {
+  animation-delay: 0.42s;
+}
+
+/* Reference Pebbles line directly in front of each bowl (y = 400 -> 44px clear below 52px bowl hitbox!) */
 .pic-pebbles-row {
   position: absolute;
   left: 0;
-  top: 382px;
+  top: 400px;
   transform: translate(-50%, -50%);
   display: inline-flex;
   align-items: center;
@@ -3529,6 +3572,17 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   height: 22px;
   display: block;
   flex: none;
+}
+
+/* Counter-scale pebbles on compact phones (640x360) so the reference line stays crisp >= 18px CSS! */
+@media (max-width: 780px), (max-height: 440px) {
+  .pic-pebble {
+    width: 30px;
+    height: 27px;
+  }
+  .pic-pebbles-row {
+    gap: 12px;
+  }
 }
 
 .pic-pebble-svg {
@@ -3723,6 +3777,28 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   0%, 100% { transform: translateX(-50%) translateY(0); }
   35% { transform: translateX(-50%) translateY(-10px) rotate(-3deg); }
   70% { transform: translateX(-50%) translateY(-5px) rotate(3deg); }
+}
+
+@keyframes picHappyEarL {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-14deg) translateY(-3px); }
+}
+
+@keyframes picHappyEarR {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(14deg) translateY(-3px); }
+}
+
+@keyframes picBowlSolvedPop {
+  0% { transform: translate(-50%, -50%) scale(1); }
+  38% { transform: translate(-50%, -56%) scale(1.07, 0.96); }
+  70% { transform: translate(-50%, -48%) scale(0.98, 1.03); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes picSparklePop {
+  0% { transform: scale(0.75) rotate(-10deg); opacity: 0.72; }
+  100% { transform: scale(1.18) rotate(12deg); opacity: 1; }
 }
 
 /* §14 Reduced Motion Accessibility: static 3px contours, instant Flairage, ZERO blinking */

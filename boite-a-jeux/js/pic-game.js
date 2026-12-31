@@ -47,9 +47,10 @@ import {
   renderHedgehogSVG,
   renderBowlBackSVG,
   renderBowlFrontSVG,
-  renderBowlLidSVG,
+  renderBowlFilledSparklesSVG,
   renderPebbleSVG,
   renderCartBasketSVG,
+  renderExitIconSVG,
   renderCabaneIconSVG,
   renderCabaneStampSVG
 } from './pic-art.js';
@@ -78,8 +79,9 @@ const HELP_T3_MS = 24000;
 const DRAG_THRESHOLD_PX = 10;
 const DRAG_FINGER_OFFSET_Y = 24; // Berry floats 24px ABOVE finger so small hand never hides it!
 const DOUBLE_TAP_GUARD_MS = 110;
-const BACK_HOLD_MS = 700;
+const BACK_HOLD_MS = 1200; // Raised to 1200ms per expert audit (prevents accidental left-hand exits)
 const BACK_RING_CIRC = 2 * Math.PI * 19;
+const BOWL_TAP_HALF_H = 52; // Strict vertical bowl half-height so tapping pebbles at y=400 NEVER removes a berry!
 
 const REDUCED_MOTION_QUERY =
   typeof window !== 'undefined' && window.matchMedia
@@ -109,33 +111,33 @@ function getBowlBerryOffset(idx, total) {
     return { dx: 0, dy: -6 };
   }
   if (total === 2) {
-    return idx === 0 ? { dx: -18, dy: -5 } : { dx: 18, dy: -5 };
+    return idx === 0 ? { dx: -22, dy: -5 } : { dx: 22, dy: -5 };
   }
   if (total === 3) {
     const pts = [
-      { dx: -26, dy: -4 },
-      { dx: 0, dy: -11 },
-      { dx: 26, dy: -4 }
+      { dx: -30, dy: -4 },
+      { dx: 0, dy: -12 },
+      { dx: 30, dy: -4 }
     ];
-    return pts[idx] || { dx: 0, dy: -11 };
+    return pts[idx] || { dx: 0, dy: -12 };
   }
   if (total === 4) {
     const pts = [
-      { dx: -30, dy: -3 },
-      { dx: -10, dy: -13 },
-      { dx: 10, dy: -13 },
-      { dx: 30, dy: -3 }
+      { dx: -34, dy: -3 },
+      { dx: -12, dy: -14 },
+      { dx: 12, dy: -14 },
+      { dx: 34, dy: -3 }
     ];
     return pts[idx] || { dx: 0, dy: -14 };
   }
   // 5 or 6 berries piled in one bowl: second visible tier above the rim
   const pts = [
-    { dx: -32, dy: -2 },
-    { dx: -11, dy: -7 },
-    { dx: 11, dy: -7 },
-    { dx: 32, dy: -2 },
-    { dx: -16, dy: -24 },
-    { dx: 16, dy: -24 }
+    { dx: -34, dy: -2 },
+    { dx: -12, dy: -8 },
+    { dx: 12, dy: -8 },
+    { dx: 34, dy: -2 },
+    { dx: -18, dy: -26 },
+    { dx: 18, dy: -26 }
   ];
   return pts[idx % pts.length];
 }
@@ -225,24 +227,23 @@ export class PicGameController {
   _renderShell() {
     this.root.innerHTML = `
       <div class="pic-shell" data-phase="idle">
-        <!-- Pure-icon floating top-left controls (ZERO text, ZERO digits!) -->
-        <div class="pic-floating-controls">
+        <!-- Distinct Separated Controls: Exit chevron (left, 1200ms hold) | Cabane stamps (bottom-right, tap) -->
+        <div class="pic-exit-wrap">
           <button
             type="button"
             class="pic-ctrl-btn pic-home-hold"
             id="picBackBtn"
-            aria-label="Maintenir pour revenir à la boîte à jeux"
+            aria-label="Maintenir 1,2 seconde pour revenir à la boîte à jeux"
           >
             <svg class="home-hold-ring" viewBox="0 0 46 46" aria-hidden="true">
               <circle class="home-hold-bg" cx="23" cy="23" r="19"/>
               <circle class="home-hold-fg" id="picHomeHoldFg" cx="23" cy="23" r="19"/>
             </svg>
-            <svg class="pic-ctrl-glyph" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#3D2616" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 10.5L12 3l9 7.5"/>
-              <path d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-5.5h3V21h4a1 1 0 0 0 1-1V9.5"/>
-            </svg>
+            ${renderExitIconSVG()}
           </button>
+        </div>
 
+        <div class="pic-cabane-wrap">
           <button
             type="button"
             class="pic-ctrl-btn pic-cabane-btn"
@@ -626,7 +627,7 @@ export class PicGameController {
               ${renderHedgehogSVG(idx)}
             </div>
 
-            <!-- Bowl target (exact 144px in N1/N2, 132px in N3) -->
+            <!-- Bowl target (exact 144px in N1/N2, 132px in N3; NO lid — joyful filled sparkle aura!) -->
             <div
               class="pic-bowl-unit"
               data-bowl-idx="${idx}"
@@ -638,7 +639,7 @@ export class PicGameController {
               <div class="pic-bowl-back">${renderBowlBackSVG()}</div>
               <div class="pic-bowl-berries">${berriesHtml}</div>
               <div class="pic-bowl-front">${renderBowlFrontSVG(target, filled)}</div>
-              <div class="pic-bowl-lid">${renderBowlLidSVG()}</div>
+              <div class="pic-filled-sparkles">${renderBowlFilledSparklesSVG()}</div>
             </div>
 
             <!-- Pebble reference line directly in front of the bowl -->
@@ -697,17 +698,23 @@ export class PicGameController {
     return best;
   }
 
-  _findBowlAt(pt, radius) {
+  _findBowlAt(pt, halfW, halfH = BOWL_TAP_HALF_H) {
     if (!this.round) return -1;
     const axesX = getBowlAxesX(this.round.template.targets.length);
     let bestIdx = -1;
     let bestDist = Infinity;
 
     for (let i = 0; i < axesX.length; i++) {
-      const dist = Math.hypot(pt.x - axesX[i], pt.y - BOWL_Y);
-      if (dist <= radius && dist < bestDist) {
-        bestIdx = i;
-        bestDist = dist;
+      const dx = pt.x - axesX[i];
+      const dy = pt.y - BOWL_Y;
+      // Exact elliptical hitbox with tight vertical half-height (52px on tap -> NEVER hits pebbles at y=400!)
+      const norm = (dx * dx) / (halfW * halfW) + (dy * dy) / (halfH * halfH);
+      if (norm <= 1) {
+        const dist = Math.hypot(dx, dy);
+        if (dist < bestDist) {
+          bestIdx = i;
+          bestDist = dist;
+        }
       }
     }
     return bestIdx;
@@ -761,9 +768,9 @@ export class PicGameController {
       }
     }
 
-    // 2. Check Bowls (either placing a selected branch berry via 1-tap fallback, OR grabbing/removing a berry!)
-    const bowlHitR = this.round.template.targets.length === 4 ? 76 : 84;
-    const bowlIdx = this._findBowlAt(pt, bowlHitR);
+    // 2. Check Bowls (strict 52px vertical half-height so tapping the pebble reference line at y=400 NEVER removes a berry!)
+    const bowlHalfW = this.round.template.targets.length === 4 ? 70 : 78;
+    const bowlIdx = this._findBowlAt(pt, bowlHalfW, BOWL_TAP_HALF_H);
     if (bowlIdx !== -1) {
       // Mandatory 1-tap fallback: if a branch berry is already selected, tapping the bowl places it directly!
       if (this.round.selectedBerryId !== null) {
@@ -865,11 +872,12 @@ export class PicGameController {
         return;
       }
 
-      const dropR = this.activeHelpTier === 16 || this.activeHelpTier === 24 ? 108 : 88;
+      const dropHalfW = this.activeHelpTier === 16 || this.activeHelpTier === 24 ? 102 : 84;
+      const dropHalfH = this.activeHelpTier === 16 || this.activeHelpTier === 24 ? 72 : 64;
 
       // Test Bowls (prefer visual berry position, fallback to pointer tip)
-      let targetBowl = this._findBowlAt(visualPt, dropR);
-      if (targetBowl === -1) targetBowl = this._findBowlAt(pt, dropR);
+      let targetBowl = this._findBowlAt(visualPt, dropHalfW, dropHalfH);
+      if (targetBowl === -1) targetBowl = this._findBowlAt(pt, dropHalfW, dropHalfH);
 
       if (targetBowl !== -1) {
         if (drag.sourceZone === 'bowl' && drag.sourceBowlIdx === targetBowl) {
