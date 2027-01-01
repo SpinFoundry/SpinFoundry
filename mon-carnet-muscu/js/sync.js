@@ -257,6 +257,34 @@ export async function deleteSessionRemote(uid, sessionId, pinHash = '') {
   }
 }
 
+export async function postLiveState(uid, statePayload, pinHash = '', ackCommandId = '') {
+  const body = { state: statePayload };
+  if (ackCommandId) body.ackCommandId = ackCommandId;
+  const res = await fetch('/api/live', {
+    method: 'POST',
+    headers: buildAuthHeaders(uid, pinHash, true),
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) return null;
+  try {
+    return await res.json();
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function fetchLiveState(uid, pinHash = '') {
+  const res = await fetch('/api/live', {
+    headers: buildAuthHeaders(uid, pinHash, false)
+  });
+  if (!res.ok) return null;
+  try {
+    return await res.json();
+  } catch (_) {
+    return null;
+  }
+}
+
 /**
  * Bidirectional non-destructive D1 sync with:
  * - Offline edit queue (`pendingUpserts`) + strict Last-Write-Wins via `meta.updatedAt`

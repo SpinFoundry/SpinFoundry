@@ -91,6 +91,8 @@ import {
   postSessionPayload,
   postPlanConfigPayload,
   deleteSessionRemote,
+  postLiveState,
+  fetchLiveState,
   syncCloudState
 } from './js/sync.js';
 
@@ -176,6 +178,11 @@ import {
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
   let deferredInstallPrompt = null;
+  let livePushTimeout = null;
+  let livePollInterval = null;
+  let livePollBusy = false;
+  let lastProcessedWatchCmdId = '';
+  let lastRestTotalSec = 0;
 
   /* ═══════════════════════════════════════════════
      2. DOM & UI HELPERS
@@ -367,7 +374,233 @@ import {
       );
       return false;
     }
+    syncLiveBridgeLifecycle();
+    scheduleLivePush(!activeWorkout);
     return true;
+  }
+
+  /* ═══════════════════════════════════════════════
+     2b. LIVE WATCH MIRROR BRIDGE (/api/live)
+     ═══════════════════════════════════════════════ */
+  function formatWatchTargetLabel(ex, s) {
+    if (!ex || !s) return '';
+    const repsNum = parseInt(s.reps, 10) || ex.repMin || 0;
+    const wNum = parseFloat(s.weight_kg);
+    const hasW = !Number.isNaN(wNum) && wNum > 0;
+    const wStr = hasW ? (Number.isInteger(wNum) ? String(wNum) : wNum.toFixed(1)) : '';
+    const side = ex.perSide ? ' /côté' : '';
+
+    if (ex.isMinutes || ex.isCardio) {
+      return `${repsNum} min${hasW ? ` · ${Math.round(wNum)} W` : ''}`;
+    }
+    if (ex.isTimed && ex.hasWeight) {
+      return `${hasW ? `${wStr} kg · ` : ''}${repsNum} s${side}`;
+    }
+    if (ex.isTimed) {
+      return `${repsNum} s${side}`;
+    }
+    if (ex.isBand) {
+      const b = getBandInfo(wNum || 1);
+      return `${b ? `Bande ${b.label}` : 'Élastique'} × ${repsNum}`;
+    }
+    if (ex.isAssisted) {
+      return hasW ? `-${wStr} kg × ${repsNum}` : `Assisté × ${repsNum}`;
+    }
+    if (ex.isBodyweight) {
+      return `PDC × ${repsNum}${side}`;
+    }
+    return hasW ? `${wStr} kg × ${repsNum}${side}` : `${repsNum} reps${side}`;
+  }
+
+  function pickOrderedUncheckedQueue() {
+    if (!activeWorkout || !Array.isArray(activeWorkout.exercises)) return [];
+    const queue = [];
+    const groups = getActiveExerciseGroups();
+    for (const grp of groups) {
+      const activeIndices = grp.indices.filter((i) => !activeWorkout.exercises[i]?.skipped);
+      if (!activeIndices.length) continue;
+
+      if (activeIndices.length === 1) {
+        const exIdx = activeIndices[0];
+        const ex = activeWorkout.exercises[exIdx];
+        let workNum = 0;
+        const totalWork = ex.sets.filter((st) => !st.warmup).length || ex.sets.length;
+        ex.sets.forEach((st, sIdx) => {
+          if (!st.warmup) workNum++;
+          if (!st.done) {
+            queue.push({ exIdx, sIdx, ex, s: st, setNumber: st.warmup ? 0 : workNum, totalExSets: totalWork });
+          }
+        });
+      } else {
+        // Interleave superset exercises round-by-round (warmups first, then round 1, round 2...)
+        const maxSets = Math.max(...activeIndices.map((i) => activeWorkout.exercises[i].sets.length));
+        for (let slot = 0; slot < maxSets; slot++) {
+          for (const exIdx of activeIndices) {
+            const ex = activeWorkout.exercises[exIdx];
+            const st = ex.sets[slot];
+            if (!st || st.done) continue;
+            const totalWork = ex.sets.filter((x) => !x.warmup).length || ex.sets.length;
+            const workNum = ex.sets.slice(0, slot + 1).filter((x) => !x.warmup).length;
+            queue.push({ exIdx, sIdx: slot, ex, s: st, setNumber: st.warmup ? 0 : workNum, totalExSets: totalWork });
+          }
+        }
+      }
+    }
+    return queue;
+  }
+
+  function buildLiveMirrorPayload() {
+    if (!activeWorkout) {
+      return { active: false, updatedAt: Date.now() };
+    }
+
+    let totalSets = 0;
+    let doneSets = 0;
+    activeWorkout.exercises.forEach((ex) => {
+      if (ex.skipped) return;
+      const isOpt = ex.priority === 'Option';
+      ex.sets.forEach((st) => {
+        if (st.warmup) return;
+        if (!isOpt || st.done) totalSets++;
+        if (st.done) doneSets++;
+      });
+    });
+
+    const queue = pickOrderedUncheckedQueue();
+    const cur = queue[0] || null;
+    const nxt = queue[1] || null;
+    const planLabel = activeWorkout.planKey === 'M'
+      ? (activeWorkout.rushMode ? 'Maison Rush' : 'Maison')
+      : `Séance ${activeWorkout.planKey}`;
+
+    let nextLabel = 'Fin de séance';
+    if (nxt) {
+      if (cur && nxt.exIdx === cur.exIdx) {
+        nextLabel = `S${nxt.setNumber}/${nxt.totalExSets} · ${formatWatchTargetLabel(nxt.ex, nxt.s)}`;
+      } else {
+        nextLabel = `Suite : ${nxt.ex.name}`;
+      }
+    }
+
+    let timed = null;
+    if (activeTimedSet && !activeTimedSet.standalone) {
+      const step = activeTimedSet.steps?.[activeTimedSet.stepIndex];
+      timed = {
+        badge: step?.badge || 'CHRONO',
+        name: activeTimedSet.name || '',
+        sub: step?.sub || '',
+        endAtMs: Number.isFinite(activeTimedSet.phaseEndTime) ? activeTimedSet.phaseEndTime : 0,
+        totalSec: Math.max(1, Number(step?.sec) || 30),
+        paused: Boolean(activeTimedSet.paused),
+        pausedRemMs: Number(activeTimedSet.pausedRemainingMs) || 0,
+        isStopwatch: Boolean(activeTimedSet.isStopwatch && step?.kind === 'stopwatch'),
+        stopwatchStartMs: Number(activeTimedSet.stopwatchStartTime) || 0
+      };
+    }
+
+    return {
+      active: true,
+      workoutId: activeWorkout.id,
+      planKey: activeWorkout.planKey,
+      planLabel,
+      doneSets,
+      totalSets,
+      allDone: !cur,
+      exIdx: cur ? cur.exIdx : -1,
+      sIdx: cur ? cur.sIdx : -1,
+      exerciseName: cur ? cur.ex.name : 'Séance terminée !',
+      block: cur ? (cur.ex.block || '') : '',
+      setNumber: cur ? cur.setNumber : 0,
+      totalExSets: cur ? cur.totalExSets : 0,
+      isWarmup: cur ? Boolean(cur.s.warmup) : false,
+      targetLabel: cur ? formatWatchTargetLabel(cur.ex, cur.s) : `${doneSets} séries validées`,
+      prevText: cur ? (cur.s.prevText || '') : '',
+      restEndAtMs: restEndTime > Date.now() ? restEndTime : 0,
+      restTotalSec: lastRestTotalSec || (cur ? (Number(cur.ex.restSec) || 90) : 90),
+      nextLabel,
+      timed,
+      updatedAt: Date.now()
+    };
+  }
+
+  function processWatchCommand(cmd) {
+    if (!cmd || !cmd.id || cmd.id === lastProcessedWatchCmdId) return;
+    if (!activeWorkout) return;
+    if (cmd.workoutId && cmd.workoutId !== activeWorkout.id) return;
+
+    lastProcessedWatchCmdId = cmd.id;
+
+    if (cmd.type === 'complete_set') {
+      const ex = activeWorkout.exercises[cmd.exIdx];
+      const s = ex?.sets[cmd.sIdx];
+      if (ex && s && !s.done) {
+        s.done = true;
+        s.completed_at = new Date().toISOString();
+        if (activeTimedSet && activeTimedSet.exIdx === cmd.exIdx && activeTimedSet.sIdx === cmd.sIdx) {
+          stopTimedSet(true);
+        }
+        if (isExerciseCompleted(ex)) ex.forceExpanded = false;
+        saveActiveWorkoutStorage(activeWorkout, currentUsername);
+        renderActiveWorkout();
+        handlePostSetChecked(cmd.exIdx, cmd.sIdx);
+        showToast(`⌚ Série validée : ${ex.name}`);
+      }
+      scheduleLivePush(true, cmd.id);
+      return;
+    }
+
+    if (cmd.type === 'skip_rest') {
+      stopRestTimer();
+      showToast('⌚ Repos passé depuis la montre');
+      scheduleLivePush(true, cmd.id);
+    }
+  }
+
+  function scheduleLivePush(immediate = false, ackCommandId = '') {
+    if (!navigator.onLine) return;
+    clearTimeout(livePushTimeout);
+    const run = async () => {
+      if (!navigator.onLine) return;
+      const uid = getEffectiveUserId(currentUsername);
+      const payload = buildLiveMirrorPayload();
+      try {
+        const res = await postLiveState(uid, payload, currentPinHash, ackCommandId);
+        if (res?.command && !ackCommandId) {
+          processWatchCommand(res.command);
+        }
+      } catch (_) {}
+    };
+    if (immediate) {
+      run();
+    } else {
+      livePushTimeout = setTimeout(run, 250);
+    }
+  }
+
+  async function pollWatchCommands() {
+    if (!activeWorkout || !navigator.onLine || livePollBusy) return;
+    livePollBusy = true;
+    try {
+      const uid = getEffectiveUserId(currentUsername);
+      const res = await fetchLiveState(uid, currentPinHash);
+      if (res?.command) {
+        processWatchCommand(res.command);
+      }
+    } catch (_) {
+    } finally {
+      livePollBusy = false;
+    }
+  }
+
+  function syncLiveBridgeLifecycle() {
+    if (activeWorkout) {
+      if (!livePollInterval) {
+        livePollInterval = setInterval(pollWatchCommands, 2500);
+      }
+    } else if (livePollInterval) {
+      clearInterval(livePollInterval);
+      livePollInterval = null;
+    }
   }
 
   function setSyncStatus(state, labelText) {
@@ -1598,6 +1831,7 @@ import {
       return;
     }
     lastRestTickSec = null;
+    lastRestTotalSec = sec;
     restEndTime = Date.now() + sec * 1000;
     if (activeWorkout) {
       activeWorkout.restEndTime = restEndTime;
@@ -1884,6 +2118,7 @@ import {
     }
     renderTimedBanner();
     timedInterval = setInterval(tickTimedSet, 150);
+    scheduleLivePush(true);
   }
 
   function startStandaloneTimedRoutine(mode) {
@@ -1950,6 +2185,7 @@ import {
     triggerStepFeedback(firstStep, ttsEnabled);
     renderTimedBanner();
     timedInterval = setInterval(tickTimedSet, 150);
+    scheduleLivePush(true);
   }
 
   function toggleTimedPause() {
@@ -1975,6 +2211,7 @@ import {
       playShortCueBeep(660);
       tickTimedSet();
     }
+    scheduleLivePush(true);
   }
 
   function completeCurrentTimedSet() {
@@ -2117,6 +2354,7 @@ import {
       if (pauseBtn && !t.isStopwatch) pauseBtn.textContent = '⏸ Pause';
       triggerStepFeedback(nextStep, ttsEnabled);
       renderTimedBanner();
+      scheduleLivePush(true);
       return;
     }
 
@@ -2275,6 +2513,7 @@ import {
     document.body.classList.remove('has-timed-banner');
     if (cancelSpeechFlag) cancelSpeech();
     document.querySelectorAll('.og-card.timed-running').forEach((el) => el.classList.remove('timed-running'));
+    scheduleLivePush(true);
   }
 
   function openFinishModal() {
@@ -5741,6 +5980,8 @@ import {
         tickRestTimer();
         restTimerInterval = setInterval(tickRestTimer, 200);
       }
+      syncLiveBridgeLifecycle();
+      scheduleLivePush(true);
     }
     renderAll();
     syncWithCloud(true);

@@ -100,6 +100,13 @@ CREATE TABLE IF NOT EXISTS workout_user_settings (
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS workout_live_state (
+  user_id TEXT PRIMARY KEY,
+  state_json TEXT DEFAULT '{}',
+  pending_cmd_json TEXT DEFAULT '',
+  updated_at INTEGER DEFAULT 0
+);
+
 -- ═════════════════════════════════════════════
 -- Cloudflare D1 SQL Schema for PapaRaconte
 -- ═════════════════════════════════════════════
