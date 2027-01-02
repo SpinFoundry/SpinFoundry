@@ -445,6 +445,31 @@
     </div>
   </div>
 
+  <!-- ADULT-TRIGGERED FUNNY "PAUSE PIPI DU GARAGISTE" SCREEN -->
+  <div id="garagePipiOverlay" class="garage-end-overlay garage-pipi-overlay" hidden>
+    <div class="garage-end-card garage-pipi-card" role="dialog" aria-modal="true" aria-labelledby="pipiTitle">
+      <div class="garage-end-awning garage-pipi-awning" aria-hidden="true"></div>
+      <div class="garage-end-body garage-pipi-body">
+        <button type="button" class="pipi-milo-btn" id="pipiMiloBtn" aria-label="Toucher le garagiste pour réécouter le message rigolo"></button>
+        <div class="end-content pipi-content">
+          <span class="pipi-badge" aria-hidden="true">🚧 PAUSE GARAGISTE</span>
+          <h2 class="end-title pipi-title" id="pipiTitle">Le garage est fermé !</h2>
+          <p class="end-sub pipi-sub" id="pipiSub">Le temps que le garagiste fasse pipi… Il revient tout de suite !</p>
+          <div class="end-actions pipi-actions">
+            <button type="button" class="pipi-speak-btn" id="pipiSpeakBtn">
+              <span aria-hidden="true">🔊</span>
+              <span>Réécouter</span>
+            </button>
+            <button type="button" class="end-replay-btn pipi-reopen-btn" id="pipiReopenBtn" title="Parents : maintenir 1,2s pour rouvrir le garage">
+              <span class="end-replay-fill" id="pipiReopenFill" aria-hidden="true"></span>
+              <span class="end-replay-txt">🔓 Rouvrir le garage (maintenir)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- PARENT DRAWER (Gated behind 1.2s hold) -->
   <div id="parentOverlay" class="parent-overlay" hidden>
     <div class="parent-sheet" role="dialog" aria-modal="true" aria-labelledby="parentTitle">
@@ -470,6 +495,17 @@
           <div class="stat-box">
             <span class="stat-label">Record</span>
             <strong class="stat-value" id="parentStatBest">1 son</strong>
+          </div>
+        </div>
+
+        <!-- Adult Quick Action: Funny "Pause Pipi du Garagiste" Screen -->
+        <div class="parent-card parent-card-pipi">
+          <div class="parent-row">
+            <div>
+              <div class="parent-row-title">Pause pipi du garagiste 🚽</div>
+              <div class="parent-row-desc">Ferme le garage temporairement avec une illustration rigolote et la voix (maintenir pour rouvrir).</div>
+            </div>
+            <button type="button" id="garagePipiPauseBtn" class="parent-mini-btn parent-mini-pipi">🚧 Fermer</button>
           </div>
         </div>
 

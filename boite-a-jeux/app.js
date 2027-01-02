@@ -20,10 +20,13 @@ import { PicGameController } from './js/pic-game.js';
 import { CacheGameController } from './js/cache-game.js';
 import {
   setGarageVoiceEnabled,
+  speakGarageWord,
   playGarageGoodbyeLullaby,
+  playPipiPauseJingle,
+  playGarageReopenJingle,
   playVehicleGiggle
 } from './js/garage-audio.js';
-import { renderGoodbyeMiloSVG } from './js/garage-tools.js';
+import { renderGoodbyeMiloSVG, renderPipiMiloSVG } from './js/garage-tools.js';
 
 const STORAGE_KEY = 'spinfoundry_boite_a_jeux_v1';
 
@@ -137,6 +140,12 @@ function initApp() {
   const timeUpHomeBtn = document.getElementById('timeUpHomeBtn');
   const timeUpReplayBtn = document.getElementById('timeUpReplayBtn');
   const timeUpReplayFill = document.getElementById('timeUpReplayFill');
+  const garagePipiPauseBtn = document.getElementById('garagePipiPauseBtn');
+  const garagePipiOverlay = document.getElementById('garagePipiOverlay');
+  const pipiMiloBtn = document.getElementById('pipiMiloBtn');
+  const pipiSpeakBtn = document.getElementById('pipiSpeakBtn');
+  const pipiReopenBtn = document.getElementById('pipiReopenBtn');
+  const pipiReopenFill = document.getElementById('pipiReopenFill');
   const muteToggleBtn = document.getElementById('muteToggleBtn');
   const volumeSlider = document.getElementById('volumeSlider');
   const garageVoiceToggle = document.getElementById('garageVoiceToggle');
@@ -199,9 +208,43 @@ function initApp() {
     setTimeout(() => speakWord('Bravo ! La Boîte à Jeux fait dodo ! À bientôt !', { force: true }), 320);
   }
 
+  const PIPI_PHRASE = 'Le garage est fermé le temps que le garagiste fasse pipi !';
+
+  function speakPipiAnnouncement() {
+    speakGarageWord(PIPI_PHRASE, { force: true, alwaysSpeak: true });
+  }
+
+  function openGaragePipiPause() {
+    if (!garagePipiOverlay) return;
+    unlockAudio();
+    if (pipiMiloBtn && !pipiMiloBtn.innerHTML.trim()) {
+      pipiMiloBtn.innerHTML = renderPipiMiloSVG();
+    }
+    closeParentDrawer();
+    garagePipiOverlay.hidden = false;
+    playPipiPauseJingle();
+    setTimeout(() => {
+      if (!garagePipiOverlay.hidden) speakPipiAnnouncement();
+    }, 420);
+  }
+
+  function closeGaragePipiPause() {
+    if (!garagePipiOverlay) return;
+    garagePipiOverlay.hidden = true;
+    playGarageReopenJingle();
+    setTimeout(() => {
+      speakGarageWord("C'est bon, le garage est rouvert !", { force: true, alwaysSpeak: true });
+    }, 280);
+  }
+
   setInterval(() => {
     if (store.sessionMaxMinutes <= 0) return;
-    if (gameScreen.hidden || !parentOverlay.hidden || (timeUpOverlay && !timeUpOverlay.hidden)) return;
+    if (
+      gameScreen.hidden
+      || !parentOverlay.hidden
+      || (timeUpOverlay && !timeUpOverlay.hidden)
+      || (garagePipiOverlay && !garagePipiOverlay.hidden)
+    ) return;
     if (garageController && garageController.sessionComplete) return;
 
     sessionElapsedSec += 1;
@@ -657,6 +700,80 @@ function initApp() {
   if (resetTimerBtn) {
     resetTimerBtn.addEventListener('click', () => {
       resetSessionTimer();
+    });
+  }
+
+  // Adult-triggered funny "Pause Pipi du Garagiste" controls
+  if (garagePipiPauseBtn) {
+    garagePipiPauseBtn.addEventListener('click', () => {
+      openGaragePipiPause();
+    });
+  }
+
+  if (pipiMiloBtn) {
+    pipiMiloBtn.addEventListener('click', () => {
+      unlockAudio();
+      playVehicleGiggle();
+      pipiMiloBtn.classList.remove('is-waving-pop');
+      void pipiMiloBtn.offsetWidth;
+      pipiMiloBtn.classList.add('is-waving-pop');
+      const r = pipiMiloBtn.getBoundingClientRect();
+      celebrationStage.burstAt(r.left + r.width * 0.5, r.top + r.height * 0.35, '#38BDF8', 14);
+      setTimeout(() => {
+        if (garagePipiOverlay && !garagePipiOverlay.hidden) speakPipiAnnouncement();
+      }, 240);
+    });
+  }
+
+  if (pipiSpeakBtn) {
+    pipiSpeakBtn.addEventListener('click', () => {
+      unlockAudio();
+      playPipiPauseJingle();
+      if (pipiMiloBtn) {
+        pipiMiloBtn.classList.remove('is-waving-pop');
+        void pipiMiloBtn.offsetWidth;
+        pipiMiloBtn.classList.add('is-waving-pop');
+      }
+      setTimeout(() => {
+        if (garagePipiOverlay && !garagePipiOverlay.hidden) speakPipiAnnouncement();
+      }, 360);
+    });
+  }
+
+  if (pipiReopenBtn && pipiReopenFill) {
+    const REOPEN_HOLD_MS = 1200;
+    let reopenStart = 0;
+    let reopenRaf = null;
+    const resetReopen = () => {
+      if (reopenRaf) cancelAnimationFrame(reopenRaf);
+      reopenRaf = null;
+      reopenStart = 0;
+      pipiReopenFill.style.transform = 'scaleX(0)';
+    };
+    const stepReopen = (ts) => {
+      if (!reopenStart) return;
+      const pct = Math.min(1, (ts - reopenStart) / REOPEN_HOLD_MS);
+      pipiReopenFill.style.transform = `scaleX(${pct.toFixed(3)})`;
+      if (pct >= 1) {
+        resetReopen();
+        closeGaragePipiPause();
+        return;
+      }
+      reopenRaf = requestAnimationFrame(stepReopen);
+    };
+    pipiReopenBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      reopenStart = performance.now();
+      reopenRaf = requestAnimationFrame(stepReopen);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => {
+      pipiReopenBtn.addEventListener(ev, resetReopen);
+    });
+    pipiReopenBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        closeGaragePipiPause();
+      }
     });
   }
 

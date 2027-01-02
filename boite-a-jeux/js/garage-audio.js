@@ -25,8 +25,8 @@ export function setGarageVoiceEnabled(enabled) {
  * Warm, gentle French toddler spoken cue ("L'éponge !", "La pompe !", "La clé !", "Bravo !")
  * Uses Web Speech API only when available & enabled, never blocks SFX, respects mute & cooldown.
  */
-export function speakGarageWord(text, { force = false } = {}) {
-  if (!voiceEnabled) return;
+export function speakGarageWord(text, { force = false, alwaysSpeak = false } = {}) {
+  if (!voiceEnabled && !alwaysSpeak) return;
   const g = getMasterGain();
   if (g <= 0.001) return;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -708,6 +708,65 @@ export function playGarageGoodbyeLullaby() {
     gain.connect(ac.destination);
     osc.start(start);
     osc.stop(start + d + 0.04);
+  });
+}
+
+/**
+ * Playful cartoon "boing-ding!" jingle for the adult-triggered "Pause Pipi du Garagiste" screen!
+ */
+export function playPipiPauseJingle() {
+  const g = getMasterGain();
+  if (g <= 0.001) return;
+  const ac = ensureCtx();
+  if (!ac) return;
+
+  const now = ac.currentTime;
+  // Comical bouncy tiptoe steps + cheerful ding!
+  const steps = [
+    { f: 392.0, f2: 493.88, t: 0.0, d: 0.11 },
+    { f: 440.0, f2: 587.33, t: 0.13, d: 0.11 },
+    { f: 523.25, f2: 783.99, t: 0.26, d: 0.24 }
+  ];
+  steps.forEach(({ f, f2, t, d }) => {
+    const start = now + t;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f, start);
+    osc.frequency.exponentialRampToValueAtTime(f2, start + d * 0.85);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(0.18 * g, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + d);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(start);
+    osc.stop(start + d + 0.03);
+  });
+}
+
+/**
+ * Cheerful ascending shop-bell chime when the adult reopens the garage!
+ */
+export function playGarageReopenJingle() {
+  const g = getMasterGain();
+  if (g <= 0.001) return;
+  const ac = ensureCtx();
+  if (!ac) return;
+
+  const now = ac.currentTime;
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+    const start = now + i * 0.08;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f, start);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(0.17 * g, start + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.25);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(start);
+    osc.stop(start + 0.28);
   });
 }
 

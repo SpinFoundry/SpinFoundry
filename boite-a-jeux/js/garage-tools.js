@@ -346,6 +346,155 @@ export function renderGoodbyeMiloSVG() {
 }
 
 /**
+ * Hilarious Storybook Illustration for the Adult-Triggered "Pause Pipi du Garagiste" Screen!
+ * Mechanic Bear Milo doing a comical crossed-legs "envie pressante" dance clutching a toilet paper
+ * roll right next to a wooden WC cabin door in front of the closed striped garage shutter.
+ */
+export function renderPipiMiloSVG() {
+  return `
+    <svg class="pipi-milo-svg" viewBox="0 0 264 206" aria-hidden="true">
+      <!-- Soft sunlit floor shadow -->
+      <ellipse cx="132" cy="192" rx="112" ry="11" fill="#3D2616" opacity="0.14"/>
+
+      <!-- Left Background: Half-lowered corrugated garage shutter + swinging FERMÉ sign -->
+      <g>
+        <rect x="14" y="20" width="120" height="166" rx="14" fill="#E2E8F0" stroke="#3D2616" stroke-width="4"/>
+        <line x1="20" y1="46" x2="128" y2="46" stroke="#94A3B8" stroke-width="3.2" stroke-linecap="round"/>
+        <line x1="20" y1="68" x2="128" y2="68" stroke="#94A3B8" stroke-width="3.2" stroke-linecap="round"/>
+        <line x1="20" y1="90" x2="128" y2="90" stroke="#94A3B8" stroke-width="3.2" stroke-linecap="round"/>
+        <line x1="20" y1="112" x2="128" y2="112" stroke="#94A3B8" stroke-width="3.2" stroke-linecap="round"/>
+        <line x1="20" y1="134" x2="128" y2="134" stroke="#94A3B8" stroke-width="3.2" stroke-linecap="round"/>
+        <line x1="20" y1="156" x2="128" y2="156" stroke="#94A3B8" stroke-width="3.2" stroke-linecap="round"/>
+        <!-- Striped red/white mini garage awning bar -->
+        <rect x="10" y="14" width="128" height="16" rx="8" fill="#EF4444" stroke="#3D2616" stroke-width="3.8"/>
+        <rect x="34" y="16" width="22" height="12" fill="#FFFDF7"/>
+        <rect x="82" y="16" width="22" height="12" fill="#FFFDF7"/>
+
+        <!-- Swinging red FERMÉ hanging door sign (100% clear of Milo's ear!) -->
+        <g class="pipi-sign-swing" style="transform-origin: 42px 34px;">
+          <line x1="22" y1="54" x2="42" y2="34" stroke="#3D2616" stroke-width="2.6" stroke-linecap="round"/>
+          <line x1="62" y1="54" x2="42" y2="34" stroke="#3D2616" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="42" cy="34" r="3.2" fill="#FACC15" stroke="#3D2616" stroke-width="2"/>
+          <rect x="10" y="52" width="64" height="26" rx="8" fill="#EF4444" stroke="#3D2616" stroke-width="3.5" transform="rotate(-7 42 65)"/>
+          <text x="42" y="69" text-anchor="middle" font-size="12.5" font-weight="900" fill="#FFFFFF" letter-spacing="0.5" transform="rotate(-7 42 65)">FERMÉ</text>
+        </g>
+      </g>
+
+      <!-- Right: Charming wooden WC cabin door with heart cutout & bright WC plaque -->
+      <g class="pipi-wc-door" style="transform-origin: 204px 186px;">
+        <rect x="156" y="24" width="94" height="164" rx="14" fill="#E8C28C" stroke="#3D2616" stroke-width="4.2"/>
+        <!-- Wood plank grain lines -->
+        <line x1="186" y1="28" x2="186" y2="184" stroke="#C5965C" stroke-width="2.6"/>
+        <line x1="218" y1="28" x2="218" y2="184" stroke="#C5965C" stroke-width="2.6"/>
+        <!-- Cute storybook heart cutout window -->
+        <path d="M203 64 C203 58 194 54 190 60 C186 66 194 74 203 80 C212 74 220 66 216 60 C212 54 203 58 203 64 Z"
+              fill="#38BDF8" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+        <!-- Bright WC sign plaque -->
+        <rect x="176" y="92" width="54" height="28" rx="9" fill="#FFFDF7" stroke="#3D2616" stroke-width="3.4"/>
+        <text x="203" y="111" text-anchor="middle" font-size="15.5" font-weight="900" fill="#0284C7">WC</text>
+        <!-- Brass doorknob -->
+        <circle cx="171" cy="134" r="6.5" fill="#FACC15" stroke="#3D2616" stroke-width="3"/>
+        <circle cx="169.5" cy="132.5" r="2" fill="#FEF9C3"/>
+        <!-- Funny floating musical notes (whistling!) -->
+        <g class="pipi-notes" font-weight="900" fill="#0EA5E9" stroke="#3D2616" stroke-width="1">
+          <text x="228" y="34" font-size="18">♪</text>
+          <text x="242" y="50" font-size="15" fill="#F59E0B">♫</text>
+        </g>
+      </g>
+
+      <!-- Center Hero: Mechanic Bear Milo doing the hilarious crossed-legs potty wiggle with toilet paper! -->
+      <g class="pipi-milo-dance" style="transform-origin: 112px 186px;">
+        <!-- Comical animated blue sweat drops flying off Milo's cap! -->
+        <g class="pipi-sweat-drops">
+          <path d="M68 28 Q60 38 68 42 Q76 38 68 28 Z" fill="#38BDF8" stroke="#3D2616" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M156 54 Q164 64 156 68 Q148 64 156 54 Z" fill="#38BDF8" stroke="#3D2616" stroke-width="2.5" stroke-linejoin="round"/>
+        </g>
+
+        <!-- Crossed little mechanic boots & legs ("ça presse !!") -->
+        <g>
+          <!-- Back leg crossing right -->
+          <path d="M100 156 Q116 170 124 184" fill="none" stroke="#3D2616" stroke-width="16" stroke-linecap="round"/>
+          <path d="M100 156 Q116 170 124 184" fill="none" stroke="#1D4ED8" stroke-width="9" stroke-linecap="round"/>
+          <!-- Front leg crossing left -->
+          <path d="M122 156 Q106 170 98 184" fill="none" stroke="#3D2616" stroke-width="16" stroke-linecap="round"/>
+          <path d="M122 156 Q106 170 98 184" fill="none" stroke="#2563EB" stroke-width="9" stroke-linecap="round"/>
+          <!-- Chunky brown work boots -->
+          <ellipse cx="95" cy="186" rx="13" ry="7.5" fill="#78350F" stroke="#3D2616" stroke-width="3.5"/>
+          <ellipse cx="127" cy="186" rx="13" ry="7.5" fill="#78350F" stroke="#3D2616" stroke-width="3.5"/>
+        </g>
+
+        <!-- Mechanic body & blue overalls -->
+        <ellipse cx="111" cy="138" rx="30" ry="30" fill="#D9945E" stroke="#3D2616" stroke-width="4"/>
+        <path d="M84 134 L138 134 Q140 166 111 168 Q82 166 84 134 Z" fill="#2563EB" stroke="#3D2616" stroke-width="3.8" stroke-linejoin="round"/>
+        <!-- Overall straps & golden buttons -->
+        <rect x="92" y="114" width="9" height="24" rx="4" fill="#2563EB" stroke="#3D2616" stroke-width="3"/>
+        <rect x="121" y="114" width="9" height="24" rx="4" fill="#2563EB" stroke="#3D2616" stroke-width="3"/>
+        <circle cx="96.5" cy="136" r="3.4" fill="#FACC15" stroke="#3D2616" stroke-width="2"/>
+        <circle cx="125.5" cy="136" r="3.4" fill="#FACC15" stroke="#3D2616" stroke-width="2"/>
+        <!-- Front overall pocket with tiny wrench peeking out -->
+        <rect x="101" y="144" width="20" height="14" rx="5" fill="#1D4ED8" stroke="#3D2616" stroke-width="2.6"/>
+
+        <!-- Left paw raised "Attends 1 seconde !" -->
+        <ellipse cx="77" cy="126" rx="12" ry="10" fill="#D9945E" stroke="#3D2616" stroke-width="3.8" transform="rotate(-24 77 126)"/>
+
+        <!-- Right paw clutching a big chunky cartoon TOILET PAPER ROLL with flapping ribbon! -->
+        <g transform="translate(132, 108)">
+          <!-- Flapping white paper ribbon tail -->
+          <path class="pipi-tp-tail" d="M24 22 Q36 30 30 48 L12 46 Q18 32 10 22 Z" fill="#FFFFFF" stroke="#3D2616" stroke-width="3" stroke-linejoin="round"/>
+          <line x1="15" y1="35" x2="29" y2="37" stroke="#CBD5E1" stroke-width="2" stroke-dasharray="3 3"/>
+          <!-- Toilet paper cylinder -->
+          <rect x="2" y="2" width="26" height="24" rx="5" fill="#FFFFFF" stroke="#3D2616" stroke-width="3.4"/>
+          <ellipse cx="15" cy="4" rx="13" ry="5" fill="#F8FAFC" stroke="#3D2616" stroke-width="3"/>
+          <ellipse cx="15" cy="4" rx="5" ry="2.2" fill="#CBD5E1" stroke="#3D2616" stroke-width="2"/>
+          <!-- Bear paw hugging the roll -->
+          <ellipse cx="6" cy="20" rx="11" ry="9" fill="#D9945E" stroke="#3D2616" stroke-width="3.6"/>
+        </g>
+
+        <!-- Bear ears -->
+        <circle cx="81" cy="56" r="13.5" fill="#C4824E" stroke="#3D2616" stroke-width="3.8"/>
+        <circle cx="81" cy="56" r="6" fill="#F4B6A1"/>
+        <circle cx="141" cy="56" r="13.5" fill="#C4824E" stroke="#3D2616" stroke-width="3.8"/>
+        <circle cx="141" cy="56" r="6" fill="#F4B6A1"/>
+
+        <!-- Bear head -->
+        <ellipse cx="111" cy="82" rx="36" ry="33" fill="#D9945E" stroke="#3D2616" stroke-width="4"/>
+
+        <!-- Blue mechanic cap tilted comically! -->
+        <g transform="rotate(-8 111 54)">
+          <path d="M80 58 C82 32 140 32 142 58 Z" fill="#0EA5E9" stroke="#3D2616" stroke-width="3.8" stroke-linejoin="round"/>
+          <path d="M76 58 Q112 52 152 60 Q146 66 112 63 Q82 62 76 58 Z" fill="#0369A1" stroke="#3D2616" stroke-width="3.4" stroke-linejoin="round"/>
+          <circle cx="111" cy="46" r="6.5" fill="#FDE047" stroke="#3D2616" stroke-width="2.4"/>
+        </g>
+
+        <!-- Rosy embarrassed cheeks -->
+        <ellipse cx="86" cy="89" rx="8" ry="5" fill="#FB7185" opacity="0.72"/>
+        <ellipse cx="136" cy="89" rx="8" ry="5" fill="#FB7185" opacity="0.72"/>
+
+        <!-- Wide comical "oups, ça presse !" eyes looking sideways toward the WC door! -->
+        <circle cx="96" cy="79" r="7" fill="#FFFFFF" stroke="#3D2616" stroke-width="3"/>
+        <circle cx="99" cy="79" r="3.4" fill="#3D2616"/>
+        <circle cx="100.5" cy="77.5" r="1.2" fill="#FFFFFF"/>
+        <circle cx="126" cy="79" r="7" fill="#FFFFFF" stroke="#3D2616" stroke-width="3"/>
+        <circle cx="129" cy="79" r="3.4" fill="#3D2616"/>
+        <circle cx="130.5" cy="77.5" r="1.2" fill="#FFFFFF"/>
+        <!-- Raised surprised eyebrows -->
+        <path d="M88 68 Q96 63 103 67" fill="none" stroke="#3D2616" stroke-width="3" stroke-linecap="round"/>
+        <path d="M119 67 Q126 63 134 68" fill="none" stroke="#3D2616" stroke-width="3" stroke-linecap="round"/>
+
+        <!-- Snout & comical squiggly "hihi oups !" mouth -->
+        <ellipse cx="111" cy="94" rx="16" ry="12" fill="#FDE6C4"/>
+        <ellipse cx="111" cy="89" rx="5.5" ry="3.8" fill="#3D2616"/>
+        <path d="M101 98 Q106 104 111 98 Q116 104 121 98" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+
+        <!-- Red mechanic bow-tie -->
+        <path d="M98 113 L111 118 L98 123 Z M124 113 L111 118 L124 123 Z" fill="#EF4444" stroke="#3D2616" stroke-width="2.8" stroke-linejoin="round"/>
+        <circle cx="111" cy="118" r="4" fill="#FACC15" stroke="#3D2616" stroke-width="2.2"/>
+      </g>
+    </svg>
+  `;
+}
+
+/**
  * Full Storybook Car Wash & Repair Bay Scenery SVG
  * Soft pastel low-contrast background so the vehicle remains 100% the bright hero!
  */
