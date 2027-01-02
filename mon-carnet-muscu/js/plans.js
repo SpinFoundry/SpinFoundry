@@ -9,8 +9,26 @@ export const KEYS = {
   THEME: 'spinfoundry_mcm_theme',
   ACCENT: 'spinfoundry_mcm_accent',
   TTS: 'spinfoundry_mcm_tts',
+  WATCH_MODE: 'spinfoundry_mcm_watch_mode',
   MIGRATED_UID: 'spinfoundry_mcm_migrated_uid'
 };
+
+export const LBS_TO_KG = 0.45359237;
+
+export function getExerciseWeightUnit(ex) {
+  return ex?.weightUnit === 'lbs' ? 'lbs' : 'kg';
+}
+
+export function getExerciseTareKg(ex) {
+  const t = Number(ex?.tareKg);
+  return Number.isFinite(t) && t > 0 ? t : 0;
+}
+
+export function convertRawWeightToKg(rawWeight, ex) {
+  const w = Number(rawWeight) || 0;
+  if (w <= 0) return 0;
+  return getExerciseWeightUnit(ex) === 'lbs' ? w * LBS_TO_KG : w;
+}
 
 export const ACCENTS = [
   { id: 'blue', label: 'Bleu', hex: '#3b82f6' },
@@ -324,7 +342,7 @@ export const MAX_SEC_BY_EXERCISE_ID = {
   m_12c_lsit: 30
 };
 
-export const CURRENT_PLAN_MIGRATION_VERSION = 9;
+export const CURRENT_PLAN_MIGRATION_VERSION = 10;
 
 export const DEFAULT_PLANS = {
   A: {
@@ -543,9 +561,10 @@ export const DEFAULT_PLANS = {
         priority: 'Socle',
         chain: 'tirage',
         sets: 3, repMin: 8, repMax: 10, restSec: 120,
+        weightUnit: 'lbs',
         isAssisted: true, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
-        cue: 'Tirer les coudes vers les hanches, poitrine sortie. Légère décompression lombaire.',
-        note: 'Contrepoids : '
+        cue: 'Tirer les coudes vers les hanches, poitrine sortie. Légère décompression lombaire. Pile graduée en lbs (conversion auto kg dans les stats).',
+        note: 'Contrepoids (lbs) : '
       },
       {
         id: 'b_assisted_dip',
@@ -555,16 +574,18 @@ export const DEFAULT_PLANS = {
         priority: 'Socle',
         chain: 'poussee',
         sets: 3, repMin: 8, repMax: 10, restSec: 120,
+        weightUnit: 'lbs',
         isAssisted: true, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
-        cue: 'Épaules : arrêter la descente à ~90° aux coudes, épaules basses et stables. Si l’épaule droite tiraille, basculez sur Convergente neutre.',
-        note: 'Contrepoids : ',
+        cue: 'Épaules : arrêter la descente à ~90° aux coudes, épaules basses et stables. Baisser le contrepoids (lbs) si > 12 reps. Si l’épaule droite tiraille, basculez sur Convergente neutre.',
+        note: 'Contrepoids (lbs) : ',
         variants: [
           {
             id: 'b_assisted_dip',
             label: 'Dips assistés',
             name: 'Dips assistés',
-            note: 'Contrepoids : ',
-            isAssisted: true
+            note: 'Contrepoids (lbs) : ',
+            isAssisted: true,
+            weightUnit: 'lbs'
           },
           {
             id: 'b_neutral_chest_press',
@@ -572,6 +593,7 @@ export const DEFAULT_PLANS = {
             name: 'Développé convergent prise neutre (machine)',
             note: 'Siège : ',
             isAssisted: false,
+            weightUnit: 'kg',
             cue: 'Alternative douce épaule droite : prise neutre (paumes face à face), coudes à ~45° du buste, omoplates fixées, zéro étirement forcé à l’arrière.'
           }
         ]
@@ -653,12 +675,12 @@ export const DEFAULT_PLANS = {
         name: 'Pec Deck / Butterfly (machine)',
         block: 'SUPERSET B6',
         stage: 'ÉTAPE 1 — SALLE MACHINES',
-        priority: 'Socle',
+        priority: 'Option',
         chain: 'poussee',
         sets: 3, repMin: 10, repMax: 15, restSec: 90,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
-        cue: 'Même machine que l’oiseau : basculez les bras devant, omoplates fixées, contrôle sur l’ouverture sans sur-étirer l’épaule droite.',
-        note: 'Siège : '
+        cue: 'Même machine que l’oiseau : RIR 2 contrôlé, zéro étirement forcé épaule droite. Optionnel/zappable les semaines à 2× Maison (pompes) pour éviter la surcharge antérieure.',
+        note: 'Optionnel · Siège : '
       },
       {
         id: 'b_zottman_curl',
@@ -1606,7 +1628,33 @@ export function hydratePlanDefaults(plans) {
     }
   };
 
-  // Incremental non-destructive migrations for already-migrated plans (v1..v8 -> v9)
+  const upgradeUnitsAndPecDeckOptionV10 = () => {
+    const listB = plans.B?.exercises;
+    if (Array.isArray(listB)) {
+      const pullup = listB.find((e) => e.id === 'b_assisted_pullup');
+      if (pullup && !pullup.weightUnit) {
+        pullup.weightUnit = 'lbs';
+      }
+      const dip = listB.find((e) => e.id === 'b_assisted_dip');
+      if (dip) {
+        if (!dip.weightUnit) dip.weightUnit = 'lbs';
+        if (Array.isArray(dip.variants)) {
+          dip.variants.forEach((v) => {
+            if (v.id === 'b_assisted_dip' && !v.weightUnit) v.weightUnit = 'lbs';
+            if (v.id === 'b_neutral_chest_press' && !v.weightUnit) v.weightUnit = 'kg';
+          });
+        }
+      }
+      const pecB = listB.find((e) => e.id === 'b_pec_deck');
+      if (pecB) {
+        pecB.priority = 'Option';
+        const defPecB = DEFAULT_PLANS.B.exercises.find((d) => d.id === 'b_pec_deck');
+        if (defPecB?.cue) pecB.cue = defPecB.cue;
+      }
+    }
+  };
+
+  // Incremental non-destructive migrations for already-migrated plans (v1..v9 -> v10)
   if (currentVer >= 1) {
     if (currentVer < 2) {
       const curThoracic = (plans.M?.exercises || []).find((e) => e.id === 'm_18_thoracic_ext');
@@ -1634,6 +1682,9 @@ export function hydratePlanDefaults(plans) {
     }
     if (currentVer < 9) {
       upgradeGymPecDeckAndHygieneV9();
+    }
+    if (currentVer < 10) {
+      upgradeUnitsAndPecDeckOptionV10();
     }
     plans.migrationVersion = CURRENT_PLAN_MIGRATION_VERSION;
     return;
@@ -1847,6 +1898,7 @@ export function hydratePlanDefaults(plans) {
   }
 
   upgradeGymPecDeckAndHygieneV9();
+  upgradeUnitsAndPecDeckOptionV10();
 
   // Re-run flag backfill for any newly inserted exercises & stamp migrationVersion
   ['A', 'B', 'M'].forEach((pKey) => {
@@ -2061,7 +2113,8 @@ export function formatPrevSetText(ex, prevSet, prevBpm = 0) {
   if (ex?.isBodyweight) {
     return `${prevSet.reps} reps`;
   }
-  return `${prevSet.weight_kg}×${prevSet.reps}`;
+  const unitSuffix = getExerciseWeightUnit(ex) === 'lbs' ? 'lb' : '';
+  return `${prevSet.weight_kg}${unitSuffix}×${prevSet.reps}`;
 }
 
 export function formatRest(sec) {
@@ -2077,7 +2130,7 @@ export const VARIANT_OVERRIDE_KEYS = [
   'chain', 'sets', 'repMin', 'repMax', 'defaultReps', 'defaultWeight',
   'restSec', 'maxSec', 'perSide', 'isAssisted', 'isTimed', 'isMinutes',
   'isBand', 'isBodyweight', 'hasWeight', 'fixedWeight', 'noProgress',
-  'isMaxTest', 'isStopwatch', 'keepInRush'
+  'isMaxTest', 'isStopwatch', 'keepInRush', 'weightUnit', 'tareKg'
 ];
 
 export function mergeExerciseVariant(ex, v) {

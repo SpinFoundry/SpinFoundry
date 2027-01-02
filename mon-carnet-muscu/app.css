@@ -2215,3 +2215,103 @@ body.has-timed-banner .og-main {
   margin-top: 2px;
   line-height: 1.35;
 }
+
+/* Workout Pause Banner & Clock Paused State */
+.workout-paused-banner {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#activeClock.is-paused {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+/* Soft Warmup Detection Chip */
+.warmup-hint-chip {
+  margin: 6px 0 4px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px dashed rgba(245, 158, 11, 0.48);
+  background: var(--warn-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+/* Collapsible Santé Accordions */
+details.health-accordion {
+  padding: 0;
+  overflow: hidden;
+}
+details.health-accordion > summary.health-acc-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 14px;
+  cursor: pointer;
+  user-select: none;
+}
+details.health-accordion > summary.health-acc-summary::-webkit-details-marker {
+  display: none;
+}
+.health-acc-chevron {
+  font-size: 14px;
+  color: var(--text-muted);
+  transition: transform 0.16s ease;
+  flex-shrink: 0;
+}
+details.health-accordion[open] > summary .health-acc-chevron {
+  transform: rotate(180deg);
+}
+.health-acc-body {
+  padding: 0 14px 14px;
+}
+
+/* 1-Tap Monthly Longevity Micro-Test */
+.longevity-quick-box {
+  padding: 10px 11px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: var(--accent-soft);
+}
+.longevity-quick-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.longevity-quick-input {
+  width: 82px;
+  text-align: center;
+  padding: 7px 8px;
+}
+.cardio-eff-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+

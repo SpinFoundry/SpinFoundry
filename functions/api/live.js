@@ -4,6 +4,7 @@ import { jsonResponse as baseJsonResponse, sanitizeUserId } from '../_shared/htt
 
 const STALE_STATE_MS = 6 * 60 * 60 * 1000; // 6h safety cutoff
 const STALE_CMD_MS = 2 * 60 * 1000; // 2 min command expiry
+const MAX_PENDING_CMDS = 5;
 let liveTableEnsured = false;
 
 function getUserId(request) {
@@ -59,8 +60,26 @@ async function ensureLiveTable(db) {
   liveTableEnsured = true;
 }
 
+function normalizePendingCommands(raw, nowMs) {
+  const parsed = parseJsonSafe(raw, null);
+  if (!parsed) return [];
+  const arr = Array.isArray(parsed) ? parsed : [parsed];
+  const seen = new Set();
+  const clean = [];
+  for (const cmd of arr) {
+    if (!cmd || typeof cmd !== 'object' || !cmd.id) continue;
+    const id = String(cmd.id).trim();
+    if (!id || seen.has(id)) continue;
+    const createdAt = Number(cmd.createdAt || 0);
+    if (createdAt > 0 && (nowMs - createdAt) > STALE_CMD_MS) continue;
+    seen.add(id);
+    clean.push(cmd);
+  }
+  return clean.slice(-MAX_PENDING_CMDS);
+}
+
 function readCleanRow(row, nowMs) {
-  if (!row) return { state: null, command: null };
+  if (!row) return { state: null, command: null, commands: [] };
   let state = parseJsonSafe(row.state_json, null);
   if (state && typeof state === 'object') {
     const upd = Number(state.updatedAt || row.updated_at || 0);
@@ -71,17 +90,8 @@ function readCleanRow(row, nowMs) {
     state = null;
   }
 
-  let command = parseJsonSafe(row.pending_cmd_json, null);
-  if (command && typeof command === 'object') {
-    const createdAt = Number(command.createdAt || 0);
-    if (!command.id || (createdAt > 0 && (nowMs - createdAt) > STALE_CMD_MS)) {
-      command = null;
-    }
-  } else {
-    command = null;
-  }
-
-  return { state, command };
+  const commands = normalizePendingCommands(row.pending_cmd_json, nowMs);
+  return { state, command: commands[0] || null, commands };
 }
 
 export async function onRequestOptions(context) {
@@ -108,8 +118,8 @@ export async function onRequestGet(context) {
       .first();
 
     const nowMs = Date.now();
-    const { state, command } = readCleanRow(row, nowMs);
-    return jsonResponse({ ok: true, serverNowMs: nowMs, state, command }, 200, context.request);
+    const { state, command, commands } = readCleanRow(row, nowMs);
+    return jsonResponse({ ok: true, serverNowMs: nowMs, state, command, commands }, 200, context.request);
   } catch (err) {
     return jsonResponse({ error: err.message }, 500, context.request);
   }
@@ -138,7 +148,7 @@ export async function onRequestPost(context) {
       .first();
     const current = readCleanRow(existing, nowMs);
 
-    // Case 1: Watch sends a lightweight command (complete_set / skip_rest)
+    // Case 1: Watch sends a lightweight command (complete_set / skip_rest) — appended to FIFO queue
     if (body && body.command && typeof body.command === 'object') {
       const cmd = body.command;
       const type = String(cmd.type || '').trim();
@@ -153,7 +163,11 @@ export async function onRequestPost(context) {
         sIdx: Number.isInteger(cmd.sIdx) ? cmd.sIdx : parseInt(cmd.sIdx, 10),
         createdAt: nowMs
       };
-      const cmdStr = JSON.stringify(normalizedCmd);
+      const nextQueue = current.commands
+        .filter((c) => c.id !== normalizedCmd.id)
+        .concat(normalizedCmd)
+        .slice(-MAX_PENDING_CMDS);
+      const cmdStr = JSON.stringify(nextQueue);
 
       await db.prepare(`
         INSERT INTO workout_live_state (user_id, state_json, pending_cmd_json, updated_at)
@@ -167,10 +181,10 @@ export async function onRequestPost(context) {
         existing?.updated_at || nowMs
       ).run();
 
-      return jsonResponse({ ok: true, serverNowMs: nowMs, command: normalizedCmd }, 200, context.request);
+      return jsonResponse({ ok: true, serverNowMs: nowMs, command: normalizedCmd, commands: nextQueue }, 200, context.request);
     }
 
-    // Case 2: PWA pushes live workout state (and optionally acknowledges a processed command)
+    // Case 2: PWA pushes live workout state (and optionally acknowledges processed command IDs)
     if (body && body.state && typeof body.state === 'object') {
       const statePayload = { ...body.state, updatedAt: nowMs };
       const stateStr = JSON.stringify(statePayload);
@@ -178,12 +192,19 @@ export async function onRequestPost(context) {
         return jsonResponse({ error: 'Live state payload too large' }, 413, context.request);
       }
 
-      const ackId = typeof body.ackCommandId === 'string' ? body.ackCommandId.trim() : '';
-      let nextCmd = current.command;
-      if (ackId && nextCmd && nextCmd.id === ackId) {
-        nextCmd = null;
+      const ackSet = new Set();
+      if (typeof body.ackCommandId === 'string' && body.ackCommandId.trim()) {
+        ackSet.add(body.ackCommandId.trim());
       }
-      const nextCmdStr = nextCmd ? JSON.stringify(nextCmd) : '';
+      if (Array.isArray(body.ackCommandIds)) {
+        body.ackCommandIds.forEach((id) => {
+          if (typeof id === 'string' && id.trim()) ackSet.add(id.trim());
+        });
+      }
+      const nextQueue = ackSet.size > 0
+        ? current.commands.filter((c) => !ackSet.has(c.id))
+        : current.commands;
+      const nextCmdStr = nextQueue.length > 0 ? JSON.stringify(nextQueue) : '';
 
       await db.prepare(`
         INSERT INTO workout_live_state (user_id, state_json, pending_cmd_json, updated_at)
@@ -194,7 +215,7 @@ export async function onRequestPost(context) {
           updated_at = excluded.updated_at
       `).bind(userId, stateStr, nextCmdStr, nowMs).run();
 
-      return jsonResponse({ ok: true, serverNowMs: nowMs, command: nextCmd }, 200, context.request);
+      return jsonResponse({ ok: true, serverNowMs: nowMs, command: nextQueue[0] || null, commands: nextQueue }, 200, context.request);
     }
 
     return jsonResponse({ error: 'Missing state or command payload' }, 400, context.request);

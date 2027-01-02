@@ -1,14 +1,11 @@
 import {
   KEYS,
-  ACCENTS,
   CHAIN_LABELS,
   BAND_LEVELS,
   DEFAULT_PLANS,
   BUREAU_PAUSE_ROUTINE,
   CARDIO_LIBRE_CATALOG,
   LONGEVITY_TESTS_CATALOG,
-  PERF_TESTS_CATALOG,
-  PERF_TEST_IDS,
   cloneDefaultPlans,
   getCanonicalExerciseKey,
   hydratePlanDefaults,
@@ -17,49 +14,33 @@ import {
   normalizeSetRecord,
   parseSessionMeta,
   generateUid,
-  getLocalDateKey,
   formatDuration,
   formatMinutes,
   formatDateFr,
-  formatTimeFr,
   formatTargetRange,
   getBandInfo,
   formatBandLabel,
-  getCardioSetBpm,
   formatCardioSummary,
   formatPrevSetText,
   formatRest,
+  getExerciseWeightUnit,
+  getExerciseTareKg,
   VARIANT_OVERRIDE_KEYS,
   mergeExerciseVariant,
   pickInitialVariant,
-  findPlanExercise,
-  getAllConfiguredExercises,
-  getLibraryCatalog
+  findPlanExercise
 } from './js/plans.js';
 
 import {
-  estimate1RM,
-  getPeriodCutoff,
   getSetTonnage,
-  getExerciseSessionHistory,
-  analyzeExerciseProgression,
+  detectSuspectedWarmupSetIndex,
   getPreviousExerciseData,
-  computeChronologicalSessionInsights,
-  computeHistoryPulse,
   computeCardioStatus,
-  computeWeeklyGoals,
-  computeTimeSeriesBuckets,
-  computeWeekdayDistribution,
   buildOverloadContext,
   computeExerciseOverloadAlert,
   computeCrossSessionRecoveryAlert,
-  computeMonthlyReport,
   formatMonthlyReportText,
-  setUserBodyweightKg,
-  evaluateLongevitySnapshot,
-  computePerformanceTestsSummary,
-  computeSymmetrySummary,
-  computeAnatomyMapData
+  setUserBodyweightKg
 } from './js/engine.js';
 
 import {
@@ -91,19 +72,18 @@ import {
   postSessionPayload,
   postPlanConfigPayload,
   deleteSessionRemote,
-  postLiveState,
-  fetchLiveState,
   syncCloudState
 } from './js/sync.js';
 
 import {
-  buildRingTileHtml,
-  buildDonutHtml,
-  buildWeekdaysSvgHtml,
-  buildMuscleRadarSvg,
-  buildAnatomyBodySvg,
-  buildPerformanceTestsHtml
-} from './js/charts.js';
+  downloadJsonBackup,
+  mergeJsonBackupIntoState
+} from './js/backup.js';
+
+import { createLiveBridge } from './js/live-bridge.js';
+import { createPlanView } from './js/views/plan-view.js';
+import { createHistoryView } from './js/views/history-view.js';
+import { createStatsView } from './js/views/stats-view.js';
 
 import {
   isWebBluetoothSupported,
@@ -178,10 +158,6 @@ import {
   let wakeLockSentinel = null;
   let wakeLockWanted = true;
   let deferredInstallPrompt = null;
-  let livePushTimeout = null;
-  let livePollInterval = null;
-  let livePollBusy = false;
-  let lastProcessedWatchCmdId = '';
   let lastRestTotalSec = 0;
 
   /* ═══════════════════════════════════════════════
@@ -246,8 +222,7 @@ import {
   }
 
   function triggerJsonBackupExport() {
-    const payload = JSON.stringify({
-      exportedAt: new Date().toISOString(),
+    downloadJsonBackup({
       theme,
       accent,
       bodyweightKg,
@@ -256,14 +231,7 @@ import {
       plans,
       sessions,
       allSets
-    }, null, 2);
-    const blob = new Blob([payload], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mon-carnet-muscu-${getLocalDateKey(new Date())}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    });
   }
 
   function saveLocalCache(bumpEpoch = false) {
@@ -333,11 +301,15 @@ import {
       if (wEx.isStopwatch === undefined && pEx?.isStopwatch) wEx.isStopwatch = true;
       if (wEx.keepInRush === undefined && (pEx?.keepInRush || parentEx?.keepInRush)) wEx.keepInRush = true;
       if (wEx.autoRotateVariants === undefined && parentEx?.autoRotateVariants) wEx.autoRotateVariants = true;
-      if (wEx.sym === undefined) wEx.sym = 'eq';
+      if (wEx.weightUnit === undefined && pEx?.weightUnit) wEx.weightUnit = pEx.weightUnit;
+      if (wEx.tareKg === undefined && pEx?.tareKg) wEx.tareKg = pEx.tareKg;
+      if (wEx.sym === undefined) wEx.sym = null;
       if (wEx.altPair === undefined && parentEx?.altPair) {
         wEx.altPair = JSON.parse(JSON.stringify(parentEx.altPair));
       }
     });
+    if (workout.paused === undefined) workout.paused = false;
+    if (workout.pausedMs === undefined) workout.pausedMs = 0;
   }
 
   function loadLocalCache(username = currentUsername) {
@@ -381,228 +353,134 @@ import {
   }
 
   /* ═══════════════════════════════════════════════
-     2b. LIVE WATCH MIRROR BRIDGE (/api/live)
+     2b. LIVE WATCH MIRROR BRIDGE (/api/live) & MODULAR VIEWS
      ═══════════════════════════════════════════════ */
-  function formatWatchTargetLabel(ex, s) {
-    if (!ex || !s) return '';
-    const repsNum = parseInt(s.reps, 10) || ex.repMin || 0;
-    const wNum = parseFloat(s.weight_kg);
-    const hasW = !Number.isNaN(wNum) && wNum > 0;
-    const wStr = hasW ? (Number.isInteger(wNum) ? String(wNum) : wNum.toFixed(1)) : '';
-    const side = ex.perSide ? ' /côté' : '';
-
-    if (ex.isMinutes || ex.isCardio) {
-      return `${repsNum} min${hasW ? ` · ${Math.round(wNum)} W` : ''}`;
+  function updateWatchModeButtons() {
+    const on = liveBridge.isEnabled();
+    const heroBtn = $('btnWatchMode');
+    if (heroBtn) {
+      heroBtn.textContent = on ? '⌚ Montre ON' : '⌚ Montre OFF';
+      heroBtn.classList.toggle('og-btn-primary', on);
     }
-    if (ex.isTimed && ex.hasWeight) {
-      return `${hasW ? `${wStr} kg · ` : ''}${repsNum} s${side}`;
+    const setBtn = $('btnWatchModeSettings');
+    if (setBtn) {
+      setBtn.textContent = on ? '⌚ ON' : '⌚ OFF';
+      setBtn.classList.toggle('og-btn-primary', on);
     }
-    if (ex.isTimed) {
-      return `${repsNum} s${side}`;
-    }
-    if (ex.isBand) {
-      const b = getBandInfo(wNum || 1);
-      return `${b ? `Bande ${b.label}` : 'Élastique'} × ${repsNum}`;
-    }
-    if (ex.isAssisted) {
-      return hasW ? `-${wStr} kg × ${repsNum}` : `Assisté × ${repsNum}`;
-    }
-    if (ex.isBodyweight) {
-      return `PDC × ${repsNum}${side}`;
-    }
-    return hasW ? `${wStr} kg × ${repsNum}${side}` : `${repsNum} reps${side}`;
   }
 
-  function pickOrderedUncheckedQueue() {
-    if (!activeWorkout || !Array.isArray(activeWorkout.exercises)) return [];
-    const queue = [];
-    const groups = getActiveExerciseGroups();
-    for (const grp of groups) {
-      const activeIndices = grp.indices.filter((i) => !activeWorkout.exercises[i]?.skipped);
-      if (!activeIndices.length) continue;
-
-      if (activeIndices.length === 1) {
-        const exIdx = activeIndices[0];
-        const ex = activeWorkout.exercises[exIdx];
-        let workNum = 0;
-        const totalWork = ex.sets.filter((st) => !st.warmup).length || ex.sets.length;
-        ex.sets.forEach((st, sIdx) => {
-          if (!st.warmup) workNum++;
-          if (!st.done) {
-            queue.push({ exIdx, sIdx, ex, s: st, setNumber: st.warmup ? 0 : workNum, totalExSets: totalWork });
-          }
-        });
-      } else {
-        // Interleave superset exercises round-by-round (warmups first, then round 1, round 2...)
-        const maxSets = Math.max(...activeIndices.map((i) => activeWorkout.exercises[i].sets.length));
-        for (let slot = 0; slot < maxSets; slot++) {
-          for (const exIdx of activeIndices) {
-            const ex = activeWorkout.exercises[exIdx];
-            const st = ex.sets[slot];
-            if (!st || st.done) continue;
-            const totalWork = ex.sets.filter((x) => !x.warmup).length || ex.sets.length;
-            const workNum = ex.sets.slice(0, slot + 1).filter((x) => !x.warmup).length;
-            queue.push({ exIdx, sIdx: slot, ex, s: st, setNumber: st.warmup ? 0 : workNum, totalExSets: totalWork });
-          }
-        }
+  const liveBridge = createLiveBridge({
+    getUsername: () => currentUsername,
+    getPinHash: () => currentPinHash,
+    getActiveWorkout: () => activeWorkout,
+    getActiveTimedSet: () => activeTimedSet,
+    getRestEndTime: () => restEndTime,
+    getLastRestTotalSec: () => lastRestTotalSec,
+    getActiveExerciseGroups: () => getActiveExerciseGroups(),
+    onCompleteSetFromWatch: (exIdx, sIdx) => {
+      if (!activeWorkout) return;
+      const ex = activeWorkout.exercises[exIdx];
+      const s = ex?.sets[sIdx];
+      if (!ex || !s || s.done) return;
+      s.done = true;
+      s.completed_at = new Date().toISOString();
+      if (activeTimedSet && activeTimedSet.exIdx === exIdx && activeTimedSet.sIdx === sIdx) {
+        stopTimedSet(true);
       }
-    }
-    return queue;
-  }
-
-  function buildLiveMirrorPayload() {
-    if (!activeWorkout) {
-      return { active: false, updatedAt: Date.now() };
-    }
-
-    let totalSets = 0;
-    let doneSets = 0;
-    activeWorkout.exercises.forEach((ex) => {
-      if (ex.skipped) return;
-      const isOpt = ex.priority === 'Option';
-      ex.sets.forEach((st) => {
-        if (st.warmup) return;
-        if (!isOpt || st.done) totalSets++;
-        if (st.done) doneSets++;
-      });
-    });
-
-    const queue = pickOrderedUncheckedQueue();
-    const cur = queue[0] || null;
-    const nxt = queue[1] || null;
-    const planLabel = activeWorkout.planKey === 'M'
-      ? (activeWorkout.rushMode ? 'Maison Rush' : 'Maison')
-      : `Séance ${activeWorkout.planKey}`;
-
-    let nextLabel = 'Fin de séance';
-    if (nxt) {
-      if (cur && nxt.exIdx === cur.exIdx) {
-        nextLabel = `S${nxt.setNumber}/${nxt.totalExSets} · ${formatWatchTargetLabel(nxt.ex, nxt.s)}`;
-      } else {
-        nextLabel = `Suite : ${nxt.ex.name}`;
-      }
-    }
-
-    let timed = null;
-    if (activeTimedSet && !activeTimedSet.standalone) {
-      const step = activeTimedSet.steps?.[activeTimedSet.stepIndex];
-      timed = {
-        badge: step?.badge || 'CHRONO',
-        name: activeTimedSet.name || '',
-        sub: step?.sub || '',
-        endAtMs: Number.isFinite(activeTimedSet.phaseEndTime) ? activeTimedSet.phaseEndTime : 0,
-        totalSec: Math.max(1, Number(step?.sec) || 30),
-        paused: Boolean(activeTimedSet.paused),
-        pausedRemMs: Number(activeTimedSet.pausedRemainingMs) || 0,
-        isStopwatch: Boolean(activeTimedSet.isStopwatch && step?.kind === 'stopwatch'),
-        stopwatchStartMs: Number(activeTimedSet.stopwatchStartTime) || 0
-      };
-    }
-
-    return {
-      active: true,
-      workoutId: activeWorkout.id,
-      planKey: activeWorkout.planKey,
-      planLabel,
-      doneSets,
-      totalSets,
-      allDone: !cur,
-      exIdx: cur ? cur.exIdx : -1,
-      sIdx: cur ? cur.sIdx : -1,
-      exerciseName: cur ? cur.ex.name : 'Séance terminée !',
-      block: cur ? (cur.ex.block || '') : '',
-      setNumber: cur ? cur.setNumber : 0,
-      totalExSets: cur ? cur.totalExSets : 0,
-      isWarmup: cur ? Boolean(cur.s.warmup) : false,
-      targetLabel: cur ? formatWatchTargetLabel(cur.ex, cur.s) : `${doneSets} séries validées`,
-      prevText: cur ? (cur.s.prevText || '') : '',
-      restEndAtMs: restEndTime > Date.now() ? restEndTime : 0,
-      restTotalSec: lastRestTotalSec || (cur ? (Number(cur.ex.restSec) || 90) : 90),
-      nextLabel,
-      timed,
-      updatedAt: Date.now()
-    };
-  }
-
-  function processWatchCommand(cmd) {
-    if (!cmd || !cmd.id || cmd.id === lastProcessedWatchCmdId) return;
-    if (!activeWorkout) return;
-    if (cmd.workoutId && cmd.workoutId !== activeWorkout.id) return;
-
-    lastProcessedWatchCmdId = cmd.id;
-
-    if (cmd.type === 'complete_set') {
-      const ex = activeWorkout.exercises[cmd.exIdx];
-      const s = ex?.sets[cmd.sIdx];
-      if (ex && s && !s.done) {
-        s.done = true;
-        s.completed_at = new Date().toISOString();
-        if (activeTimedSet && activeTimedSet.exIdx === cmd.exIdx && activeTimedSet.sIdx === cmd.sIdx) {
-          stopTimedSet(true);
-        }
-        if (isExerciseCompleted(ex)) ex.forceExpanded = false;
-        saveActiveWorkoutStorage(activeWorkout, currentUsername);
-        renderActiveWorkout();
-        handlePostSetChecked(cmd.exIdx, cmd.sIdx);
-        showToast(`⌚ Série validée : ${ex.name}`);
-      }
-      scheduleLivePush(true, cmd.id);
-      return;
-    }
-
-    if (cmd.type === 'skip_rest') {
+      if (isExerciseCompleted(ex)) ex.forceExpanded = false;
+      saveActiveWorkout();
+      renderActiveWorkout();
+      handlePostSetChecked(exIdx, sIdx);
+      showToast(`⌚ Série validée : ${ex.name}`);
+    },
+    onSkipRestFromWatch: () => {
       stopRestTimer();
       showToast('⌚ Repos passé depuis la montre');
-      scheduleLivePush(true, cmd.id);
+    },
+    onWatchModeChanged: () => {
+      updateWatchModeButtons();
     }
-  }
+  });
 
-  function scheduleLivePush(immediate = false, ackCommandId = '') {
-    if (!navigator.onLine) return;
-    clearTimeout(livePushTimeout);
-    const run = async () => {
-      if (!navigator.onLine) return;
-      const uid = getEffectiveUserId(currentUsername);
-      const payload = buildLiveMirrorPayload();
-      try {
-        const res = await postLiveState(uid, payload, currentPinHash, ackCommandId);
-        if (res?.command && !ackCommandId) {
-          processWatchCommand(res.command);
-        }
-      } catch (_) {}
-    };
-    if (immediate) {
-      run();
-    } else {
-      livePushTimeout = setTimeout(run, 250);
-    }
-  }
-
-  async function pollWatchCommands() {
-    if (!activeWorkout || !navigator.onLine || livePollBusy) return;
-    livePollBusy = true;
-    try {
-      const uid = getEffectiveUserId(currentUsername);
-      const res = await fetchLiveState(uid, currentPinHash);
-      if (res?.command) {
-        processWatchCommand(res.command);
-      }
-    } catch (_) {
-    } finally {
-      livePollBusy = false;
-    }
+  function scheduleLivePush(immediate = false, ackCommandIds = []) {
+    liveBridge.schedulePush(immediate, ackCommandIds);
   }
 
   function syncLiveBridgeLifecycle() {
-    if (activeWorkout) {
-      if (!livePollInterval) {
-        livePollInterval = setInterval(pollWatchCommands, 2500);
-      }
-    } else if (livePollInterval) {
-      clearInterval(livePollInterval);
-      livePollInterval = null;
-    }
+    liveBridge.syncLifecycle();
   }
+
+  const planView = createPlanView({
+    $,
+    escapeHtml,
+    getState: () => ({ plans, currentPlanTab, editingVariants, activeWorkout }),
+    setEditingVariants: (next) => { editingVariants = next; }
+  });
+
+  const historyView = createHistoryView({
+    $,
+    escapeHtml,
+    isCardioExercise,
+    getState: () => ({
+      plans,
+      sessions,
+      allSets,
+      accent,
+      historyFilter,
+      historyVisibleLimit,
+      expandedHistoryIds,
+      editSessionState
+    }),
+    setEditSessionState: (next) => { editSessionState = next; },
+    onSessionEdited: async (sessionId, sessIdx, updatedSess, updatedSets) => {
+      sessions[sessIdx] = updatedSess;
+      allSets = allSets.filter((st) => st.session_id !== sessionId).concat(updatedSets);
+      if (!pendingUpserts.includes(sessionId)) pendingUpserts.push(sessionId);
+      normalizeStoreRecords();
+      saveLocalCache();
+      editSessionState = null;
+      $('modalEditSession').classList.add('hidden');
+      renderHistoryView();
+      const ok = await pushSessionToCloud(updatedSess, updatedSets);
+      if (ok) {
+        pendingUpserts = pendingUpserts.filter((id) => id !== sessionId);
+        saveLocalCache();
+      }
+      showToast(ok ? 'Séance mise à jour et synchronisée D1' : 'Séance mise à jour localement');
+    }
+  });
+
+  const statsView = createStatsView({
+    $,
+    escapeHtml,
+    isCardioExercise,
+    getState: () => ({
+      plans,
+      sessions,
+      allSets,
+      statsSubTab,
+      statsScope,
+      statsPeriod,
+      statsMetric,
+      statsCardioMetric,
+      statsOverviewGran,
+      statsOverviewMetric,
+      statsMonthOffset,
+      anatomyMode,
+      selectedAnatomyRegion,
+      selectedOverviewIdx,
+      selectedHeatmapDate,
+      selectedChartPointIdx,
+      selectedStatsExoId,
+      bodyweightKg,
+      longevityTests
+    }),
+    setState: (patch) => {
+      if ('selectedStatsExoId' in patch) selectedStatsExoId = patch.selectedStatsExoId;
+      if ('selectedChartPointIdx' in patch) selectedChartPointIdx = patch.selectedChartPointIdx;
+      if ('selectedOverviewIdx' in patch) selectedOverviewIdx = patch.selectedOverviewIdx;
+    }
+  });
 
   function setSyncStatus(state, labelText) {
     $('syncDot').className = 'sync-dot ' + state;
@@ -1107,6 +985,8 @@ import {
         isStopwatch: Boolean(resolved.isStopwatch),
         keepInRush: Boolean(ex.keepInRush),
         perSide: Boolean(resolved.perSide),
+        weightUnit: getExerciseWeightUnit(resolved),
+        tareKg: getExerciseTareKg(resolved),
         phases: Array.isArray(ex.phases) ? JSON.parse(JSON.stringify(ex.phases)) : null,
         altPair: ex.altPair ? JSON.parse(JSON.stringify(ex.altPair)) : null,
         autoRotateVariants: Boolean(ex.autoRotateVariants),
@@ -1117,7 +997,7 @@ import {
         variants: hasVariants ? JSON.parse(JSON.stringify(ex.variants)) : null,
         advice: prev.advice,
         feel: 'clean',
-        sym: 'eq',
+        sym: null,
         progressionApplied: false,
         cueOpen: false,
         skipped: rushMode && ex.priority === 'Option' && !ex.keepInRush,
@@ -1134,6 +1014,10 @@ import {
       warmup: plan.warmup,
       warmupDone: false,
       restEndTime: 0,
+      paused: false,
+      pausedAt: null,
+      pausedMs: 0,
+      pausedRestRemMs: 0,
       started_at: new Date().toISOString(),
       exercises: workoutExercises
     };
@@ -1251,7 +1135,8 @@ import {
     if (ex.isBand) {
       return `${doneSets.length}×${rStr} • ${formatBandLabel(bestW, true)}`;
     }
-    return `${doneSets.length}×${rStr} @ ${bestW} kg${ex.isAssisted ? ' (contrepoids)' : ''}`;
+    const unit = getExerciseWeightUnit(ex);
+    return `${doneSets.length}×${rStr} @ ${bestW} ${unit}${ex.isAssisted ? ' (contrepoids)' : ''}`;
   }
 
   function getTimedButtonLabel(ex, repsVal) {
@@ -1301,11 +1186,17 @@ import {
     const restStr = formatRest(ex.restSec);
     const isBw = Boolean(ex.isBodyweight);
     const gridModeClass = isBw ? 'bodyweight-mode' : (ex.isTimed ? 'timed-mode' : '');
+    const exUnit = getExerciseWeightUnit(ex);
+    const exTare = getExerciseTareKg(ex);
     const colWeightLabel = ex.isStopwatch
       ? 'Chrono'
       : (ex.isTimed
-          ? (ex.hasWeight ? 'Chrono / kg' : 'Minuteur')
-          : (ex.isBand ? 'Élastique' : (ex.isAssisted ? 'Contrepoids' : 'Charge (kg)')));
+          ? (ex.hasWeight ? `Chrono / ${exUnit}` : 'Minuteur')
+          : (ex.isBand
+              ? 'Élastique'
+              : (ex.isAssisted
+                  ? `Contrepoids (${exUnit})`
+                  : (exTare > 0 ? `Charge (${exUnit} +${exTare})` : `Charge (${exUnit})`))));
     const colRepLabel = ex.isMinutes ? 'Durée (min)' : (ex.isTimed ? 'Durée (s)' : 'Reps');
     const stepDelta = ex.isMinutes ? 1 : (ex.isTimed ? 5 : 1);
 
@@ -1492,7 +1383,7 @@ import {
         } else {
           thirdColHtml = `<input type="number" step="0.5" min="0" inputmode="decimal"
               class="og-input og-input-num"
-              placeholder="kg"
+              placeholder="${exUnit}"
               value="${escapeHtml(s.weight_kg)}"
               data-ex="${exIdx}" data-set="${sIdx}" data-field="weight_kg">`;
         }
@@ -1616,9 +1507,22 @@ import {
     const feelCls = curFeel === 'pain' ? 'feel-pain' : (curFeel === 'hard' ? 'feel-hard' : '');
 
     const showSymPill = Boolean(ex.perSide && !ex.isMinutes && !ex.noProgress);
-    const curSym = ex.sym || 'eq';
-    const symLabel = curSym === 'r_weak' ? '⇄ D < G' : (curSym === 'l_weak' ? '⇄ G < D' : '⇄ G = D');
-    const symCls = curSym !== 'eq' ? 'sym-asym' : '';
+    const curSym = ex.sym || null;
+    const symLabel = curSym === 'r_weak'
+      ? '⇄ D < G'
+      : (curSym === 'l_weak' ? '⇄ G < D' : (curSym === 'eq' ? '✓ G = D' : '⇄ Symétrie'));
+    const symCls = (curSym === 'r_weak' || curSym === 'l_weak') ? 'sym-asym' : '';
+
+    const suspectedWarmupIdx = !ex.warmupHintDismissed ? detectSuspectedWarmupSetIndex(ex) : -1;
+    const warmupHintHtml = suspectedWarmupIdx === 0
+      ? `<div class="warmup-hint-chip" role="status">
+          <span>🔥 Série 1 légère &amp; longue : marquer en échauffement (W) ?</span>
+          <div class="flex-row" style="gap:4px;flex-shrink:0;">
+            <button type="button" class="og-btn og-btn-xs og-btn-primary" data-mark-s1-warmup="${exIdx}">Marquer W</button>
+            <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-dismiss-s1-warmup="${exIdx}">Ignorer</button>
+          </div>
+        </div>`
+      : '';
 
     const noteBlockHtml = isMaisonPlan
       ? (ex.note ? `<div class="note-readonly-line">${escapeHtml(ex.note)}</div>` : '')
@@ -1656,6 +1560,7 @@ import {
         <div>OK</div>
       </div>
       <div>${setsHtml}</div>
+      ${warmupHintHtml}
 
       <div class="flex-between flex-wrap" style="margin-top:6px;gap:6px;">
         <div class="flex-row flex-wrap" style="gap:4px;">
@@ -1706,6 +1611,14 @@ import {
       rushBtn.textContent = activeWorkout.rushMode ? '⚡ Rush ON' : '⚡ Rush';
     }
     updateTtsToggleButton();
+    updateWatchModeButtons();
+    const pauseBtn = $('btnPauseWorkout');
+    if (pauseBtn) {
+      pauseBtn.textContent = activeWorkout.paused ? '▶ Reprendre' : '⏸ Pause';
+      pauseBtn.classList.toggle('og-btn-primary', Boolean(activeWorkout.paused));
+    }
+    $('activeClock')?.classList.toggle('is-paused', Boolean(activeWorkout.paused));
+    $('workoutPausedBanner')?.classList.toggle('hidden', !activeWorkout.paused);
 
     const cardioStatus = !isMaison ? computeCardioStatus(sessions, allSets, plans) : null;
     const overloadCtx = buildOverloadContext(sessions, allSets, plans);
@@ -1815,15 +1728,68 @@ import {
     $('activeProgressFill').style.width = pct + '%';
   }
 
+  function getActiveWorkoutElapsedSec(workout, nowMs = Date.now()) {
+    if (!workout || !workout.started_at) return 0;
+    const startedMs = new Date(workout.started_at).getTime();
+    if (Number.isNaN(startedMs)) return 0;
+    const pausedAccum = Number(workout.pausedMs) || 0;
+    const currentPause = workout.paused && workout.pausedAt ? Math.max(0, nowMs - Number(workout.pausedAt)) : 0;
+    return Math.max(0, Math.floor((nowMs - startedMs - pausedAccum - currentPause) / 1000));
+  }
+
   function startWorkoutClock() {
     clearInterval(workoutClockInterval);
     const tick = () => {
       if (!activeWorkout) return;
-      const elapsed = Math.floor((Date.now() - new Date(activeWorkout.started_at).getTime()) / 1000);
-      $('activeClock').textContent = formatDuration(elapsed);
+      const elapsed = getActiveWorkoutElapsedSec(activeWorkout);
+      const clockEl = $('activeClock');
+      if (clockEl) {
+        clockEl.textContent = activeWorkout.paused ? `⏸ ${formatDuration(elapsed)}` : formatDuration(elapsed);
+        clockEl.classList.toggle('is-paused', Boolean(activeWorkout.paused));
+      }
     };
     tick();
     workoutClockInterval = setInterval(tick, 1000);
+  }
+
+  function toggleWorkoutPause() {
+    if (!activeWorkout) return;
+    const now = Date.now();
+    if (!activeWorkout.paused) {
+      activeWorkout.paused = true;
+      activeWorkout.pausedAt = now;
+      if (restEndTime > now) {
+        activeWorkout.pausedRestRemMs = Math.max(0, restEndTime - now);
+        clearInterval(restTimerInterval);
+        restTimerInterval = null;
+        restEndTime = 0;
+        activeWorkout.restEndTime = 0;
+        renderRestTimer();
+      } else {
+        activeWorkout.pausedRestRemMs = 0;
+      }
+      if (activeTimedSet && !activeTimedSet.paused) {
+        toggleTimedPause();
+      }
+      saveActiveWorkout();
+      renderActiveWorkout();
+      startWorkoutClock();
+      showToast('⏸ Séance mise en pause');
+    } else {
+      const pauseDelta = activeWorkout.pausedAt ? Math.max(0, now - Number(activeWorkout.pausedAt)) : 0;
+      activeWorkout.pausedMs = (Number(activeWorkout.pausedMs) || 0) + pauseDelta;
+      activeWorkout.paused = false;
+      activeWorkout.pausedAt = null;
+      const remRestMs = Number(activeWorkout.pausedRestRemMs) || 0;
+      activeWorkout.pausedRestRemMs = 0;
+      saveActiveWorkout();
+      if (remRestMs >= 1000) {
+        startRestTimer(Math.ceil(remRestMs / 1000));
+      }
+      renderActiveWorkout();
+      startWorkoutClock();
+      showToast('▶ Séance reprise');
+    }
   }
 
   /* Timestamp-based Lock-Screen-Proof Rest Timer */
@@ -2523,7 +2489,7 @@ import {
 
   function openFinishModal() {
     if (!activeWorkout) return;
-    const durationSec = Math.max(60, Math.floor((Date.now() - new Date(activeWorkout.started_at).getTime()) / 1000));
+    const durationSec = Math.max(60, getActiveWorkoutElapsedSec(activeWorkout));
     const isMaison = activeWorkout.planKey === 'M';
     let doneSets = 0;
     let tonnage = 0;
@@ -2563,7 +2529,7 @@ import {
   async function confirmFinishWorkout() {
     if (!activeWorkout) return;
     const endedAt = new Date().toISOString();
-    const durationSeconds = Math.max(60, Math.floor((Date.now() - new Date(activeWorkout.started_at).getTime()) / 1000));
+    const durationSeconds = Math.max(60, getActiveWorkoutElapsedSec(activeWorkout));
 
     const setsToSave = [];
     const cardioBpmMap = {};
@@ -2696,457 +2662,22 @@ import {
   /* ═══════════════════════════════════════════════
      6. PROGRAMME EDITOR (PLAN A / B / MAISON)
      ═══════════════════════════════════════════════ */
-  function renderPlanView() {
-    document.querySelectorAll('[data-plan-tab]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.planTab === currentPlanTab);
-    });
-
-    const plan = plans[currentPlanTab];
-    if (!plan) return;
-
-    $('planMetaCard').innerHTML = `
-      <div class="og-label-sm">Échauffement (${escapeHtml(plan.shortName)})</div>
-      <p class="og-muted" style="margin:4px 0 0;font-size:12.5px;">${escapeHtml(plan.warmup)}</p>
-    `;
-
-    const list = $('planExercisesList');
-    if (!plan.exercises.length) {
-      list.innerHTML = `<div class="og-card"><p class="og-muted">Aucun exercice dans cette séance.</p></div>`;
-      return;
-    }
-
-    list.innerHTML = plan.exercises.map((ex, idx) => `
-      <article class="og-card">
-        <div class="flex-between" style="align-items:flex-start;">
-          <div style="min-width:0;">
-            <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:4px;">
-              <span class="og-badge og-badge-accent">${escapeHtml(ex.block || 'BLOC')}</span>
-              <span class="og-badge chain-${escapeHtml(ex.chain)}">${escapeHtml(CHAIN_LABELS[ex.chain] || ex.chain)}</span>
-              <span class="og-badge">${escapeHtml(ex.priority)}</span>
-              ${ex.isAssisted ? '<span class="og-badge">Contrepoids</span>' : ''}
-              ${ex.isBand ? '<span class="og-badge">Élastique</span>' : ''}
-              ${ex.isBodyweight ? '<span class="og-badge">Poids du corps</span>' : ''}
-              ${ex.isMinutes ? '<span class="og-badge">Durée (min)</span>' : ''}
-              ${ex.hasWeight ? '<span class="og-badge">Charge + durée</span>' : ''}
-              ${ex.rotatedFromLabel ? `<span class="og-badge og-badge-alt" title="Variante pré-sélectionnée en rotation automatique">🔄 Rotation (préc. ${escapeHtml(ex.rotatedFromLabel)})</span>` : ''}
-        ${ex.altPair ? `<span class="og-badge og-badge-alt">${escapeHtml(ex.altPair.label)}</span>` : ''}
-              ${Array.isArray(ex.variants) && ex.variants.length > 1 ? `<span class="og-badge ${ex.autoRotateVariants ? 'og-badge-alt' : ''}">${ex.autoRotateVariants ? '🔄 ' : ''}${ex.variants.length} variantes : ${escapeHtml(ex.variants.map((v) => v.label).join(' · '))}</span>` : ''}
-            </div>
-            <div style="font-size:15px;font-weight:700;">${escapeHtml(ex.name)}</div>
-            <div class="og-label-sm" style="margin-top:3px;">
-              ${escapeHtml(formatTargetRange(ex))}${Number(ex.restSec) > 0 ? ` • Repos ${escapeHtml(formatRest(ex.restSec))}` : ''} • ${escapeHtml(ex.note || 'Sans note')}
-            </div>
-          </div>
-          <div class="flex-row" style="gap:4px;flex-shrink:0;">
-            <button type="button" class="og-btn og-btn-xs" data-move-exo="${idx}:-1" ${idx === 0 ? 'disabled' : ''} title="Monter">↑</button>
-            <button type="button" class="og-btn og-btn-xs" data-move-exo="${idx}:1" ${idx === plan.exercises.length - 1 ? 'disabled' : ''} title="Descendre">↓</button>
-          </div>
-        </div>
-        <div class="flex-row" style="margin-top:10px;justify-content:flex-end;">
-          <button type="button" class="og-btn og-btn-xs" data-edit-exo="${idx}">Modifier</button>
-          <button type="button" class="og-btn og-btn-xs og-btn-danger" data-delete-exo="${idx}">Supprimer</button>
-        </div>
-      </article>
-    `).join('');
-  }
-
-  function populatePresetSelect(selectEl, placeholderText) {
-    if (!selectEl) return;
-    const catalog = getLibraryCatalog(plans);
-    const libItems = catalog.filter((c) => c.source === 'Bibliothèque');
-    const planItems = catalog.filter((c) => c.source !== 'Bibliothèque');
-    selectEl.innerHTML = `
-      <option value="">${escapeHtml(placeholderText)}</option>
-      <optgroup label="Bibliothèque d’exercices">
-        ${libItems.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
-      </optgroup>
-      <optgroup label="Exercices du programme A / B / Maison">
-        ${planItems.map((c) => `<option value="${escapeHtml(c.id)}">[${escapeHtml(c.source)}] ${escapeHtml(c.name)}</option>`).join('')}
-      </optgroup>
-    `;
-  }
-
-  function renderEditVariantsList() {
-    const wrap = $('editExoVariantsList');
-    if (!wrap) return;
-    if (!editingVariants.length) {
-      wrap.innerHTML = `<div class="og-label-sm">Aucune variante (un seul suivi de charge pour cet exercice).</div>`;
-      return;
-    }
-    wrap.innerHTML = editingVariants.map((v, idx) => `
-      <div class="variant-edit-row" data-var-idx="${idx}">
-        <input type="text" class="og-input" data-var-field="label" value="${escapeHtml(v.label || '')}" placeholder="Bouton (ex: Flat)" style="font-size:12px;padding:6px 8px;">
-        <input type="text" class="og-input" data-var-field="name" value="${escapeHtml(v.name || '')}" placeholder="Nom complet" style="font-size:12px;padding:6px 8px;">
-        <button type="button" class="og-btn og-btn-xs og-btn-danger" data-remove-variant="${idx}" ${idx === 0 ? 'disabled title="Variante principale"' : 'title="Supprimer"'}>×</button>
-        <input type="text" class="og-input variant-edit-note" data-var-field="note" value="${escapeHtml(v.note || '')}" placeholder="Réglage machine (ex: Siège : 3)" style="font-size:12px;padding:5px 8px;">
-      </div>
-    `).join('');
-  }
-
-  function openEditExoModal(indexOrNull) {
-    const isNew = indexOrNull === null || indexOrNull === undefined;
-    const plan = plans[currentPlanTab];
-    const ex = isNew
-      ? {
-          id: generateUid(currentPlanTab.toLowerCase() + '_exo'),
-          name: '',
-          block: 'BLOC',
-          stage: 'ÉTAPE 1 — SALLE MACHINES',
-          priority: 'Socle',
-          chain: 'poussee',
-          sets: 3, repMin: 10, repMax: 12, restSec: 90,
-          isAssisted: false, isTimed: false, isMinutes: false, perSide: false, isBand: false, hasWeight: false, isBodyweight: false,
-          cue: '', note: '',
-          variants: null
-        }
-      : plan.exercises[indexOrNull];
-
-    $('editExoPresetGroup').classList.toggle('hidden', !isNew);
-    if (isNew) populatePresetSelect($('editExoPreset'), '— Choisir un exercice ou saisir librement —');
-
-    $('modalEditExoTitle').textContent = isNew ? `Ajouter à ${plan.shortName}` : `Modifier — ${ex.name}`;
-    $('editExoId').value = isNew ? '__NEW__' + ex.id : ex.id;
-    $('editExoPlan').value = currentPlanTab;
-    $('editExoName').value = ex.name;
-    $('editExoBlock').value = ex.block || '';
-    $('editExoPriority').value = ex.priority || 'Socle';
-    $('editExoStage').value = ex.stage || '';
-    $('editExoChain').value = ex.chain || 'poussee';
-    $('editExoSets').value = ex.sets || 3;
-    $('editExoRepMin').value = ex.repMin || 10;
-    $('editExoRepMax').value = ex.repMax || 12;
-    $('editExoRest').value = ex.restSec ?? 90;
-    $('editExoAssisted').checked = Boolean(ex.isAssisted);
-    $('editExoTimed').checked = Boolean(ex.isTimed);
-    $('editExoMinutes').checked = Boolean(ex.isMinutes);
-    $('editExoPerSide').checked = Boolean(ex.perSide);
-    $('editExoBand').checked = Boolean(ex.isBand);
-    $('editExoHasWeight').checked = Boolean(ex.hasWeight);
-    $('editExoBodyweight').checked = Boolean(ex.isBodyweight);
-    $('editExoCue').value = ex.cue || '';
-    $('editExoNote').value = ex.note || '';
-
-    editingVariants = Array.isArray(ex.variants) && ex.variants.length > 0
-      ? JSON.parse(JSON.stringify(ex.variants))
-      : [];
-    renderEditVariantsList();
-
-    $('modalEditExo').classList.remove('hidden');
-  }
-
-  function openAdHocModal() {
-    if (!activeWorkout) return;
-    populatePresetSelect($('adHocPreset'), '— Saisie libre ou choisir un exercice —');
-    $('adHocName').value = '';
-    $('adHocChain').value = 'bras';
-    $('adHocRest').value = 60;
-    $('adHocSets').value = 3;
-    $('adHocRepMin').value = 10;
-    $('adHocRepMax').value = 12;
-    $('modalAddAdHoc').classList.remove('hidden');
-  }
+  function renderPlanView() { return planView.renderPlanView(); }
+  function renderEditVariantsList() { return planView.renderEditVariantsList(); }
+  function openEditExoModal(indexOrNull) { return planView.openEditExoModal(indexOrNull); }
+  function openAdHocModal() { return planView.openAdHocModal(); }
 
   /* ═══════════════════════════════════════════════
-     7. STATISTICS VIEW (SCOPED: SALLE A/B | MAISON | TOUT)
+     7. STATISTICS VIEW & MODALS (DELEGATED TO js/views/stats-view.js)
      ═══════════════════════════════════════════════ */
-  function matchesScope(planKey) {
-    if (statsScope === 'gym') return planKey === 'A' || planKey === 'B';
-    if (statsScope === 'M') return planKey === 'M';
-    return true;
-  }
-
-  function renderStatsView() {
-    document.querySelectorAll('#statsSubTabBar .seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.statsSub === statsSubTab);
-    });
-    $('statsSubOverview')?.classList.toggle('hidden', statsSubTab !== 'overview');
-    $('statsSubCharges')?.classList.toggle('hidden', statsSubTab !== 'charges');
-    $('statsSubLongevity')?.classList.toggle('hidden', statsSubTab !== 'longevity');
-    $('statsPeriodBar')?.classList.toggle('hidden', statsSubTab === 'charges');
-
-    document.querySelectorAll('#statsScopeBar .seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.scope === statsScope);
-    });
-    document.querySelectorAll('#statsPeriodBar .seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.period === statsPeriod);
-    });
-
-    const cutoff = getPeriodCutoff(statsPeriod);
-    const filteredSessions = sessions.filter((s) => {
-      if (cutoff && new Date(s.started_at) < cutoff) return false;
-      return matchesScope(parseSessionMeta(s).plan);
-    });
-
-    const scopeLabels = { gym: 'Salle (A/B)', M: 'Maison', all: 'Tout' };
-    const periodLabels = {
-      week: 'Semaine en cours',
-      month: 'Mois en cours',
-      year: 'Année en cours',
-      all: 'Tout l’historique'
-    };
-    $('statsPeriodCaption').textContent = statsSubTab === 'charges'
-      ? `${scopeLabels[statsScope] || ''} • Historique complet`
-      : `${scopeLabels[statsScope] || ''} • ${periodLabels[statsPeriod] || ''}`;
-
-    const filteredIds = new Set(filteredSessions.map((s) => s.id));
-    const filteredSets = allSets.filter((st) => filteredIds.has(st.session_id) && !st.is_warmup);
-
-    let countA = 0, countB = 0, countM = 0, saunaCount = 0, totalDuration = 0, totalVolume = 0;
-    const chainSets = { poussee: 0, tirage: 0, jambes: 0, bras: 0, epaules: 0, gainage: 0, cardio: 0 };
-
-    filteredSessions.forEach((s) => {
-      const meta = parseSessionMeta(s);
-      if (meta.plan === 'A') countA++;
-      else if (meta.plan === 'B') countB++;
-      else if (meta.plan === 'M') countM++;
-      if (meta.sauna && meta.plan !== 'M') saunaCount++;
-      totalDuration += Number(s.duration_seconds) || 0;
-    });
-
-    let posteriorPullSets = 0;
-    filteredSets.forEach((st) => {
-      const ex = findPlanExercise(plans, st.exercise_id);
-      totalVolume += getSetTonnage(st, ex);
-      if (ex?.noProgress) return; // Exclude passive stretches/decompression from muscular balance radar & ratio
-      const c = ex?.chain || 'poussee';
-      if (chainSets[c] !== undefined) chainSets[c]++;
-      if (c === 'tirage' || st.exercise_id === 'a_face_pull' || st.exercise_id === 'b_reverse_pec') {
-        posteriorPullSets++;
-      }
-    });
-
-    const avgMin = filteredSessions.length ? Math.round(totalDuration / filteredSessions.length / 60) : 0;
-    const volStr = totalVolume >= 1000
-      ? (totalVolume / 1000).toFixed(1).replace('.', ',') + ' t'
-      : Math.round(totalVolume) + ' kg';
-
-    let sessionsSub = '';
-    if (statsScope === 'gym') sessionsSub = `${countA} A • ${countB} B${saunaCount ? ` • ${saunaCount} sauna` : ''}`;
-    else if (statsScope === 'M') sessionsSub = `${countM} séance(s) Maison`;
-    else sessionsSub = `${countA} A • ${countB} B • ${countM} Maison${saunaCount ? ` • ${saunaCount} sauna` : ''}`;
-
-    $('statsKpiGrid').innerHTML = `
-      <div class="kpi-tile">
-        <div class="og-label-sm">Séances</div>
-        <div class="kpi-val">${filteredSessions.length}</div>
-        <div class="kpi-sub">${sessionsSub}</div>
-      </div>
-      <div class="kpi-tile">
-        <div class="og-label-sm">Tonnage cumulé</div>
-        <div class="kpi-val">${statsScope === 'M' && totalVolume === 0 ? '—' : volStr}</div>
-        <div class="kpi-sub">${filteredSets.length} séries validées</div>
-      </div>
-      <div class="kpi-tile">
-        <div class="og-label-sm">Durée moyenne</div>
-        <div class="kpi-val">${avgMin} min</div>
-        <div class="kpi-sub">Total : ${Math.round(totalDuration / 60)} min</div>
-      </div>
-      <div class="kpi-tile">
-        <div class="og-label-sm">Volume total temps</div>
-        <div class="kpi-val">${(totalDuration / 3600).toFixed(1).replace('.', ',')} h</div>
-        <div class="kpi-sub">Sous tension &amp; repos</div>
-      </div>
-    `;
-
-    const pull = posteriorPullSets;
-    const push = chainSets.poussee;
-    const ratioBadge = $('pullPushBadge');
-    if (statsScope === 'M') {
-      ratioBadge.classList.add('hidden');
-    } else {
-      ratioBadge.classList.remove('hidden');
-      const ratio = push > 0 ? (pull / push).toFixed(2).replace('.', ',') : (pull > 0 ? '∞' : '—');
-      ratioBadge.textContent = `Ratio Post./Poussée : ${ratio}`;
-      ratioBadge.className = 'og-badge ' + (push > 0 && pull / push >= 1.2 ? 'og-badge-ok' : 'og-badge-warn');
-    }
-
-    const maxChain = Math.max(1, ...Object.values(chainSets));
-    renderMuscleRadar(chainSets);
-    $('statsChainBars').innerHTML = Object.keys(CHAIN_LABELS).map((c) => {
-      const val = chainSets[c] || 0;
-      const pct = Math.round((val / maxChain) * 100);
-      return `
-        <div class="sbar-row">
-          <div class="sbar-l">${escapeHtml(CHAIN_LABELS[c])}</div>
-          <div class="sbar-t"><div class="sbar-f" style="width:${pct}%;"></div></div>
-          <div class="sbar-v">${val} sér.</div>
-        </div>
-      `;
-    }).join('');
-
-    renderWeeklyGoalsCard();
-    renderMonthlySummaryCard();
-    renderOverviewTimeSeries();
-    renderDistributionAndWeekdays(countA, countB, countM);
-
-    const allExos = getAllConfiguredExercises(plans, allSets, { deduplicateAliases: true, scope: statsScope });
-    const select = $('statsExoSelect');
-    if (!allExos.some((e) => e.id === selectedStatsExoId) && allExos.length) {
-      selectedStatsExoId = allExos[0].id;
-    }
-    select.innerHTML = allExos.map((e) =>
-      `<option value="${escapeHtml(e.id)}" ${e.id === selectedStatsExoId ? 'selected' : ''}>[${escapeHtml(e.plan || '?')}] ${escapeHtml(e.name)}</option>`
-    ).join('');
-
-    renderExerciseProgression(selectedStatsExoId);
-    renderPrSummaryTable(allExos);
-    renderPerformanceTestsCard();
-    renderLongevityCard();
-    renderSymmetryCard();
-    renderAnatomyCard();
-    renderHeatmap();
-  }
-
-  function renderAnatomyCard() {
-    const svgWrap = $('statsAnatomySvgWrap');
-    const legendEl = $('statsAnatomyLegend');
-    const jointsEl = $('statsAnatomyJoints');
-    const infoEl = $('statsAnatomyInfo');
-    if (!svgWrap) return;
-
-    document.querySelectorAll('#anatomyModeBar .seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.amode === anatomyMode);
-    });
-
-    const data = computeAnatomyMapData(sessions, allSets, plans, { period: statsPeriod, scope: statsScope });
-    svgWrap.innerHTML = buildAnatomyBodySvg(data, anatomyMode, selectedAnatomyRegion);
-
-    if (legendEl) {
-      if (anatomyMode === 'freshness') {
-        legendEl.innerHTML = `
-          <span class="legend-item"><span class="legend-dot" style="background:rgba(239,68,68,0.82);"></span>Sollicité (&lt; 24 h)</span>
-          <span class="legend-item"><span class="legend-dot" style="background:rgba(245,158,11,0.78);"></span>En récup. (24–48 h)</span>
-          <span class="legend-item"><span class="legend-dot" style="background:rgba(16,185,129,0.58);"></span>Frais (&gt; 48 h)</span>
-        `;
-      } else {
-        legendEl.innerHTML = `
-          <span class="legend-item"><span class="legend-dot" style="background:var(--surface-2);border:1px solid var(--border-strong);"></span>0 sér.</span>
-          <span class="legend-item"><span class="legend-dot" style="background:color-mix(in srgb, var(--accent) 32%, var(--surface-2));"></span>Faible</span>
-          <span class="legend-item"><span class="legend-dot" style="background:color-mix(in srgb, var(--accent) 62%, var(--surface-2));"></span>Modéré</span>
-          <span class="legend-item"><span class="legend-dot" style="background:var(--accent);"></span>Dominant</span>
-        `;
-      }
-    }
-
-    if (jointsEl && data.joints) {
-      const renderChip = (j) => {
-        const icon = (j.status === 'danger' || j.status === 'fatigued') ? '🔴' : (j.status === 'recovering' ? '🟠' : '🟢');
-        return `
-          <div class="anatomy-joint-chip ${j.status}">
-            <div style="font-weight:800;">${icon} ${escapeHtml(j.label)}</div>
-            <div class="og-label-sm" style="margin-top:2px;">${escapeHtml(j.detail)}</div>
-          </div>
-        `;
-      };
-      jointsEl.innerHTML = renderChip(data.joints.rightShoulder) + renderChip(data.joints.l5s1);
-    }
-
-    if (infoEl) {
-      const reg = selectedAnatomyRegion ? data.byId[selectedAnatomyRegion] : null;
-      if (!reg) {
-        infoEl.classList.add('hidden');
-      } else {
-        const lastTxt = reg.lastHours === null
-          ? 'Non sollicité ces 10 derniers jours'
-          : (reg.lastHours < 24 ? `Sollicité il y a ${Math.max(1, Math.round(reg.lastHours))} h` : `Sollicité il y a ${Math.round(reg.lastHours / 24)} j`);
-        const freshLabel = reg.freshness === 'fatigued' ? 'Fatigué' : (reg.freshness === 'recovering' ? 'En récup.' : 'Frais');
-        const freshBadgeCls = reg.freshness === 'fatigued' ? 'og-badge-warn' : (reg.freshness === 'recovering' ? 'og-badge-accent' : 'og-badge-ok');
-        infoEl.classList.remove('hidden');
-        infoEl.innerHTML = `
-          <div>
-            <strong>${escapeHtml(reg.label)}</strong>
-            <span class="og-badge ${freshBadgeCls}" style="margin-left:6px;font-size:10px;padding:1px 6px;">${freshLabel}</span>
-          </div>
-          <div class="og-label-sm tabular">${String(reg.volumeSets).replace('.', ',')} sér. éq. • ${escapeHtml(lastTxt)}</div>
-        `;
-      }
-    }
-  }
-
-  function renderPerformanceTestsCard() {
-    const bodyEl = $('statsPerfTestsBody');
-    const subEl = $('statsPerfTestsSub');
-    if (!bodyEl) return;
-    const summary = computePerformanceTestsSummary(sessions, allSets);
-    if (subEl) {
-      subEl.textContent = summary.testedCount > 0
-        ? `${summary.testedCount}/${summary.totalCount} testés • ${summary.goldCount} palier${summary.goldCount > 1 ? 's' : ''} Or • Touchez un test pour sa courbe`
-        : '1 test max zappable par séance Maison • Touchez un test pour sa courbe';
-    }
-    bodyEl.innerHTML = buildPerformanceTestsHtml(summary);
-  }
-
-  function renderLongevityCard() {
-    const bodyEl = $('statsLongevityBody');
-    const subEl = $('statsLongevitySub');
-    if (!bodyEl) return;
-
-    const latest = longevityTests.length ? longevityTests[longevityTests.length - 1] : null;
-    const snap = evaluateLongevitySnapshot(latest, bodyweightKg);
-
-    if (subEl) {
-      subEl.textContent = snap.date
-        ? `Dernier bilan : ${formatDateFr(snap.date)} • ${snap.greenCount}/${snap.totalCount} cibles atteintes (PDC ${bodyweightKg} kg)`
-        : `Bilan trimestriel (PDC ${bodyweightKg} kg) — 6 marqueurs de longévité`;
-    }
-
-    bodyEl.innerHTML = `
-      <div class="longevity-grid">
-        ${snap.items.map((it) => {
-          const lvlCls = it.level === 'gold' ? 'lvl-gold' : (it.level === 'green' ? 'lvl-green' : '');
-          const icon = it.level === 'gold' ? '🏆 ' : (it.level === 'green' ? '✓ ' : '');
-          const valStr = it.value !== null ? `${String(it.value).replace('.', ',')} ${it.unit}` : '—';
-          return `
-            <div class="longevity-tile ${lvlCls}">
-              <div class="og-label-sm">${escapeHtml(it.pillar)}</div>
-              <div style="font-size:12px;font-weight:700;margin-top:1px;">${escapeHtml(it.title)}</div>
-              <div class="longevity-val">${icon}${escapeHtml(valStr)}</div>
-              <div class="og-label-sm" style="margin-top:2px;font-size:10px;">${escapeHtml(it.targetText)}</div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-  }
-
-  function renderSymmetryCard() {
-    const bodyEl = $('statsSymmetryBody');
-    const badgeEl = $('statsSymmetryBadge');
-    if (!bodyEl) return;
-
-    const sym = computeSymmetrySummary(sessions, plans, 90);
-    if (badgeEl) {
-      if (sym.totalTagged === 0) {
-        badgeEl.textContent = 'Aucune donnée';
-        badgeEl.className = 'og-badge';
-      } else {
-        badgeEl.textContent = `${sym.balancedPct} % équilibré`;
-        badgeEl.className = 'og-badge ' + (sym.balancedPct >= 75 ? 'og-badge-ok' : 'og-badge-warn');
-      }
-    }
-
-    if (sym.totalTagged === 0) {
-      bodyEl.innerHTML = `<div class="og-muted" style="font-size:12px;">Touchez la pastille <strong>⇄ G = D</strong> sur vos exercices unilatéraux en séance pour suivre les asymétries Gauche/Droite.</div>`;
-      return;
-    }
-
-    bodyEl.innerHTML = sym.exercises.slice(0, 6).map((item) => {
-      const statusBadge = item.latest === 'r_weak'
-        ? '<span class="og-badge og-badge-warn">Droite &lt; Gauche</span>'
-        : (item.latest === 'l_weak'
-            ? '<span class="og-badge og-badge-warn">Gauche &lt; Droite</span>'
-            : '<span class="og-badge og-badge-ok">✓ Équilibré</span>');
-      return `
-        <div class="sym-row">
-          <div style="min-width:0;">
-            <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.name)}</div>
-            <div class="og-label-sm">${item.eq}× G=D • ${item.r_weak}× D&lt;G • ${item.l_weak}× G&lt;D</div>
-          </div>
-          ${statusBadge}
-        </div>
-      `;
-    }).join('');
-  }
+  function renderStatsView() { return statsView.renderStatsView(); }
+  function renderAnatomyCard() { return statsView.renderAnatomyCard(); }
+  function renderLongevityCard() { return statsView.renderLongevityCard(); }
+  function renderMonthlySummaryCard() { return statsView.renderMonthlySummaryCard(); }
+  function getSelectedMonthlyReport() { return statsView.getSelectedMonthlyReport(); }
+  function renderOverviewTimeSeries() { return statsView.renderOverviewTimeSeries(); }
+  function renderExerciseProgression(exerciseId) { return statsView.renderExerciseProgression(exerciseId); }
+  function renderHeatmap() { return statsView.renderHeatmap(); }
 
   function openCardioLibreModal() {
     const presetsEl = $('cardioLibrePresets');
@@ -3274,1223 +2805,42 @@ import {
     showToast('🌿 Bilan Longévité enregistré et synchronisé');
   }
 
-  function formatCompactTonnage(kg) {
-    const val = Math.round(Number(kg) || 0);
-    if (val >= 1000) return (val / 1000).toFixed(1).replace('.', ',') + ' t';
-    return val.toLocaleString('fr-FR') + ' kg';
-  }
-
-  function renderWeeklyGoalsCard() {
-    const ringsEl = $('statsWeeklyRings');
-    const lifeEl = $('statsLifetimeBar');
-    const streakBadge = $('statsStreakBadge');
-    if (!ringsEl || !lifeEl) return;
-
-    const g = computeWeeklyGoals(sessions, allSets, plans);
-    if (streakBadge) {
-      streakBadge.textContent = g.streakWeeks > 0 ? `🔥 ${g.streakWeeks} sem. de suite` : 'Nouvelle semaine';
-      streakBadge.className = 'og-badge ' + (g.streakWeeks > 0 ? 'og-badge-ok' : 'og-badge-accent');
-    }
-
-    const gymFloorOk = g.gymCount >= g.gymFloor;
-    const gymDone = g.gymCount >= g.gymTarget;
-    const maisonFloorOk = g.maisonCount >= g.maisonFloor;
-    const maisonDone = g.maisonCount >= g.maisonTarget;
-    const cardioDone = g.cardioQualified;
-
-    ringsEl.innerHTML = [
-      buildRingTileHtml(
-        '🏋️ Salle A/B',
-        gymFloorOk ? '✓ Plancher (1–2×)' : 'cible 1–2 / sem.',
-        `${g.gymCount}/${g.gymTarget}`,
-        g.gymCount / g.gymTarget,
-        gymFloorOk ? 'var(--ok)' : 'var(--accent)',
-        gymDone
-      ),
-      buildRingTileHtml(
-        '🏠 Maison',
-        maisonFloorOk ? '✓ Plancher (1–2×)' : 'cible 1–2 / sem.',
-        `${g.maisonCount}/${g.maisonTarget}`,
-        g.maisonCount / g.maisonTarget,
-        maisonFloorOk ? 'var(--ok)' : '#a855f7',
-        maisonDone
-      ),
-      buildRingTileHtml(
-        '❤️ Cardio Z2',
-        'cible 10–15 min',
-        `${g.cardioMinutes}m`,
-        g.cardioMinutes / (cardioDone ? g.cardioFloor : g.cardioTarget),
-        cardioDone ? 'var(--ok)' : '#f97316',
-        cardioDone
-      )
-    ].join('');
-
-    const totalH = (g.totalDurationSec / 3600).toFixed(1).replace('.', ',');
-    lifeEl.innerHTML = `
-      <span>🏆 Total : <strong>${g.totalSessions}</strong> séance${g.totalSessions > 1 ? 's' : ''}</span>
-      <span>🏋️ <strong>${escapeHtml(formatCompactTonnage(g.totalTonnageKg))}</strong></span>
-      <span>⏱️ <strong>${totalH} h</strong></span>
-    `;
-  }
-
-  function getSelectedMonthlyReport() {
-    const now = new Date();
-    const target = new Date(now.getFullYear(), now.getMonth() + statsMonthOffset, 1);
-    return computeMonthlyReport(sessions, allSets, plans, target.getFullYear(), target.getMonth(), now);
-  }
-
-  function renderMonthlySummaryCard() {
-    const bodyEl = $('statsMonthlyBody');
-    const titleEl = $('statsMonthlyTitle');
-    const badgeEl = $('statsMonthlyBadge');
-    const prevBtn = $('btnMonthlyPrev');
-    const nextBtn = $('btnMonthlyNext');
-    if (!bodyEl) return;
-
-    const rep = getSelectedMonthlyReport();
-    const c = rep.current;
-    if (titleEl) titleEl.textContent = `Bilan — ${rep.monthLabel}`;
-    if (badgeEl) {
-      badgeEl.textContent = rep.statusLabel;
-      const cls = rep.statusTone === 'ok' ? 'og-badge-ok' : (rep.statusTone === 'warn' ? 'og-badge-warn' : 'og-badge-accent');
-      badgeEl.className = `og-badge ${cls}`;
-    }
-    if (prevBtn) prevBtn.disabled = statsMonthOffset <= -12;
-    if (nextBtn) nextBtn.disabled = statsMonthOffset >= 0;
-
-    if (c.totalSessions === 0) {
-      bodyEl.innerHTML = `
-        <div class="og-muted" style="text-align:center;padding:12px 4px;font-size:12.5px;">
-          Aucune séance enregistrée sur ${escapeHtml(rep.monthLabel)}.
-        </div>
-        <div class="monthly-tip-box">💡 ${escapeHtml(rep.tips[0] || '')}</div>
-      `;
+  async function saveQuickLongevityTest(testId) {
+    statsView.stopQuickLongevityTimer();
+    const inp = $('inputQuickLongVal');
+    const raw = inp ? inp.value.trim() : '';
+    const num = parseFloat(raw);
+    if (!testId || raw === '' || Number.isNaN(num) || num < 0) {
+      showToast('Saisissez une mesure valide avant d’enregistrer.');
       return;
     }
-
-    const sessDeltaStr = rep.deltas.sessions !== null
-      ? ` (${rep.deltas.sessions >= 0 ? '+' : ''}${rep.deltas.sessions} vs mois préc.)`
-      : '';
-    const tonDeltaStr = rep.deltas.tonnagePct !== null
-      ? ` (${rep.deltas.tonnagePct >= 0 ? '+' : ''}${rep.deltas.tonnagePct} %)`
-      : '';
-    const effSub = c.avgEfficiency
-      ? `Efficience ${String(c.avgEfficiency).replace('.', ',')} W/bpm${rep.deltas.effPct !== null ? ` (${rep.deltas.effPct >= 0 ? '+' : ''}${rep.deltas.effPct}%)` : ''}`
-      : `${c.cardioQualifyingSessions} session${c.cardioQualifyingSessions > 1 ? 's' : ''} ≥ 10 min`;
-    const hoursStr = (c.durationSec / 3600).toFixed(1).replace('.', ',');
-
-    const topProgHtml = rep.topProgressions.length > 0
-      ? `
-        <div class="monthly-section-title">Top progressions du mois</div>
-        <div class="monthly-prog-list">
-          ${rep.topProgressions.map((p) => `
-            <button type="button" class="monthly-prog-row" data-monthly-exo="${escapeHtml(p.exerciseId)}">
-              <span class="monthly-prog-name">${p.hadPr ? '🏆 ' : '↗ '}${escapeHtml(p.name)}</span>
-              <span class="monthly-prog-val">${escapeHtml(p.fromLabel)} → ${escapeHtml(p.toLabel)} (+${p.deltaPct}%)</span>
-            </button>
-          `).join('')}
-        </div>
-      `
-      : '';
-
-    const healthChips = [];
-    if (rep.painSummary.length > 0) {
-      const names = rep.painSummary.map((p) => `${p.name}${p.count > 1 ? ` ×${p.count}` : ''}`).join(', ');
-      healthChips.push(`<span class="og-badge og-badge-warn">⚠️ Gêne : ${escapeHtml(names)}</span>`);
-    } else if (c.gymCount > 0) {
-      healthChips.push('<span class="og-badge og-badge-ok">✓ Zéro gêne articulaire</span>');
-    }
-    if (rep.hardSummary.length > 0 && rep.painSummary.length === 0) {
-      healthChips.push(`<span class="og-badge">⚡ ${rep.hardSummary.reduce((a, b) => a + b.count, 0)} exo(s) limite</span>`);
-    }
-    if (c.gymCount > 0) {
-      healthChips.push(`<span class="og-badge">Sauna : ${c.saunaCount}/${c.gymCount}</span>`);
-    }
-    if (c.postPushRatio !== null) {
-      const okRatio = c.postPushRatio >= 1.2;
-      healthChips.push(`<span class="og-badge ${okRatio ? 'og-badge-ok' : 'og-badge-warn'}">Post./Poussée : ${String(c.postPushRatio).replace('.', ',')}</span>`);
-    }
-
-    bodyEl.innerHTML = `
-      <div class="monthly-kpi-grid">
-        <div class="kpi-tile">
-          <div class="og-label-sm">Séances</div>
-          <div class="kpi-val">${c.totalSessions}</div>
-          <div class="kpi-sub">${c.countA} A • ${c.countB} B • ${c.countM} M${escapeHtml(sessDeltaStr)}</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="og-label-sm">Régularité</div>
-          <div class="kpi-val">${c.activeWeeksCount} / ${rep.weeksInScope} sem.</div>
-          <div class="kpi-sub">${c.gymCount} salle • ${c.countM} maison</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="og-label-sm">Cardio Z2</div>
-          <div class="kpi-val">${c.cardioTotalMin} min</div>
-          <div class="kpi-sub">${escapeHtml(effSub)}</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="og-label-sm">Records &amp; Volume</div>
-          <div class="kpi-val">${c.prTotal > 0 ? `🏆 ${c.prTotal} PR` : `${hoursStr} h`}</div>
-          <div class="kpi-sub">${c.tonnage > 0 ? `${escapeHtml(formatCompactTonnage(c.tonnage))}${escapeHtml(tonDeltaStr)} • ` : ''}${hoursStr} h</div>
-        </div>
-      </div>
-      ${topProgHtml}
-      ${healthChips.length ? `<div class="monthly-health-strip">${healthChips.join('')}</div>` : ''}
-      ${rep.tips.length ? `<div class="monthly-tip-box">${rep.tips.map((t) => `<div>💡 ${escapeHtml(t)}</div>`).join('')}</div>` : ''}
-    `;
-  }
-
-  function renderOverviewTimeSeries() {
-    const chartEl = $('statsOverviewChart');
-    const infoEl = $('statsOverviewPointInfo');
-    const badgeEl = $('statsOverviewBadge');
-    const legendEl = $('statsOverviewLegend');
-    if (!chartEl) return;
-
-    document.querySelectorAll('#statsOverviewGranBar .seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.gran === statsOverviewGran);
+    const prevVals = longevityTests.length ? { ...(longevityTests[longevityTests.length - 1].values || {}) } : {};
+    prevVals[testId] = Math.round(num * 10) / 10;
+    longevityTests.push({
+      id: generateUid('long'),
+      date: new Date().toISOString(),
+      bodyweightKg,
+      values: prevVals
     });
-    document.querySelectorAll('#statsOverviewMetricBar .seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.ometric === statsOverviewMetric);
-    });
-
-    const buckets = computeTimeSeriesBuckets(sessions, allSets, plans, {
-      granularity: statsOverviewGran,
-      scope: statsScope
-    });
-
-    const getMetricVal = (b) => {
-      if (statsOverviewMetric === 'tonnage') return b.tonnage;
-      if (statsOverviewMetric === 'duration') return b.durationMin;
-      if (statsOverviewMetric === 'sets') return b.sets;
-      return b.sessions;
-    };
-
-    const formatMetricVal = (v) => {
-      if (statsOverviewMetric === 'tonnage') return formatCompactTonnage(v);
-      if (statsOverviewMetric === 'duration') {
-        if (v >= 120) return `${(v / 60).toFixed(1).replace('.', ',')} h`;
-        return `${Math.round(v)} min`;
-      }
-      if (statsOverviewMetric === 'sets') return `${Math.round(v)} sér.`;
-      return `${Math.round(v)} séa.`;
-    };
-
-    const formatAxisVal = (v) => {
-      if (statsOverviewMetric === 'tonnage') {
-        if (v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1).replace('.', ',')}t`;
-        return `${Math.round(v)}`;
-      }
-      if (statsOverviewMetric === 'duration' && v >= 120) {
-        return `${(v / 60).toFixed(0)}h`;
-      }
-      return String(Math.round(v));
-    };
-
-    const values = buckets.map(getMetricVal);
-    const maxVal = Math.max(0, ...values);
-    const activeVals = values.filter((v) => v > 0);
-    const avgVal = activeVals.length ? activeVals.reduce((a, b) => a + b, 0) / activeVals.length : 0;
-    const peakIdx = maxVal > 0 ? values.lastIndexOf(maxVal) : -1;
-
-    if (badgeEl) {
-      const unitPeriod = statsOverviewGran === 'week' ? '/sem.' : (statsOverviewGran === 'month' ? '/mois' : '/an');
-      if (!activeVals.length) {
-        badgeEl.textContent = 'Aucune donnée';
-      } else if (statsOverviewMetric === 'frequency') {
-        badgeEl.textContent = `Moy. ${avgVal.toFixed(1).replace('.', ',')} ${unitPeriod}`;
-      } else {
-        badgeEl.textContent = `Moy. ${formatMetricVal(avgVal)}`;
-      }
-    }
-
-    if (selectedOverviewIdx === null || selectedOverviewIdx >= buckets.length) {
-      let lastNonZero = -1;
-      for (let i = buckets.length - 1; i >= 0; i--) {
-        if (values[i] > 0) { lastNonZero = i; break; }
-      }
-      selectedOverviewIdx = lastNonZero !== -1 ? lastNonZero : buckets.length - 1;
-    }
-
-    if (maxVal === 0) {
-      if (infoEl) infoEl.classList.add('hidden');
-      const hint = statsScope === 'M' && statsOverviewMetric === 'tonnage'
-        ? 'Pas de tonnage en Maison — essayez Fréquence, Durée ou Séries.'
-        : 'Aucune séance enregistrée sur cette vue pour le moment.';
-      chartEl.innerHTML = `<div class="og-muted" style="text-align:center;padding:22px 8px;">${hint}</div>`;
-      if (legendEl) legendEl.innerHTML = '';
-      return;
-    }
-
-    const selB = buckets[selectedOverviewIdx];
-    const selVal = values[selectedOverviewIdx];
-    if (infoEl && selB) {
-      const isPeak = selectedOverviewIdx === peakIdx && maxVal > 0;
-      const breakdownParts = [];
-      if (selB.countA) breakdownParts.push(`${selB.countA} A`);
-      if (selB.countB) breakdownParts.push(`${selB.countB} B`);
-      if (selB.countM) breakdownParts.push(`${selB.countM} Maison`);
-      if (selB.tonnage > 0) breakdownParts.push(formatCompactTonnage(selB.tonnage));
-      if (selB.durationMin > 0) breakdownParts.push(`${selB.durationMin} min`);
-      if (selB.sets > 0) breakdownParts.push(`${selB.sets} sér.`);
-      if (selB.cardioMin > 0) breakdownParts.push(`${selB.cardioMin}m cardio`);
-      infoEl.classList.remove('hidden');
-      infoEl.innerHTML = `
-        <div>
-          <strong>${escapeHtml(selB.detailLabel)}</strong>
-          <span style="color:var(--accent);font-weight:800;margin-left:6px;" class="tabular">${escapeHtml(formatMetricVal(selVal))}</span>
-          ${isPeak ? '<span class="og-badge og-badge-ok" style="margin-left:6px;font-size:10px;padding:1px 6px;">🏆 Pic</span>' : ''}
-        </div>
-        <div class="og-label-sm tabular">${escapeHtml(breakdownParts.join(' · ') || 'Repos')}</div>
-      `;
-    }
-
-    const W = 380, H = 175, padL = 36, padR = 12, padT = 18, padB = 26;
-    const plotW = W - padL - padR;
-    const plotH = H - padT - padB;
-    const yMax = statsOverviewMetric === 'frequency'
-      ? Math.max(2, Math.ceil(maxVal * 1.15))
-      : maxVal * 1.15;
-    const yOf = (v) => padT + plotH - (v / yMax) * plotH;
-
-    const gridTicks = [0, 0.5, 1];
-    const gridSvg = gridTicks.map((t) => {
-      const val = yMax * t;
-      const y = yOf(val);
-      return `
-        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" />
-        <text x="${padL - 5}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--label)">${escapeHtml(formatAxisVal(val))}</text>
-      `;
-    }).join('');
-
-    const avgLineSvg = activeVals.length >= 2 && avgVal > 0
-      ? (() => {
-          const ay = yOf(avgVal);
-          return `
-            <line x1="${padL}" y1="${ay.toFixed(1)}" x2="${W - padR}" y2="${ay.toFixed(1)}" stroke="var(--warn)" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.85" />
-            <text x="${W - padR}" y="${(ay - 4).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="700" fill="var(--warn)">moy.</text>
-          `;
-        })()
-      : '';
-
-    const colW = plotW / buckets.length;
-    const barW = Math.min(44, Math.max(12, colW * 0.62));
-
-    const barsSvg = buckets.map((b, idx) => {
-      const cx = padL + idx * colW + colW / 2;
-      const bx = cx - barW / 2;
-      const val = values[idx];
-      const isSel = idx === selectedOverviewIdx;
-      const isPeak = idx === peakIdx;
-
-      let barContent = '';
-      if (val > 0) {
-        if (statsOverviewMetric === 'frequency') {
-          const segments = [
-            { count: b.countA, color: 'var(--accent)' },
-            { count: b.countB, color: 'var(--ok)' },
-            { count: b.countM, color: '#a855f7' },
-            { count: b.countOther, color: 'var(--warn)' }
-          ].filter((s) => s.count > 0);
-          let acc = 0;
-          segments.forEach((seg, sIdx) => {
-            const yBot = yOf(acc);
-            const yTop = yOf(acc + seg.count);
-            const segH = Math.max(2, yBot - yTop);
-            const rx = sIdx === segments.length - 1 ? 4 : 1;
-            barContent += `<rect x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${segH.toFixed(1)}" rx="${rx}" fill="${seg.color}" opacity="${isSel ? '1' : '0.84'}" />`;
-            acc += seg.count;
-          });
-        } else {
-          const yTop = yOf(val);
-          const barH = Math.max(3, padT + plotH - yTop);
-          const fill = isPeak ? 'var(--ok)' : 'var(--accent)';
-          barContent = `<rect x="${bx.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="4" fill="${fill}" opacity="${isSel ? '1' : '0.82'}" />`;
-        }
-      } else {
-        barContent = `<rect x="${bx.toFixed(1)}" y="${(padT + plotH - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="var(--border-strong)" />`;
-      }
-
-      const selHighlight = isSel
-        ? `<rect x="${(bx - 3).toFixed(1)}" y="${padT}" width="${(barW + 6).toFixed(1)}" height="${plotH}" rx="6" fill="var(--press-fill)" stroke="var(--border-strong)" stroke-width="1" />`
-        : '';
-
-      const topValLabel = (isSel || isPeak || buckets.length <= 5) && val > 0
-        ? `<text x="${cx.toFixed(1)}" y="${Math.max(11, yOf(val) - 5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${isSel ? 'var(--text)' : 'var(--text-muted)'}">${escapeHtml(formatAxisVal(val))}</text>`
-        : '';
-
-      const showXLabel = buckets.length <= 12;
-      const xLabel = showXLabel
-        ? `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" font-weight="${isSel ? '800' : '600'}" fill="${isSel ? 'var(--text)' : 'var(--label)'}">${escapeHtml(b.label)}</text>`
-        : '';
-
-      return `
-        <g class="bar-hit-col" data-overview-bar="${idx}">
-          ${selHighlight}
-          ${barContent}
-          ${topValLabel}
-          ${xLabel}
-          <rect x="${(padL + idx * colW).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH + padB}" fill="transparent" />
-        </g>
-      `;
-    }).join('');
-
-    chartEl.innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">
-        ${gridSvg}
-        ${barsSvg}
-        ${avgLineSvg}
-      </svg>
-    `;
-
-    if (legendEl) {
-      if (statsOverviewMetric === 'frequency') {
-        legendEl.innerHTML = `
-          <span class="legend-item"><span class="legend-dot" style="background:var(--accent);"></span>Séance A</span>
-          <span class="legend-item"><span class="legend-dot" style="background:var(--ok);"></span>Séance B</span>
-          <span class="legend-item"><span class="legend-dot" style="background:#a855f7;"></span>Maison</span>
-          ${activeVals.length >= 2 ? '<span class="legend-item"><span class="legend-dot" style="background:var(--warn);"></span>Moyenne</span>' : ''}
-        `;
-      } else {
-        legendEl.innerHTML = `
-          <span class="legend-item"><span class="legend-dot" style="background:var(--accent);"></span>Période</span>
-          <span class="legend-item"><span class="legend-dot" style="background:var(--ok);"></span>Meilleure période</span>
-          ${activeVals.length >= 2 ? '<span class="legend-item"><span class="legend-dot" style="background:var(--warn);"></span>Moyenne</span>' : ''}
-        `;
-      }
-    }
-  }
-
-  function renderDistributionAndWeekdays(countA, countB, countM) {
-    const donutWrap = $('statsDonutWrap');
-    const weekdayWrap = $('statsWeekdayWrap');
-    if (donutWrap) donutWrap.innerHTML = buildDonutHtml(countA, countB, countM);
-    if (weekdayWrap) weekdayWrap.innerHTML = buildWeekdaysSvgHtml(computeWeekdayDistribution(sessions, statsScope));
-  }
-
-  function renderMuscleRadar(chainSets) {
-    const wrap = $('statsChainRadar');
-    if (!wrap) return;
-    wrap.innerHTML = buildMuscleRadarSvg(chainSets);
-  }
-
-  function renderSelectedChartPointInfo(ex, points) {
-    const box = $('statsChartPointInfo');
-    if (!box) return;
-    if (!points.length || selectedChartPointIdx === null || !points[selectedChartPointIdx]) {
-      box.classList.add('hidden');
-      return;
-    }
-    const p = points[selectedChartPointIdx];
-    const setsDetail = p.rawSets.map((s) => {
-      if (ex.isMinutes) {
-        return formatCardioSummary(s.reps, s.weight_kg, s._bpm || 0);
-      }
-      if (ex.isTimed) {
-        const w = Number(s.weight_kg) || 0;
-        return ex.hasWeight && w > 0 ? `${w}kg×${s.reps}s` : `${s.reps}s`;
-      }
-      if (ex.isBand) return `${formatBandLabel(s.weight_kg)}×${s.reps}`;
-      if (ex.isBodyweight) return `${s.reps} reps`;
-      return `${s.weight_kg}×${s.reps}`;
-    }).join(' · ');
-
-    const metricDisplay = ex.isBand ? formatBandLabel(p.metric, true) : `${p.metric} ${p.unit}`;
-    let extraInfo = '';
-    if (ex.isMinutes) {
-      extraInfo = formatCardioSummary(p.maxReps, p.bestWeight, p.maxBpm);
-    } else if (ex.isTimed) {
-      extraInfo = `Max : ${p.maxReps}s${ex.hasWeight && p.bestWeight > 0 ? ` • Charge max : ${p.bestWeight} kg` : ''}`;
-    } else if (ex.isBand) {
-      extraInfo = `Élastique max : ${formatBandLabel(p.bestWeight, true)}`;
-    } else if (ex.isBodyweight) {
-      extraInfo = `Max : ${p.maxReps} reps`;
-    } else if (ex.isAssisted) {
-      extraInfo = `Contrepoids min : ${p.minWeight} kg`;
-    } else {
-      extraInfo = `1RM est. ${p.best1RM} kg • Vol. ${Math.round(p.volume).toLocaleString('fr-FR')} kg`;
-    }
-
-    box.classList.remove('hidden');
-    box.innerHTML = `
-      <div>
-        <strong>${escapeHtml(p.label)}</strong>
-        <span style="color:var(--accent);font-weight:800;margin-left:6px;" class="tabular">${escapeHtml(metricDisplay)}</span>
-      </div>
-      <div class="og-label-sm mono tabular">${escapeHtml(setsDetail)} • ${escapeHtml(extraInfo)}</div>
-    `;
-  }
-
-  function renderExerciseProgression(exerciseId) {
-    const ex = findPlanExercise(plans, exerciseId) || { id: exerciseId, name: exerciseId, isAssisted: false, isTimed: false };
-    const hist = getExerciseSessionHistory(sessions, allSets, exerciseId);
-    const advice = analyzeExerciseProgression(sessions, allSets, plans, exerciseId, ex);
-
-    const isCardioStats = Boolean(ex.isMinutes && isCardioExercise(ex));
-    const metricBar = $('statsMetricBar');
-    if (metricBar) {
-      const showMetricSwitch = !ex.isTimed && !ex.isAssisted && !ex.isBand && !ex.isBodyweight;
-      metricBar.classList.toggle('hidden', !showMetricSwitch);
-      metricBar.querySelectorAll('.seg-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.metric === statsMetric);
-      });
-    }
-    const cardioMetricBar = $('statsCardioMetricBar');
-    if (cardioMetricBar) {
-      cardioMetricBar.classList.toggle('hidden', !isCardioStats);
-      cardioMetricBar.querySelectorAll('.seg-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.cmetric === statsCardioMetric);
-      });
-    }
-
-    const adviceBox = $('statsExoAdvice');
-    if (adviceBox) {
-      const badgeCls = advice.badgeType === 'ok' ? 'og-badge-ok' : (advice.badgeType === 'warn' ? 'og-badge-warn' : 'og-badge-accent');
-      const trendUnit = ex.isMinutes
-        ? 'min/mois'
-        : (ex.isTimed && !ex.hasWeight
-          ? 's/mois'
-          : (ex.isBand || (ex.isTimed && ex.hasWeight) ? 'pts/mois' : (ex.isBodyweight ? 'reps/mois' : 'kg/mois')));
-      const trendText = advice.trendPerMonth !== null
-        ? `Tendance : ${advice.trendPerMonth >= 0 ? '+' : ''}${String(advice.trendPerMonth).replace('.', ',')} ${trendUnit}`
-        : 'Tendance : 2+ séances requises';
-      adviceBox.innerHTML = `
-        <div class="pulse-item">
-          <div class="flex-between flex-wrap" style="gap:6px;">
-            <span class="og-badge ${badgeCls}">${escapeHtml(advice.status)}</span>
-            <span class="og-label-sm tabular">${escapeHtml(trendText)}</span>
-          </div>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:5px;">
-            ${escapeHtml(advice.title ? advice.title + ' — ' + advice.reason : advice.reason)}
-          </div>
-        </div>
-      `;
-    }
-
-    if (hist.length === 0) {
-      selectedChartPointIdx = null;
-      $('statsChartPointInfo')?.classList.add('hidden');
-      $('statsExoKpis').innerHTML = `
-        <div class="kpi-tile"><div class="og-label-sm">Départ</div><div class="kpi-val">—</div></div>
-        <div class="kpi-tile"><div class="og-label-sm">Record</div><div class="kpi-val">—</div></div>
-        <div class="kpi-tile"><div class="og-label-sm">Évolution</div><div class="kpi-val">—</div></div>
-      `;
-      $('statsExoChart').innerHTML = `<div class="og-muted" style="text-align:center;padding:24px 0;">Aucune séance enregistrée sur cet exercice pour le moment.</div>`;
-      return;
-    }
-
-    const activeMetric = isCardioStats
-      ? statsCardioMetric
-      : ((ex.isTimed || ex.isAssisted || ex.isBand || ex.isBodyweight) ? 'weight' : statsMetric);
-    const unit = isCardioStats
-      ? (activeMetric === 'watts' ? 'W' : (activeMetric === 'bpm' ? 'bpm' : (activeMetric === 'efficiency' ? 'W/bpm' : 'min')))
-      : (ex.isMinutes ? 'min' : (ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg'))));
-
-    const allPoints = hist.map((entry) => {
-      let bestWeight = 0;
-      let minWeight = Infinity;
-      let best1RM = 0;
-      let maxReps = 0;
-      let totalReps = 0;
-      let maxBpm = 0;
-      let volume = 0;
-      const entryMeta = parseSessionMeta(entry.session);
-      const sortedRaw = [...entry.sets]
-        .sort((a, b) => a.set_number - b.set_number)
-        .map((s) => {
-          const bpm = getCardioSetBpm(entryMeta, s);
-          if (bpm > maxBpm) maxBpm = bpm;
-          return isCardioStats ? { ...s, _bpm: bpm } : s;
-        });
-      sortedRaw.forEach((s) => {
-        const w = Number(s.weight_kg) || 0;
-        const r = Number(s.reps) || 0;
-        if (w > bestWeight) bestWeight = w;
-        if (w < minWeight) minWeight = w;
-        if (r > maxReps) maxReps = r;
-        totalReps += r;
-        const rm = estimate1RM(w, r);
-        if (rm > best1RM) best1RM = rm;
-        volume += getSetTonnage(s, ex);
-      });
-      const efficiency = (bestWeight > 0 && maxBpm > 0) ? Math.round((bestWeight / maxBpm) * 100) / 100 : 0;
-      let metric = bestWeight;
-      if (isCardioStats) {
-        if (activeMetric === 'watts') metric = Math.round(bestWeight);
-        else if (activeMetric === 'bpm') metric = maxBpm;
-        else if (activeMetric === 'efficiency') metric = efficiency;
-        else metric = totalReps;
-      } else if (ex.isTimed || ex.isBodyweight) metric = maxReps;
-      else if (ex.isAssisted) metric = minWeight === Infinity ? 0 : minWeight;
-      else if (activeMetric === '1rm') metric = best1RM;
-      else if (activeMetric === 'volume') metric = Math.round(volume);
-
-      return {
-        date: entry.session.started_at,
-        label: formatDateFr(entry.session.started_at),
-        metric,
-        unit,
-        bestWeight,
-        minWeight: minWeight === Infinity ? 0 : minWeight,
-        best1RM,
-        maxReps: isCardioStats ? totalReps : maxReps,
-        maxBpm,
-        efficiency,
-        volume,
-        rawSets: sortedRaw
-      };
-    });
-
-    // Exclude sessions without recorded Watts / BPM / Efficiency when plotting those metrics
-    const points = (isCardioStats && (activeMetric === 'watts' || activeMetric === 'bpm' || activeMetric === 'efficiency'))
-      ? allPoints.filter((p) => p.metric > 0)
-      : allPoints;
-
-    if (points.length === 0) {
-      selectedChartPointIdx = null;
-      $('statsChartPointInfo')?.classList.add('hidden');
-      $('statsExoKpis').innerHTML = `
-        <div class="kpi-tile"><div class="og-label-sm">Départ</div><div class="kpi-val">—</div></div>
-        <div class="kpi-tile"><div class="og-label-sm">Moyenne</div><div class="kpi-val">—</div></div>
-        <div class="kpi-tile"><div class="og-label-sm">Évolution</div><div class="kpi-val">—</div></div>
-      `;
-      const missingLabel = activeMetric === 'efficiency' ? 'Watts + BPM' : (activeMetric === 'watts' ? 'Watts' : 'BPM');
-      $('statsExoChart').innerHTML = `<div class="og-muted" style="text-align:center;padding:24px 0;">Aucune donnée ${missingLabel} enregistrée sur cet exercice pour l’instant.</div>`;
-      return;
-    }
-
-    if (selectedChartPointIdx === null || selectedChartPointIdx >= points.length) {
-      selectedChartPointIdx = points.length - 1;
-    }
-
-    const isBpmMode = isCardioStats && activeMetric === 'bpm';
-    const isLowerBetter = Boolean(ex.isAssisted || isBpmMode);
-    const firstVal = points[0].metric;
-    const latestVal = points[points.length - 1].metric;
-    const recordVal = isBpmMode
-      ? Math.round(points.reduce((a, p) => a + p.metric, 0) / points.length)
-      : (ex.isAssisted
-          ? Math.min(...points.map((p) => p.metric))
-          : Math.max(...points.map((p) => p.metric)));
-    const delta = isBpmMode
-      ? Math.round((latestVal - firstVal) * 10) / 10
-      : (ex.isAssisted ? (firstVal - recordVal) : (recordVal - firstVal));
-    const deltaStr = ex.isBand
-      ? (delta === 0 ? 'Stable' : `${delta > 0 ? '+' : ''}${Math.round(delta)} niv.`)
-      : ((delta >= 0 ? '+' : '') + (Math.round(delta * 100) / 100) + ' ' + unit);
-    const best1RMAll = Math.max(...points.map((p) => p.best1RM));
-    const bestCarryWeightAll = ex.isTimed && ex.hasWeight ? Math.max(...points.map((p) => p.bestWeight)) : 0;
-    const firstKpiStr = ex.isBand ? formatBandLabel(firstVal, true) : `${firstVal} ${unit}`;
-    const recordKpiStr = ex.isBand ? formatBandLabel(recordVal, true) : `${recordVal} ${unit}`;
-
-    let recordSubHtml = '';
-    if (bestCarryWeightAll > 0) recordSubHtml = `<div class="kpi-sub">Charge max ${bestCarryWeightAll} kg</div>`;
-    else if (isBpmMode) {
-      const minB = Math.min(...points.map((p) => p.metric));
-      const maxB = Math.max(...points.map((p) => p.metric));
-      recordSubHtml = `<div class="kpi-sub">Min ${minB} • Max ${maxB}</div>`;
-    }
-    let evoSubHtml = '';
-    if (!ex.isTimed && !ex.isAssisted && !ex.isBand && !ex.isBodyweight) {
-      evoSubHtml = `<div class="kpi-sub">1RM est. ${best1RMAll} kg</div>`;
-    } else if (isCardioStats && activeMetric === 'efficiency') {
-      evoSubHtml = `<div class="kpi-sub">Puissance / BPM</div>`;
-    }
-
-    const midKpiTitle = isBpmMode ? 'BPM moyen' : (ex.isAssisted ? 'Meilleur (min)' : 'Record (PR)');
-    const evoColor = isBpmMode
-      ? (delta <= 0 ? 'var(--ok)' : 'var(--text-muted)')
-      : (delta >= 0 ? 'var(--ok)' : 'var(--danger)');
-
-    $('statsExoKpis').innerHTML = `
-      <div class="kpi-tile">
-        <div class="og-label-sm">Départ</div>
-        <div class="kpi-val">${escapeHtml(firstKpiStr)}</div>
-      </div>
-      <div class="kpi-tile">
-        <div class="og-label-sm">${midKpiTitle}</div>
-        <div class="kpi-val" style="color:var(--accent);">${escapeHtml(recordKpiStr)}</div>
-        ${recordSubHtml}
-      </div>
-      <div class="kpi-tile">
-        <div class="og-label-sm">Évolution</div>
-        <div class="kpi-val" style="color:${evoColor};">${escapeHtml(deltaStr)}</div>
-        ${evoSubHtml}
-      </div>
-    `;
-
-    renderSelectedChartPointInfo(ex, points);
-
-    const W = 380, H = 175, padL = ex.isBand ? 46 : 38, padR = 14, padT = 18, padB = 26;
-    const vals = points.map((p) => p.metric);
-    let minV = ex.isBand ? Math.min(1, ...vals) : Math.min(...vals);
-    let maxV = ex.isBand ? 4 : Math.max(...vals);
-    const isSmallFloat = isCardioStats && activeMetric === 'efficiency';
-    if (!ex.isBand) {
-      if (minV === maxV) {
-        const pad = isSmallFloat ? 0.25 : 5;
-        minV = Math.max(0, minV - pad);
-        maxV = maxV + pad;
-      } else {
-        const span = maxV - minV;
-        minV = Math.max(0, minV - span * 0.15);
-        maxV += span * 0.15;
-      }
-    }
-
-    const xOf = (i) => points.length === 1
-      ? (padL + (W - padL - padR) / 2)
-      : padL + (i / (points.length - 1)) * (W - padL - padR);
-    const yOf = (v) => H - padB - ((v - minV) / (maxV - minV)) * (H - padT - padB);
-
-    const coords = points.map((p, i) => ({ x: xOf(i), y: yOf(p.metric), p }));
-    const poly = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
-    const area = coords.length > 1
-      ? `M ${coords[0].x.toFixed(1)},${H - padB} L ${coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L ')} L ${coords[coords.length - 1].x.toFixed(1)},${H - padB} Z`
-      : '';
-
-    const gridLines = ex.isBand
-      ? BAND_LEVELS.map((b) => {
-          const y = yOf(b.level);
-          return `
-            <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" />
-            <text x="${padL - 5}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--label)">${b.label}</text>
-          `;
-        }).join('')
-      : [0, 0.5, 1].map((t) => {
-          const val = minV + t * (maxV - minV);
-          const y = yOf(val);
-          const lbl = isSmallFloat ? val.toFixed(2).replace('.', ',') : String(Math.round(val));
-          return `
-            <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" />
-            <text x="${padL - 5}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--label)">${lbl}</text>
-          `;
-        }).join('');
-
-    const dots = coords.map((c, idx) => {
-      const isSel = idx === selectedChartPointIdx;
-      return `
-        ${isSel ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="9" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />` : ''}
-        <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${isSel ? '5' : '4'}" fill="var(--accent)" stroke="var(--surface)" stroke-width="2" />
-        <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="16" fill="transparent" class="chart-hit-dot" data-chart-pt="${idx}" />
-        ${idx === 0 || idx === coords.length - 1 ? `<text x="${c.x.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="10.5" fill="var(--label)">${escapeHtml(c.p.label)}</text>` : ''}
-      `;
-    }).join('');
-
-    $('statsExoChart').innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">
-        ${gridLines}
-        ${area ? `<path d="${area}" fill="var(--accent-soft)" />` : ''}
-        ${coords.length > 1 ? `<polyline fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${poly}" />` : ''}
-        ${dots}
-      </svg>
-    `;
-  }
-
-  function renderPrSummaryTable(allExos) {
-    const wrap = $('statsPrTableWrap');
-    if (!wrap) return;
-    const rows = allExos.map((ex) => {
-      const hist = getExerciseSessionHistory(sessions, allSets, ex.id);
-      const advice = analyzeExerciseProgression(sessions, allSets, plans, ex.id, ex, hist);
-      const unit = ex.isMinutes ? 'min' : (ex.isTimed ? 's' : (ex.isBand ? 'niv.' : (ex.isBodyweight ? 'reps' : 'kg')));
-      if (!hist.length) {
-        return { ex, start: null, record: null, recordCarryW: 0, delta: null, unit, advice };
-      }
-      const getVal = (entry) => {
-        if (ex.isMinutes && isCardioExercise(ex)) return entry.sets.reduce((acc, s) => acc + (Number(s.reps) || 0), 0);
-        if (ex.isTimed || ex.isBodyweight) return Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
-        if (ex.isAssisted) return Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0));
-        return Math.max(...entry.sets.map((s) => Number(s.weight_kg) || 0));
-      };
-      const vals = hist.map(getVal);
-      const start = vals[0];
-      const record = ex.isAssisted ? Math.min(...vals) : Math.max(...vals);
-      const delta = Math.round((ex.isAssisted ? (start - record) : (record - start)) * 10) / 10;
-      const recordCarryW = (ex.isTimed && ex.hasWeight) || (ex.isMinutes && isCardioExercise(ex))
-        ? Math.max(0, ...hist.flatMap((e) => e.sets.map((s) => Number(s.weight_kg) || 0)))
-        : 0;
-      return { ex, start, record, recordCarryW, delta, unit, advice };
-    });
-
-    wrap.innerHTML = `
-      <table class="pr-table">
-        <thead>
-          <tr>
-            <th>Exercice</th>
-            <th class="num hide-xs">Départ</th>
-            <th class="num">Record</th>
-            <th class="num">Δ</th>
-            <th class="num">Statut</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rows.map((r) => {
-            const isSel = r.ex.id === selectedStatsExoId;
-            const deltaColor = r.delta === null ? 'var(--label)' : (r.delta > 0 ? 'var(--ok)' : (r.delta < 0 ? 'var(--danger)' : 'var(--text-muted)'));
-            const badgeCls = r.advice.badgeType === 'ok' ? 'og-badge-ok' : (r.advice.badgeType === 'warn' ? 'og-badge-warn' : '');
-            const startStr = r.start === null ? '—' : (r.ex.isBand ? formatBandLabel(r.start, true) : `${r.start} ${r.unit}`);
-            const recordStr = r.record === null
-              ? '—'
-              : (r.ex.isBand
-                  ? formatBandLabel(r.record, true)
-                  : (r.ex.isMinutes && r.recordCarryW > 0
-                      ? `${r.record}m·${Math.round(r.recordCarryW)}W`
-                      : (r.ex.isTimed && r.ex.hasWeight && r.recordCarryW > 0
-                          ? `${r.recordCarryW}kg·${r.record}s`
-                          : `${r.record} ${r.unit}`)));
-            const deltaStr = r.delta === null ? '—' : (r.ex.isBand ? (r.delta === 0 ? '0' : `${r.delta > 0 ? '+' : ''}${r.delta}`) : `${r.delta >= 0 ? '+' : ''}${r.delta}`);
-            return `
-              <tr class="pr-row ${isSel ? 'selected' : ''}" data-select-pr-exo="${escapeHtml(r.ex.id)}">
-                <td>
-                  <div style="font-weight:700;line-height:1.25;">${escapeHtml(r.ex.name)}</div>
-                  <div class="og-label-sm">${escapeHtml(r.ex.plan || '')}</div>
-                </td>
-                <td class="num hide-xs">${escapeHtml(startStr)}</td>
-                <td class="num" style="font-weight:800;color:var(--accent);">${escapeHtml(recordStr)}</td>
-                <td class="num" style="font-weight:700;color:${deltaColor};">${escapeHtml(deltaStr)}</td>
-                <td class="num"><span class="og-badge ${badgeCls}" style="font-size:10px;padding:1px 6px;">${escapeHtml(r.advice.status)}</span></td>
-              </tr>
-            `;
-          }).join('')}
-        </tbody>
-      </table>
-    `;
-  }
-
-  function renderHeatmap() {
-    const daySessionsMap = new Map();
-    sessions.forEach((s) => {
-      const key = getLocalDateKey(s.started_at);
-      if (!key) return;
-      if (!daySessionsMap.has(key)) daySessionsMap.set(key, []);
-      daySessionsMap.get(key).push(s);
-    });
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const dayOfWeek = (today.getDay() + 6) % 7;
-    const start = new Date(today);
-    start.setDate(today.getDate() - dayOfWeek - 15 * 7);
-
-    const MONTHS = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
-    let monthsHtml = '';
-    let colsHtml = '';
-    let lastMonth = -1;
-    let totalInWindow = 0;
-
-    for (let w = 0; w < 16; w++) {
-      const weekFirst = new Date(start);
-      weekFirst.setDate(start.getDate() + w * 7);
-      const m = weekFirst.getMonth();
-      monthsHtml += `<div>${m !== lastMonth ? MONTHS[m] : ''}</div>`;
-      lastMonth = m;
-
-      let cellsHtml = '';
-      for (let d = 0; d < 7; d++) {
-        const cur = new Date(start);
-        cur.setDate(start.getDate() + w * 7 + d);
-        const key = getLocalDateKey(cur);
-        const daySess = daySessionsMap.get(key) || [];
-        totalInWindow += daySess.length;
-        const primary = daySess.find((s) => {
-          const p = parseSessionMeta(s).plan;
-          return p === 'A' || p === 'B';
-        }) || daySess[0] || null;
-        const type = primary ? (parseSessionMeta(primary).plan || 'other') : '';
-        const cls = type ? `type-${type}` : '';
-        const isSel = selectedHeatmapDate === key;
-        const typeLabel = daySess.map((s) => s.name).join(' + ');
-        cellsHtml += `<div class="heatmap-cell ${cls} ${isSel ? 'selected' : ''}" data-hmap-date="${key}" title="${key}${typeLabel ? ' • ' + escapeHtml(typeLabel) : ''}"></div>`;
-      }
-      colsHtml += `<div class="heatmap-col">${cellsHtml}</div>`;
-    }
-
-    const badge = $('statsHeatmapBadge');
-    if (badge) {
-      badge.textContent = `${totalInWindow} séance${totalInWindow > 1 ? 's' : ''} / 16 sem.`;
-    }
-
-    const infoEl = $('statsHeatmapInfo');
-    if (infoEl) {
-      if (selectedHeatmapDate) {
-        const daySess = daySessionsMap.get(selectedHeatmapDate) || [];
-        const dateLabel = formatDateFr(selectedHeatmapDate + 'T12:00:00');
-        const detail = daySess.length
-          ? daySess.map((s) => `${s.name} (${formatMinutes(s.duration_seconds)})`).join(' • ')
-          : 'Jour de repos';
-        infoEl.classList.remove('hidden');
-        infoEl.innerHTML = `<strong>${escapeHtml(dateLabel)}</strong><span class="og-label-sm">${escapeHtml(detail)}</span>`;
-      } else {
-        infoEl.classList.add('hidden');
-      }
-    }
-
-    $('statsHeatmap').innerHTML = `
-      <div class="heatmap-outer">
-        <div class="heatmap-days-axis">
-          <div></div><div>L</div><div>M</div><div>M</div><div>J</div><div>V</div><div>S</div><div>D</div>
-        </div>
-        <div>
-          <div class="heatmap-months-row">${monthsHtml}</div>
-          <div class="heatmap-grid">${colsHtml}</div>
-        </div>
-      </div>
-    `;
+    longevityTests = longevityTests.slice(-60);
+    saveLocalCache(true);
+    renderLongevityCard();
+    await pushPlanConfigToCloud();
+    const spec = LONGEVITY_TESTS_CATALOG.find((t) => t.id === testId);
+    showToast('🌿 ' + (spec?.title || 'Micro-test') + ' enregistré (' + prevVals[testId] + ' ' + (spec?.unit || '') + ')');
   }
 
   /* ═══════════════════════════════════════════════
-     8. HISTORY VIEW, EDIT SESSION MODAL & APPEARANCE
+     8. HISTORY VIEW & EDIT MODAL (DELEGATED TO js/views/history-view.js)
      ═══════════════════════════════════════════════ */
-  function renderAccentSwatches() {
-    const wrap = $('accentSwatches');
-    if (!wrap) return;
-    wrap.innerHTML = ACCENTS.map((a) => `
-      <button type="button" class="swatch-btn ${accent === a.hex ? 'active' : ''}"
-        style="background:${a.hex};" data-accent="${a.hex}" title="${a.label}"></button>
-    `).join('');
-  }
-
-  function renderHistoryView() {
-    const pulseCard = $('historyPulseCard');
-    const list = $('historyList');
-    const sorted = [...sessions].sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
-
-    document.querySelectorAll('#historyFilterBar .filter-pill').forEach((b) => {
-      b.classList.toggle('active', b.dataset.hfilter === historyFilter);
-    });
-
-    if (!sorted.length) {
-      pulseCard.innerHTML = `
-        <div style="font-size:14px;font-weight:700;">Pouls d’entraînement</div>
-        <p class="og-muted" style="margin:4px 0 0;">Enregistrez votre première séance pour activer les repères de rythme, records (PR) et tendances.</p>
-      `;
-      list.innerHTML = `<div class="og-card"><p class="og-muted" style="margin:0;">Aucune séance enregistrée pour l’instant.</p></div>`;
-      return;
-    }
-
-    const { insights, prevScoreByPlan } = computeChronologicalSessionInsights(plans, sessions, allSets);
-    const pulse = computeHistoryPulse(sessions, insights, prevScoreByPlan);
-    const cardioPulse = computeCardioStatus(sessions, allSets, plans);
-    const cardioSummaryHtml = cardioPulse.neverDone
-      ? `<span style="color:var(--warn);font-weight:700;">⚠️ Aucun cardio 10–15 min enregistré (objectif ≥ 1×/sem)</span>`
-      : (cardioPulse.isDue
-          ? `<span style="color:var(--warn);font-weight:700;">⚠️ Dernier il y a ${cardioPulse.daysSinceCardio} j (${cardioPulse.lastCardioMin} min) — à relancer</span>`
-          : `<span style="color:${cardioPulse.status === 'ok' ? 'var(--ok)' : 'var(--text-muted)'};font-weight:600;">${cardioPulse.daysSinceCardio === 0 ? 'Fait aujourd’hui' : `Il y a ${cardioPulse.daysSinceCardio} j`} (${cardioPulse.lastCardioMin} min)</span>`);
-
-    const fmtTrend = (val) => {
-      if (val === null) return '<span style="color:var(--label);white-space:nowrap;">—</span>';
-      if (val >= 2) return `<span style="color:var(--ok);white-space:nowrap;">↗ +${val} %</span>`;
-      if (val <= -2) return `<span style="color:var(--warn);white-space:nowrap;">↘ ${val} %</span>`;
-      return `<span style="color:var(--text-muted);white-space:nowrap;">→ Stable</span>`;
-    };
-
-    pulseCard.innerHTML = `
-      <div class="og-card-header" style="margin-bottom:8px;">
-        <div>
-          <h2 class="og-h2">Pouls d’entraînement</h2>
-          <div class="og-label-sm">Dernière séance : ${pulse.daysSinceLast === 0 ? 'aujourd’hui' : `il y a ${pulse.daysSinceLast} j`}</div>
-        </div>
-        <span class="og-badge og-badge-${pulse.rhythmTone}">${escapeHtml(pulse.rhythmLabel)}</span>
-      </div>
-      <div class="grid-2" style="gap:8px;margin-bottom:8px;">
-        <div class="pulse-item">
-          <div class="og-label-sm">Série hebdo</div>
-          <div style="font-size:16px;font-weight:800;margin-top:2px;" class="tabular">${pulse.streakWeeks} sem. de suite</div>
-          <div class="og-label-sm">${pulse.shortRecoveryWarning ? '⚡ Dernier écart salle < 48 h' : (pulse.avgGapDays ? `Écart moy. : ${pulse.avgGapDays} j` : 'Bon départ')}</div>
-        </div>
-        <div class="pulse-item">
-          <div class="og-label-sm">Forme (vs 3 préc.)</div>
-          <div style="font-size:13px;font-weight:800;margin-top:4px;" class="tabular">
-            A : ${fmtTrend(pulse.trendA)} &nbsp;•&nbsp; B : ${fmtTrend(pulse.trendB)}
-          </div>
-          <div class="og-label-sm">${pulse.trendM !== null ? `Maison : ${fmtTrend(pulse.trendM)}` : 'Comparaison A/A et B/B'}</div>
-        </div>
-      </div>
-      <div class="og-label-sm" style="padding:2px 2px 0;">Sauna (salle) : ${escapeHtml(pulse.saunaSummary)}</div>
-      <div class="og-label-sm" style="padding:3px 2px 0;">Cardio Zone 2 (10–15 min) : ${cardioSummaryHtml}</div>
-    `;
-
-    const filtered = sorted.filter((sess) => {
-      const meta = parseSessionMeta(sess);
-      const info = insights.get(sess.id);
-      if (historyFilter === 'A') return meta.plan === 'A';
-      if (historyFilter === 'B') return meta.plan === 'B';
-      if (historyFilter === 'M') return meta.plan === 'M';
-      if (historyFilter === 'pr') return (info?.prExerciseIds.size || 0) > 0;
-      if (historyFilter === 'sauna') return Boolean(meta.sauna && meta.plan !== 'M');
-      return true;
-    });
-
-    if (!filtered.length) {
-      list.innerHTML = `<div class="og-card"><p class="og-muted" style="margin:0;">Aucune séance ne correspond à ce filtre.</p></div>`;
-      return;
-    }
-
-    const visibleSessions = filtered.slice(0, historyVisibleLimit);
-    const hasMore = filtered.length > visibleSessions.length;
-
-    const cardsHtml = visibleSessions.map((sess, sessIdx) => {
-      const meta = parseSessionMeta(sess);
-      const info = insights.get(sess.id);
-      const prCount = info?.prExerciseIds.size || 0;
-      const isExpanded = sessIdx === 0 || expandedHistoryIds.has(sess.id);
-
-      let deltaBadge = '';
-      if (info?.deltaPct !== null && info?.deltaPct !== undefined) {
-        if (info.deltaPct >= 2) deltaBadge = `<span class="og-badge og-badge-ok">↗ +${info.deltaPct} %</span>`;
-        else if (info.deltaPct <= -5) deltaBadge = `<span class="og-badge og-badge-warn">↘ ${info.deltaPct} %</span>`;
-        else deltaBadge = `<span class="og-badge">→ Stable</span>`;
-      }
-
-      let gapBadge = '';
-      if (info?.gapHours !== null && info?.gapHours !== undefined && info.gapHours >= 14 * 24) {
-        gapBadge = `<span class="og-badge og-badge-warn">Reprise (+${Math.round(info.gapHours / 24)} j)</span>`;
-      } else if (info?.gymGapHours !== null && info?.gymGapHours !== undefined && info.gymGapHours < 48) {
-        gapBadge = `<span class="og-badge og-badge-warn">&lt; 48 h</span>`;
-      }
-
-      const exoEntries = Array.from((info.byExoAll || info.byExo).entries());
-      const detailsHtml = exoEntries.map(([exId, sets]) => {
-        const ex = findPlanExercise(plans, exId);
-        const label = ex ? ex.name : exId;
-        const isPr = info.prExerciseIds.has(exId);
-        const summary = sets.map((s) => {
-          let val = `${s.weight_kg}×${s.reps}`;
-          if (ex?.isMinutes) {
-            val = formatCardioSummary(s.reps, s.weight_kg, getCardioSetBpm(meta, s));
-          } else if (ex?.isTimed) {
-            const w = Number(s.weight_kg) || 0;
-            val = ex?.hasWeight && w > 0 ? `${w}kg×${s.reps}s` : `${s.reps}s`;
-          } else if (ex?.isBand) {
-            val = `${formatBandLabel(s.weight_kg)}×${s.reps}`;
-          } else if (ex?.isBodyweight) {
-            val = `${s.reps}`;
-          }
-          return s.is_warmup ? `<span style="color:var(--warn);">W ${escapeHtml(val)}</span>` : escapeHtml(val);
-        }).join(' • ');
-        return `<div style="font-size:12px;padding:3px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:8px;">
-          <span style="font-weight:600;">${isPr ? '<span style="color:var(--warn);">★</span> ' : ''}${escapeHtml(label)}</span>
-          <span class="mono tabular" style="color:var(--text-muted);">${summary}</span>
-        </div>`;
-      }).join('');
-
-      const tonnageMeta = meta.plan === 'M' && info.tonnage === 0
-        ? ''
-        : ` • ${Math.round(info.tonnage).toLocaleString('fr-FR')} kg (${info.kgPerMin} kg/min)`;
-      const realRestMeta = info.realRest ? ` • Repos moy. ${formatRest(info.realRest.avgRestSec)}` : '';
-      const timePart = formatTimeFr(sess.started_at);
-
-      return `
-        <article class="og-card">
-          <div class="flex-between" style="align-items:flex-start;gap:8px;">
-            <div style="min-width:0;">
-              <div class="flex-row flex-wrap" style="gap:5px;margin-bottom:5px;">
-                ${meta.plan === 'M'
-                  ? '<span class="og-badge og-badge-maison">🏠 Maison</span>'
-                  : (meta.plan ? `<span class="og-badge og-badge-accent">Séance ${meta.plan}</span>` : '')}
-                <span class="og-badge">${formatDateFr(sess.started_at)}${timePart ? ' · ' + timePart : ''}</span>
-                ${prCount > 0 ? `<span class="og-badge og-badge-warn">🏆 ${prCount} PR</span>` : ''}
-                ${deltaBadge}
-                ${gapBadge}
-                ${meta.sauna && meta.plan !== 'M' ? '<span class="og-badge">Sauna</span>' : ''}
-              </div>
-              <div style="font-size:15px;font-weight:700;">${escapeHtml(sess.name)}</div>
-              <div class="og-label-sm" style="margin-top:2px;">
-                ${formatMinutes(sess.duration_seconds)} • ${info.setsCount} séries${tonnageMeta}${realRestMeta} • ${info.didOptions ? 'Complète (+Options)' : 'Socle'}
-              </div>
-            </div>
-            <div class="flex-row" style="gap:4px;flex-shrink:0;">
-              <button type="button" class="og-btn og-btn-xs" data-edit-session="${escapeHtml(sess.id)}">Modifier</button>
-              <button type="button" class="og-btn og-btn-xs og-btn-danger" data-del-session="${escapeHtml(sess.id)}">Suppr.</button>
-            </div>
-          </div>
-          ${meta.text ? `<p class="og-muted" style="margin:8px 0 0;font-size:12px;">« ${escapeHtml(meta.text)} »</p>` : ''}
-          ${sessIdx > 0 ? `
-            <button type="button" class="history-details-toggle" data-toggle-hist="${escapeHtml(sess.id)}">
-              <span>Détails (${exoEntries.length} exercice${exoEntries.length > 1 ? 's' : ''})</span>
-              <span>${isExpanded ? '▴ Masquer' : '▾ Afficher'}</span>
-            </button>
-          ` : ''}
-          ${isExpanded ? `<div class="history-details-body">${detailsHtml}</div>` : ''}
-        </article>
-      `;
-    }).join('');
-
-    list.innerHTML = cardsHtml + (hasMore
-      ? `<button type="button" class="og-btn" id="btnLoadMoreHistory" style="width:100%;margin-bottom:12px;">Voir plus (${filtered.length - visibleSessions.length} restante${filtered.length - visibleSessions.length > 1 ? 's' : ''})</button>`
-      : '');
-  }
-
-  function renderEditSessionSets() {
-    const wrap = $('editSessSetsList');
-    if (!wrap || !editSessionState) return;
-
-    if (!editSessionState.sets.length) {
-      wrap.innerHTML = `<div class="og-muted" style="font-size:12px;">Aucune série restante.</div>`;
-      return;
-    }
-
-    const grouped = new Map();
-    editSessionState.sets.forEach((st, idx) => {
-      if (!grouped.has(st.exercise_id)) grouped.set(st.exercise_id, []);
-      grouped.get(st.exercise_id).push({ st, idx });
-    });
-
-    wrap.innerHTML = Array.from(grouped.entries()).map(([exId, items]) => {
-      const ex = findPlanExercise(plans, exId);
-      const exName = ex ? ex.name : exId;
-      const isBw = Boolean(ex?.isBodyweight);
-      const isBand = Boolean(ex?.isBand);
-      const isCardioEdit = Boolean(ex?.isMinutes && isCardioExercise(ex));
-      const isTimedNoW = Boolean(ex?.isTimed && !ex?.hasWeight && !isCardioEdit);
-      const hideWeight = isBw || isTimedNoW;
-
-      const rowsHtml = items.map(({ st, idx }) => {
-        if (isCardioEdit) {
-          return `
-            <div class="edit-sess-set-row cardio-edit">
-              <button type="button" class="set-num-btn ${st.is_warmup ? 'is-warmup' : ''}" data-es-warmup="${idx}" title="Basculer échauffement (W)">${st.is_warmup ? 'W' : st.set_number}</button>
-              <input type="number" step="1" min="0" inputmode="numeric" class="og-input tabular" value="${escapeHtml(st.reps)}" data-es-idx="${idx}" data-es-field="reps" placeholder="min" title="Temps (min)">
-              <input type="number" step="1" min="0" inputmode="numeric" class="og-input tabular" value="${escapeHtml(Number(st.weight_kg) > 0 ? st.weight_kg : '')}" data-es-idx="${idx}" data-es-field="weight_kg" placeholder="W" title="Énergie / Watts">
-              <input type="number" step="1" min="0" max="240" inputmode="numeric" class="og-input tabular" value="${escapeHtml(Number(st.bpm) > 0 ? st.bpm : '')}" data-es-idx="${idx}" data-es-field="bpm" placeholder="bpm" title="BPM moyen">
-              <button type="button" class="og-btn og-btn-xs og-btn-danger" data-es-del="${idx}" title="Supprimer cette série" style="padding:4px 6px;">×</button>
-            </div>
-          `;
-        }
-        let weightControl = '';
-        if (!hideWeight) {
-          if (isBand) {
-            weightControl = `<select class="og-select" data-es-idx="${idx}" data-es-field="weight_kg">
-              ${BAND_LEVELS.map((b) => `<option value="${b.level}" ${Math.round(Number(st.weight_kg) || 0) === b.level ? 'selected' : ''}>${b.dot} ${b.label}</option>`).join('')}
-            </select>`;
-          } else {
-            weightControl = `<input type="number" step="0.5" min="0" inputmode="decimal" class="og-input tabular" value="${escapeHtml(st.weight_kg)}" data-es-idx="${idx}" data-es-field="weight_kg" placeholder="kg">`;
-          }
-        }
-        return `
-          <div class="edit-sess-set-row ${hideWeight ? 'no-weight' : ''}">
-            <button type="button" class="set-num-btn ${st.is_warmup ? 'is-warmup' : ''}" data-es-warmup="${idx}" title="Basculer échauffement (W)">${st.is_warmup ? 'W' : st.set_number}</button>
-            ${weightControl}
-            <input type="number" step="1" min="0" inputmode="numeric" class="og-input tabular" value="${escapeHtml(st.reps)}" data-es-idx="${idx}" data-es-field="reps" placeholder="${ex?.isMinutes ? 'min' : (ex?.isTimed ? 'sec' : 'reps')}">
-            <button type="button" class="og-btn og-btn-xs og-btn-danger" data-es-del="${idx}" title="Supprimer cette série" style="padding:4px 6px;">×</button>
-          </div>
-        `;
-      }).join('');
-
-      return `
-        <div class="edit-sess-exo-block">
-          <div class="edit-sess-exo-title">${escapeHtml(exName)}</div>
-          ${rowsHtml}
-        </div>
-      `;
-    }).join('');
-  }
-
-  function openEditSessionModal(sessionId) {
-    const sess = sessions.find((s) => s.id === sessionId);
-    if (!sess) return;
-    const meta = parseSessionMeta(sess);
-    const sessSets = allSets
-      .filter((st) => st.session_id === sessionId)
-      .map((st) => ({ ...st, bpm: getCardioSetBpm(meta, st) || '' }))
-      .sort((a, b) => a.exercise_id.localeCompare(b.exercise_id) || a.set_number - b.set_number);
-
-    editSessionState = {
-      sessionId,
-      plan: meta.plan,
-      sauna: Boolean(meta.sauna),
-      options: Boolean(meta.options),
-      sets: sessSets
-    };
-
-    $('editSessId').value = sessionId;
-    $('editSessName').value = sess.name || '';
-    $('editSessDurationMin').value = Math.max(1, Math.round((sess.duration_seconds || 60) / 60));
-    $('editSessNotes').value = meta.text || '';
-    $('editSessSaunaRow').classList.toggle('hidden', meta.plan === 'M');
-    $('switchEditSessSauna').classList.toggle('on', editSessionState.sauna);
-    renderEditSessionSets();
-    $('modalEditSession').classList.remove('hidden');
-  }
-
+  function renderAccentSwatches() { return historyView.renderAccentSwatches(); }
+  function renderHistoryView() { return historyView.renderHistoryView(); }
+  function renderEditSessionSets() { return historyView.renderEditSessionSets(); }
+  function openEditSessionModal(sessionId) { return historyView.openEditSessionModal(sessionId); }
   async function saveEditedSession() {
-    if (!editSessionState) return;
-    const { sessionId } = editSessionState;
-    const sessIdx = sessions.findIndex((s) => s.id === sessionId);
-    if (sessIdx === -1) return;
-
-    if (!editSessionState.sets.length) {
-      showToast('Gardez au moins une série (ou supprimez la séance).');
-      return;
-    }
-
-    // Renumber sets per exercise while preserving real created_at timestamps
-    const counters = new Map();
-    const cardioBpmMap = {};
-    const updatedSets = editSessionState.sets.map((st) => {
-      const nextNum = (counters.get(st.exercise_id) || 0) + 1;
-      counters.set(st.exercise_id, nextNum);
-      const exObj = findPlanExercise(plans, st.exercise_id);
-      const bpmVal = parseInt(st.bpm, 10) || 0;
-      if (isCardioExercise(exObj) && bpmVal > 0) {
-        cardioBpmMap[`${st.exercise_id}:${nextNum}`] = bpmVal;
-      }
-      return normalizeSetRecord({
-        ...st,
-        session_id: sessionId,
-        set_number: nextNum,
-        weight_kg: parseFloat(st.weight_kg) || 0,
-        reps: parseInt(st.reps, 10) || 0,
-        is_warmup: st.is_warmup ? 1 : 0
-      });
-    });
-
-    const orig = sessions[sessIdx];
-    const origMeta = parseSessionMeta(orig);
-    const durMin = Math.max(1, parseInt($('editSessDurationMin').value, 10) || Math.round((orig.duration_seconds || 60) / 60));
-    const metaPayload = {
-      plan: editSessionState.plan,
-      sauna: editSessionState.plan === 'M' ? false : Boolean(editSessionState.sauna),
-      options: Boolean(editSessionState.options),
-      text: $('editSessNotes').value.trim(),
-      updatedAt: Date.now()
-    };
-    if (origMeta.exoFeel && Object.keys(origMeta.exoFeel).length > 0) {
-      metaPayload.exoFeel = origMeta.exoFeel;
-    }
-    if (origMeta.exoSym && Object.keys(origMeta.exoSym).length > 0) {
-      metaPayload.exoSym = origMeta.exoSym;
-    }
-    if (Object.keys(cardioBpmMap).length > 0) {
-      metaPayload.cardioBpm = cardioBpmMap;
-    }
-
-    const updatedSess = normalizeSessionRecord({
-      ...orig,
-      name: $('editSessName').value.trim() || orig.name,
-      duration_seconds: durMin * 60,
-      notes: JSON.stringify(metaPayload)
-    });
-
-    sessions[sessIdx] = updatedSess;
-    allSets = allSets.filter((st) => st.session_id !== sessionId).concat(updatedSets);
-    if (!pendingUpserts.includes(sessionId)) pendingUpserts.push(sessionId);
-    normalizeStoreRecords();
-    saveLocalCache();
-
-    editSessionState = null;
-    $('modalEditSession').classList.add('hidden');
-    renderHistoryView();
-
-    const ok = await pushSessionToCloud(updatedSess, updatedSets);
-    if (ok) {
-      pendingUpserts = pendingUpserts.filter((id) => id !== sessionId);
-      saveLocalCache();
-    }
-    showToast(ok ? 'Séance mise à jour et synchronisée D1' : 'Séance mise à jour localement');
+    const res = await historyView.saveEditedSession();
+    if (res?.error) showToast(res.error);
   }
-
   /* ═══════════════════════════════════════════════
      9. NAVIGATION & FULL RENDER
      ═══════════════════════════════════════════════ */
@@ -4593,6 +2943,14 @@ import {
       }
     });
     $('btnToggleRush').addEventListener('click', toggleRushMode);
+    $('btnPauseWorkout')?.addEventListener('click', toggleWorkoutPause);
+    $('btnResumeWorkoutBanner')?.addEventListener('click', toggleWorkoutPause);
+    const handleToggleWatchMode = () => {
+      const next = liveBridge.setEnabled(!liveBridge.isEnabled());
+      showToast(next ? '⌚ Pont Montre Zepp OS activé (/api/live)' : '⌚ Pont Montre coupé (zéro polling D1)');
+    };
+    $('btnWatchMode')?.addEventListener('click', handleToggleWatchMode);
+    $('btnWatchModeSettings')?.addEventListener('click', handleToggleWatchMode);
     $('activeCardioBadge')?.addEventListener('click', () => {
       if (!activeWorkout) return;
       const cIdx = activeWorkout.exercises.findIndex((ex) => isCardioExercise(ex));
@@ -4733,6 +3091,8 @@ import {
         ex.isMaxTest = Boolean(resolved.isMaxTest);
         ex.isStopwatch = Boolean(resolved.isStopwatch);
         ex.keepInRush = Boolean(basePlanExo?.keepInRush || ex.keepInRush);
+        ex.weightUnit = getExerciseWeightUnit(resolved);
+        ex.tareKg = getExerciseTareKg(resolved);
         ex.rotatedFromLabel = null;
         ex.adaptedReason = null;
 
@@ -4977,14 +3337,39 @@ import {
       if (symBtn) {
         const ex = activeWorkout.exercises[Number(symBtn.dataset.cycleSym)];
         if (!ex) return;
-        const cur = ex.sym || 'eq';
-        ex.sym = cur === 'eq' ? 'r_weak' : (cur === 'r_weak' ? 'l_weak' : 'eq');
+        const cur = ex.sym || null;
+        ex.sym = cur === null ? 'eq' : (cur === 'eq' ? 'r_weak' : (cur === 'r_weak' ? 'l_weak' : null));
         saveActiveWorkout();
         renderActiveWorkout();
         const msg = ex.sym === 'r_weak'
           ? '⇄ Symétrie : côté droit plus faible noté'
-          : (ex.sym === 'l_weak' ? '⇄ Symétrie : côté gauche plus faible noté' : '⇄ Symétrie : Gauche = Droite');
+          : (ex.sym === 'l_weak'
+              ? '⇄ Symétrie : côté gauche plus faible noté'
+              : (ex.sym === 'eq' ? '✓ Symétrie : Gauche = Droite confirmé' : '⇄ Symétrie non évaluée'));
         showToast(msg);
+        return;
+      }
+
+      const markS1WarmupBtn = e.target.closest('[data-mark-s1-warmup]');
+      if (markS1WarmupBtn) {
+        const ex = activeWorkout.exercises[Number(markS1WarmupBtn.dataset.markS1Warmup)];
+        if (ex?.sets?.[0]) {
+          ex.sets[0].warmup = true;
+          saveActiveWorkout();
+          renderActiveWorkout();
+          showToast('Série 1 marquée en échauffement (W)');
+        }
+        return;
+      }
+
+      const dismissS1WarmupBtn = e.target.closest('[data-dismiss-s1-warmup]');
+      if (dismissS1WarmupBtn) {
+        const ex = activeWorkout.exercises[Number(dismissS1WarmupBtn.dataset.dismissS1Warmup)];
+        if (ex) {
+          ex.warmupHintDismissed = true;
+          saveActiveWorkout();
+          renderActiveWorkout();
+        }
         return;
       }
 
@@ -5163,6 +3548,7 @@ import {
     $('btnFinishWorkout').addEventListener('click', openFinishModal);
 
     document.addEventListener('visibilitychange', () => {
+      liveBridge.handleVisibilityChange();
       if (document.visibilityState === 'visible') {
         if (activeWorkout) {
           requestWakeLock();
@@ -5419,6 +3805,9 @@ import {
       const repMaxVal = Math.max(repMinVal, Number.isNaN(parsedRepMax) ? repMinVal : parsedRepMax);
       const parsedRest = parseInt($('editExoRest').value, 10);
       const restSecVal = Number.isNaN(parsedRest) ? 60 : Math.max(0, parsedRest);
+      const weightUnitVal = $('editExoWeightUnit')?.value === 'lbs' ? 'lbs' : 'kg';
+      const parsedTare = parseFloat($('editExoTareKg')?.value);
+      const tareKgVal = Number.isFinite(parsedTare) && parsedTare > 0 ? Math.round(parsedTare * 10) / 10 : 0;
 
       const obj = {
         id,
@@ -5431,6 +3820,8 @@ import {
         repMin: repMinVal,
         repMax: repMaxVal,
         restSec: restSecVal,
+        weightUnit: weightUnitVal,
+        tareKg: tareKgVal,
         isAssisted: $('editExoAssisted').checked,
         isTimed: $('editExoTimed').checked || $('editExoMinutes').checked,
         isMinutes: $('editExoMinutes').checked,
@@ -5495,6 +3886,16 @@ import {
       const regId = part.dataset.muscleRegion;
       selectedAnatomyRegion = selectedAnatomyRegion === regId ? null : regId;
       renderAnatomyCard();
+    });
+    $('statsLongevityQuickBox')?.addEventListener('click', (e) => {
+      if (e.target.closest('#btnQuickLongTimer')) {
+        statsView.toggleQuickLongevityTimer();
+        return;
+      }
+      const saveBtn = e.target.closest('[data-quick-long-save]');
+      if (saveBtn) {
+        saveQuickLongevityTest(saveBtn.dataset.quickLongSave);
+      }
     });
     $('statsPerfTestsBody')?.addEventListener('click', (e) => {
       const tile = e.target.closest('[data-open-perf-exo]');
@@ -5868,41 +4269,36 @@ import {
       reader.onload = async () => {
         try {
           const data = JSON.parse(String(reader.result));
-          if (data.theme) theme = data.theme;
-          if (data.accent) accent = data.accent;
-          if (data.plans?.A && data.plans?.B) {
-            plans = data.plans;
-            hydratePlanDefaults(plans);
-            markPlanDirty();
-          }
-          if (Array.isArray(data.sessions)) {
-            const map = new Map(sessions.map((s) => [s.id, s]));
-            const importedIds = new Set();
-            data.sessions.forEach((s) => {
-              if (s && s.id) {
-                importedIds.add(s.id);
-                if (!map.has(s.id)) map.set(s.id, s);
-              }
-            });
-            sessions = Array.from(map.values());
-            deletedTombstones = deletedTombstones.filter((id) => !importedIds.has(id));
-            pendingDeletes = pendingDeletes.filter((id) => !importedIds.has(id));
-          }
-          if (Array.isArray(data.allSets)) {
-            const setIds = new Set(allSets.map((st) => st.id));
-            data.allSets.forEach((st) => {
-              if (st && st.id && !setIds.has(st.id)) {
-                allSets.push(st);
-                setIds.add(st.id);
-              }
-            });
-          }
-          normalizeStoreRecords();
+          const merged = mergeJsonBackupIntoState({
+            theme,
+            accent,
+            bodyweightKg,
+            plans,
+            sessions,
+            allSets,
+            longevityTests,
+            bureauPauses,
+            deletedTombstones,
+            pendingDeletes
+          }, data);
+          theme = merged.theme;
+          accent = merged.accent;
+          bodyweightKg = merged.bodyweightKg;
+          setUserBodyweightKg(bodyweightKg);
+          if ($('inputBodyweightKg')) $('inputBodyweightKg').value = String(bodyweightKg);
+          plans = merged.plans;
+          sessions = merged.sessions;
+          allSets = merged.allSets;
+          longevityTests = merged.longevityTests;
+          bureauPauses = merged.bureauPauses;
+          deletedTombstones = merged.deletedTombstones;
+          pendingDeletes = merged.pendingDeletes;
+          if (merged.plansUpdated) markPlanDirty();
           applyThemeAndAccent();
-          saveLocalCache();
+          saveLocalCache(true);
           renderAll();
           await syncWithCloud(false);
-          showToast('Sauvegarde fusionnée et synchronisée');
+          showToast('Sauvegarde complète fusionnée et synchronisée');
         } catch (_) {
           showToast('Fichier JSON invalide');
         } finally {
@@ -5979,6 +4375,7 @@ import {
       try { window.speechSynthesis.onvoiceschanged = pickFrenchVoice; } catch (_) {}
     }
     updateTtsToggleButton();
+    updateWatchModeButtons();
 
     // Unlock Web Audio & speech on first user gesture anywhere in the app (mobile autoplay policies)
     const unlockOnce = () => unlockAudioAndSpeech();

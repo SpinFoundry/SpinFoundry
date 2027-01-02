@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'mon-carnet-muscu-';
-const CACHE_NAME = 'mon-carnet-muscu-v39';
+const CACHE_NAME = 'mon-carnet-muscu-v40';
 const SHELL_FETCH_TIMEOUT_MS = 2500;
 const SHELL_ASSETS = [
   '/mon-carnet-muscu/',
@@ -10,8 +10,13 @@ const SHELL_ASSETS = [
   '/mon-carnet-muscu/js/engine.js',
   '/mon-carnet-muscu/js/audio.js',
   '/mon-carnet-muscu/js/sync.js',
+  '/mon-carnet-muscu/js/backup.js',
+  '/mon-carnet-muscu/js/live-bridge.js',
   '/mon-carnet-muscu/js/charts.js',
   '/mon-carnet-muscu/js/ble-hr.js',
+  '/mon-carnet-muscu/js/views/plan-view.js',
+  '/mon-carnet-muscu/js/views/history-view.js',
+  '/mon-carnet-muscu/js/views/stats-view.js',
   '/mon-carnet-muscu/manifest.json',
   '/mon-carnet-muscu/icon.svg',
   '/mon-carnet-muscu/icon-180.png',

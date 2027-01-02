@@ -12,7 +12,10 @@ import {
   PERF_TESTS_CATALOG,
   PERF_TEST_IDS,
   CARDIO_EXERCISE_IDS,
-  formatDuration
+  formatDuration,
+  getExerciseWeightUnit,
+  getExerciseTareKg,
+  convertRawWeightToKg
 } from './plans.js';
 
 let userBodyweightKg = 90;
@@ -69,6 +72,16 @@ export function getPeriodCutoff(period) {
 }
 
 
+export function getEffectiveLoadKg(rawWeight, planExo, bwKg = userBodyweightKg) {
+  const baseKg = convertRawWeightToKg(rawWeight, planExo);
+  if (planExo?.isAssisted) {
+    return Math.max(0, Math.round((bwKg - baseKg) * 10) / 10);
+  }
+  const tare = getExerciseTareKg(planExo);
+  if (baseKg <= 0 && tare <= 0) return 0;
+  return Math.round((baseKg + tare) * 10) / 10;
+}
+
 export function getSetTonnage(set, planExo) {
   if (set.is_warmup) return 0;
   if (
@@ -80,11 +93,46 @@ export function getSetTonnage(set, planExo) {
   if (planExo?.isTimed || planExo?.isBand) return 0;
   const mult = planExo?.perSide ? 2 : 1;
   if (planExo?.isAssisted) {
-    const effectiveLoad = Math.max(0, userBodyweightKg - (Number(set.weight_kg) || 0));
+    const effectiveLoad = getEffectiveLoadKg(set.weight_kg, planExo);
     return effectiveLoad * (Number(set.reps) || 0) * mult;
   }
   if (planExo?.isBodyweight) return 0;
-  return (Number(set.weight_kg) || 0) * (Number(set.reps) || 0) * mult;
+  const loadKg = getEffectiveLoadKg(set.weight_kg, planExo);
+  return loadKg * (Number(set.reps) || 0) * mult;
+}
+
+/**
+ * Detects whether Set 1 (index 0) looks like an untagged warmup ramp set
+ * (e.g. 60×20 before 70×17, or 108 lbs × 16 before 66 lbs × 12 on assisted machine).
+ * Returns 0 if Set 1 is suspected warmup, otherwise -1.
+ */
+export function detectSuspectedWarmupSetIndex(ex) {
+  if (!ex || !Array.isArray(ex.sets) || ex.sets.length < 2) return -1;
+  if (ex.isTimed || ex.isMinutes || ex.isCardio || ex.isBand || ex.isBodyweight || ex.fixedWeight || ex.noProgress) {
+    return -1;
+  }
+  const s0 = ex.sets[0];
+  if (!s0 || s0.warmup || !s0.done) return -1;
+  const w0 = parseFloat(s0.weight_kg) || 0;
+  const r0 = parseInt(s0.reps, 10) || 0;
+  if (w0 <= 0 || r0 <= 0) return -1;
+
+  const laterDone = ex.sets.slice(1).filter((s) => !s.warmup && s.done);
+  if (!laterDone.length) return -1;
+  const repMax = Number(ex.repMax) || 12;
+
+  if (ex.isAssisted) {
+    const minWorkW = Math.min(...laterDone.map((s) => parseFloat(s.weight_kg) || Infinity));
+    if (!Number.isFinite(minWorkW) || minWorkW <= 0) return -1;
+    if (w0 >= minWorkW * 1.25 && r0 >= Math.max(12, repMax + 2)) return 0;
+    return -1;
+  }
+
+  const maxWorkW = Math.max(...laterDone.map((s) => parseFloat(s.weight_kg) || 0));
+  if (maxWorkW <= 0) return -1;
+  if (w0 <= maxWorkW * 0.72 && r0 >= repMax) return 0;
+  if (w0 <= maxWorkW * 0.86 && r0 >= Math.max(14, repMax + 3)) return 0;
+  return -1;
 }
 
 export function getExerciseSessionHistory(sessions, allSets, exerciseId) {
@@ -130,6 +178,7 @@ export function detectExerciseStep(hist, ex) {
   }
 
   const lastW = sortedW.length ? sortedW[sortedW.length - 1] : 0;
+  if (ex?.isAssisted && getExerciseWeightUnit(ex) === 'lbs') return 6;
   if (ex?.isAssisted) return lastW > 0 && lastW <= 15 ? 2.5 : 5;
   if (ex?.isTimed && ex?.hasWeight) return 2;
   if (ex?.chain === 'jambes') return lastW >= 60 ? 5 : 2.5;
@@ -296,11 +345,13 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
       return { tDays, value: bestLvl * 10 + maxR * 0.2 };
     }
     if (ex.isAssisted) {
-      const minW = Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0));
-      const maxR = Math.max(...entry.sets.map((s) => Number(s.reps) || 0));
-      return { tDays, value: -minW + maxR * 0.25 };
+      const bestEff = Math.max(...entry.sets.map((s) => {
+        const eff = Math.max(5, getEffectiveLoadKg(s.weight_kg, ex));
+        return estimate1RM(eff, s.reps);
+      }));
+      return { tDays, value: bestEff };
     }
-    const best1RM = Math.max(...entry.sets.map((s) => estimate1RM(s.weight_kg, s.reps)));
+    const best1RM = Math.max(...entry.sets.map((s) => estimate1RM(getEffectiveLoadKg(s.weight_kg, ex), s.reps)));
     return { tDays, value: best1RM };
   });
   const trendPerMonth = computeLinearSlopePerMonth(trendSamples);
@@ -708,6 +759,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
   }
 
   // Weighted / Assisted exercises
+  const unit = getExerciseWeightUnit(ex);
   const targetSets = Array.isArray(ex.sets) ? ex.sets.length : (ex.sets || 3);
   const repMin = ex.repMin || 10;
   const repMax = ex.repMax || 12;
@@ -727,7 +779,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
       showBanner: true,
       title: 'Gêne signalée la dernière fois',
       reason: 'Privilégiez la propreté articulaire (L5-S1 / épaule) avec une charge allégée ou stable.',
-      actionLabel: `Alléger à ${safeWeight} kg`,
+      actionLabel: `Alléger à ${safeWeight} ${unit}`,
       suggestedWeight: safeWeight,
       suggestedReps: repMin,
       stepKg: step,
@@ -748,7 +800,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
       showBanner: true,
       title: `Reprise après ${daysSinceLast} j`,
       reason: `Charge allégée de ~10 % conseillée pour protéger les tendons.`,
-      actionLabel: `Appliquer ${repriseWeight} kg`,
+      actionLabel: `Appliquer ${repriseWeight} ${unit}`,
       suggestedWeight: repriseWeight,
       suggestedReps: repMin,
       stepKg: step,
@@ -763,7 +815,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
       badgeType: 'accent',
       showBanner: false,
       title: '',
-      reason: `Ressenti limite la dernière fois (${repsSummary} @ ${refWeight} kg) — consolidez proprement avant de monter.`,
+      reason: `Ressenti limite la dernière fois (${repsSummary} @ ${refWeight} ${unit}) — consolidez proprement avant de monter.`,
       actionLabel: '',
       suggestedWeight: refWeight,
       suggestedReps: repMin,
@@ -792,9 +844,9 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
       status: 'Prêt à monter',
       badgeType: 'ok',
       showBanner: true,
-      title: `${ex.isAssisted ? '↓' : '↑'} ${sign}${step} kg conseillé`,
-      reason: `Plafond validé (${repsSummary} @ ${refWeight} kg) • repartez proprement à ${targetR} reps.`,
-      actionLabel: `Appliquer ${newW} kg × ${targetR}`,
+      title: `${ex.isAssisted ? '↓' : '↑'} ${sign}${step} ${unit} conseillé`,
+      reason: `Plafond validé (${repsSummary} @ ${refWeight} ${unit}) • repartez proprement à ${targetR} reps.`,
+      actionLabel: `Appliquer ${newW} ${unit} × ${targetR}`,
       suggestedWeight: newW,
       suggestedReps: targetR,
       stepKg: step,
@@ -823,10 +875,41 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
         badgeType: 'accent',
         showBanner: true,
         title: `Quasi-plafond depuis 2 séances`,
-        reason: `À 1 rep du max (${repsSummary}) → tentez ${newW} kg × ${repMin} aujourd’hui.`,
-        actionLabel: `Tenter ${newW} kg × ${repMin}`,
+        reason: `À 1 rep du max (${repsSummary}) → tentez ${newW} ${unit} × ${repMin} aujourd’hui.`,
+        actionLabel: `Tenter ${newW} ${unit} × ${repMin}`,
         suggestedWeight: newW,
         suggestedReps: repMin,
+        stepKg: step,
+        trendPerMonth,
+        daysSinceLast
+      };
+    }
+
+    // Intra-session fatigue drop-off detector (e.g. 11/9/7 repeatedly at 50 kg -> -36% drop)
+    const hasHighRepDrop = (setsArr) => {
+      if (setsArr.length < 3) return false;
+      const rFirst = Number(setsArr[0].reps) || 0;
+      const rLast = Number(setsArr[setsArr.length - 1].reps) || 0;
+      const wFirst = Number(setsArr[0].weight_kg) || 0;
+      const wLast = Number(setsArr[setsArr.length - 1].weight_kg) || 0;
+      if (Math.abs(wFirst - wLast) > 0.01) return false;
+      if (rFirst < repMin || rLast <= 0) return false;
+      return ((rFirst - rLast) / rFirst) >= 0.30;
+    };
+    if (sameWeight && hasHighRepDrop(lastSets) && hasHighRepDrop(prevSets)) {
+      const r1 = repsList[0] || repMin;
+      const rLast = repsList[repsList.length - 1] || 0;
+      const dropPct = Math.round(((r1 - rLast) / Math.max(1, r1)) * 100);
+      const pacedRep = Math.max(repMin, r1 - 1);
+      return {
+        status: 'Gestion fatigue',
+        badgeType: 'accent',
+        showBanner: true,
+        title: `Forte chute de reps (-${dropPct} % entre S1 et S${repsList.length})`,
+        reason: `S1 trop proche de l’échec (${repsSummary} @ ${refWeight} ${unit}). Gardez 1–2 reps en réserve sur S1 (ex. ${pacedRep}/${pacedRep}/${Math.max(repMin - 1, pacedRep - 1)}) avec 2 min de repos.`,
+        actionLabel: `Cibler ${pacedRep} reps propres`,
+        suggestedWeight: refWeight,
+        suggestedReps: pacedRep,
         stepKg: step,
         trendPerMonth,
         daysSinceLast
@@ -836,8 +919,8 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
 
   if (hist.length >= 3 && trendPerMonth !== null && trendPerMonth <= 0) {
     const last3 = trendSamples.slice(-3);
-    const baseVal = ex.isAssisted ? (userBodyweightKg + last3[0].value) : last3[0].value;
-    const endVal = ex.isAssisted ? (userBodyweightKg + last3[last3.length - 1].value) : last3[last3.length - 1].value;
+    const baseVal = last3[0].value;
+    const endVal = last3[last3.length - 1].value;
     const dropPct = baseVal > 0 ? ((endVal - baseVal) / baseVal) * 100 : 0;
     if (dropPct <= -5 && (ex.isAssisted || refWeight > step)) {
       const deloadW = ex.isAssisted
@@ -849,7 +932,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
         showBanner: true,
         title: `Baisse récente détectée`,
         reason: `Performance en recul sur 3 séances → séance de décharge légère conseillée.`,
-        actionLabel: `Deload ${deloadW} kg`,
+        actionLabel: `Deload ${deloadW} ${unit}`,
         suggestedWeight: deloadW,
         suggestedReps: repMin,
         stepKg: step,
@@ -863,7 +946,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
       badgeType: 'warn',
       showBanner: true,
       title: `Plateau sur 3+ séances`,
-      reason: `Charge stable (${refWeight} kg) → visez +1 rep sur la série 1 (${nextRepS1} reps).`,
+      reason: `Charge stable (${refWeight} ${unit}) → visez +1 rep sur la série 1 (${nextRepS1} reps).`,
       actionLabel: `Viser ${nextRepS1} reps en S1`,
       suggestedWeight: refWeight,
       suggestedReps: nextRepS1,
@@ -879,7 +962,7 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     badgeType: trendPerMonth > 0 ? 'ok' : 'accent',
     showBanner: false,
     title: '',
-    reason: `Dernière séance : ${repsSummary} @ ${refWeight} kg • pas détecté ${step} kg.`,
+    reason: `Dernière séance : ${repsSummary} @ ${refWeight} ${unit} • pas détecté ${step} ${unit}.`,
     actionLabel: '',
     suggestedWeight: null,
     suggestedReps: repMin,
@@ -944,11 +1027,11 @@ export function computeExerciseUnitPerf(ex, sets) {
   }
   if (ex?.isAssisted) {
     return Math.max(...sets.map((s) => {
-      const eff = Math.max(5, userBodyweightKg - (Number(s.weight_kg) || 0));
+      const eff = Math.max(5, getEffectiveLoadKg(s.weight_kg, ex));
       return estimate1RM(eff, s.reps);
     }));
   }
-  return Math.max(...sets.map((s) => estimate1RM(s.weight_kg, s.reps)));
+  return Math.max(...sets.map((s) => estimate1RM(getEffectiveLoadKg(s.weight_kg, ex), s.reps)));
 }
 
 export function computeSessionPerfScore(plans, sessSets) {
@@ -961,7 +1044,7 @@ export function computeSessionPerfScore(plans, sessSets) {
     if (ex?.isCardio || ex?.isMinutes || ex?.chain === 'cardio' || CARDIO_EXERCISE_IDS.has(st.exercise_id)) {
       score += r * 12;
     } else if (ex?.isTimed && ex?.hasWeight) {
-      score += w > 0 ? w * r * mult * 0.25 : r * mult * 2;
+      score += w > 0 ? getEffectiveLoadKg(w, ex) * r * mult * 0.25 : r * mult * 2;
     } else if (ex?.isTimed) {
       score += r * mult * 2;
     } else if (ex?.isBodyweight) {
@@ -970,7 +1053,7 @@ export function computeSessionPerfScore(plans, sessSets) {
       const lvl = Math.max(1, Math.round(w || 1));
       score += lvl * 5 * r * mult;
     } else if (ex?.isAssisted) {
-      const eff = Math.max(5, userBodyweightKg - w);
+      const eff = Math.max(5, getEffectiveLoadKg(w, ex));
       score += eff * r;
     } else {
       score += getSetTonnage(st, ex);
@@ -1401,22 +1484,60 @@ export function computeWeeklyGoals(sessions, allSets, plans, nowMs = Date.now())
   });
 
   let cardioMinutes = 0;
+  const fourWeeksAgoMs = nowMs - 28 * 86400000;
+  let recent4wCardioMin = 0;
+  const sessMap = new Map();
+  (sessions || []).forEach((s) => sessMap.set(s.id, s));
+  const effSamples = [];
+
   (allSets || []).forEach((st) => {
     if (st.is_warmup) return;
     const ex = findPlanExercise(plans, st.exercise_id);
     totalTonnageKg += getSetTonnage(st, ex);
-    if (weekSessionIds.has(st.session_id)) {
-      const canon = getCanonicalExerciseKey(st.exercise_id);
-      const isCardio = canon === 'cardio_z2_shared'
-        || canon === 'cardio_stairs_shared'
-        || ex?.isCardio
-        || ex?.chain === 'cardio';
-      if (isCardio) {
-        const mins = ex?.isMinutes ? (Number(st.reps) || 0) : Math.round((Number(st.reps) || 0) / 60);
-        if (mins > 0) cardioMinutes += mins;
+    const canon = getCanonicalExerciseKey(st.exercise_id);
+    const isCardio = canon === 'cardio_z2_shared'
+      || canon === 'cardio_stairs_shared'
+      || ex?.isCardio
+      || ex?.chain === 'cardio';
+    if (isCardio) {
+      const mins = ex?.isMinutes ? (Number(st.reps) || 0) : Math.round((Number(st.reps) || 0) / 60);
+      if (weekSessionIds.has(st.session_id) && mins > 0) {
+        cardioMinutes += mins;
+      }
+      const sess = sessMap.get(st.session_id);
+      if (sess) {
+        const ts = new Date(sess.started_at).getTime();
+        if (!Number.isNaN(ts) && ts >= fourWeeksAgoMs && mins > 0) {
+          recent4wCardioMin += mins;
+        }
+        const watts = Number(st.weight_kg) || 0;
+        const bpm = getCardioSetBpm(parseSessionMeta(sess), st);
+        if (watts > 0 && bpm > 0 && !Number.isNaN(ts)) {
+          effSamples.push({ ts, eff: Math.round((watts / bpm) * 100) / 100, watts, bpm });
+        }
       }
     }
   });
+
+  effSamples.sort((a, b) => a.ts - b.ts);
+  let cardioEfficiency = null;
+  if (effSamples.length > 0) {
+    const latest = effSamples[effSamples.length - 1];
+    const prev = effSamples.length > 1 ? effSamples[effSamples.length - 2] : null;
+    const deltaPct = prev && prev.eff > 0
+      ? Math.round(((latest.eff - prev.eff) / prev.eff) * 100)
+      : null;
+    cardioEfficiency = {
+      latestEff: latest.eff,
+      latestWatts: latest.watts,
+      latestBpm: latest.bpm,
+      deltaPct,
+      sampleCount: effSamples.length
+    };
+  }
+
+  const avgWeeklyCardio4w = recent4wCardioMin / 4;
+  const cardioProgressiveTarget = avgWeeklyCardio4w >= 55 ? 90 : (avgWeeklyCardio4w >= 25 ? 60 : 30);
 
   let streakWeeks = 0;
   const probe = new Date(nowMs);
@@ -1438,7 +1559,9 @@ export function computeWeeklyGoals(sessions, allSets, plans, nowMs = Date.now())
     cardioMinutes,
     cardioFloor: 10,
     cardioTarget: 15,
+    cardioProgressiveTarget,
     cardioQualified: cardioMinutes >= 10,
+    cardioEfficiency,
     streakWeeks,
     totalSessions: (sessions || []).length,
     totalTonnageKg: Math.round(totalTonnageKg),

@@ -23,7 +23,9 @@ import {
 
 import {
   estimate1RM,
+  getEffectiveLoadKg,
   getSetTonnage,
+  detectSuspectedWarmupSetIndex,
   setUserBodyweightKg,
   analyzeExerciseProgression,
   computeChronologicalSessionInsights,
@@ -72,11 +74,21 @@ import {
 } from '../js/sync.js';
 
 import {
+  buildJsonBackupPayload,
+  mergeJsonBackupIntoState
+} from '../js/backup.js';
+
+import {
   onRequestGet,
   onRequestPost,
   onRequestDelete,
   onRequestOptions
 } from '../../functions/api/workouts.js';
+
+import {
+  onRequestGet as liveGet,
+  onRequestPost as livePost
+} from '../../functions/api/live.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_DIR = path.resolve(__dirname, '..');
@@ -110,10 +122,13 @@ test('plans.js — Hip Thrust ordered before Leg Ext/Curl, Ext Rot in Socle, Dip
   assert.equal(resolvedNeutral.isAssisted, false);
 });
 
-test('plans.js — hydratePlanDefaults migrates to v9 (Pec Deck A, Superset B6 Oiseau/Pec Deck, restSec, dead_hang 40-60s) & respects user deletions', () => {
+test('plans.js — hydratePlanDefaults migrates to v10 (Pec Deck A, Superset B6 Option, assisted lbs, restSec, dead_hang 40-60s) & respects user deletions', () => {
   const plans = cloneDefaultPlans();
   hydratePlanDefaults(plans);
-  assert.equal(plans.migrationVersion, 9);
+  assert.equal(plans.migrationVersion, 10);
+  assert.equal(plans.B.exercises.find((e) => e.id === 'b_assisted_pullup').weightUnit, 'lbs');
+  assert.equal(plans.B.exercises.find((e) => e.id === 'b_assisted_dip').weightUnit, 'lbs');
+  assert.equal(plans.B.exercises.find((e) => e.id === 'b_pec_deck').priority, 'Option');
 
   // Séance A: Pec Deck (3x10-15) right before Triceps + realistic restSec + updated notes/dead_hang
   const pecAIdx = plans.A.exercises.findIndex((e) => e.id === 'a_pec_deck');
@@ -272,7 +287,7 @@ test('plans.js — hydratePlanDefaults migrates to v9 (Pec Deck A, Superset B6 O
     { id: 'm_custom_test', name: 'Exo perso Maison', chain: 'gainage', sets: 2, repMin: 10, repMax: 12, restSec: 30 }
   ];
   hydratePlanDefaults(plansV5);
-  assert.equal(plansV5.migrationVersion, 9);
+  assert.equal(plansV5.migrationVersion, 10);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_03_pull_apart_x'), false);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_10_fire_hydrant'), false);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_11b_crow_pose'), false);
@@ -293,7 +308,9 @@ test('plans.js — hydratePlanDefaults migrates to v9 (Pec Deck A, Superset B6 O
   plansV8.A.exercises.find((e) => e.id === 'a_dead_hang').repMax = 30;
   plansV8.A.exercises.find((e) => e.id === 'a_suitcase_carry_opt').note = 'Optionnel · 12–20 kg';
   hydratePlanDefaults(plansV8);
-  assert.equal(plansV8.migrationVersion, 9);
+  assert.equal(plansV8.migrationVersion, 10);
+  assert.equal(plansV8.B.exercises.find((e) => e.id === 'b_assisted_dip').weightUnit, 'lbs');
+  assert.equal(plansV8.B.exercises.find((e) => e.id === 'b_pec_deck').priority, 'Option');
   assert.equal(plansV8.A.exercises.findIndex((e) => e.id === 'a_pec_deck'), plansV8.A.exercises.findIndex((e) => e.id === 'a_triceps_rope') - 1);
   assert.equal(plansV8.B.exercises.find((e) => e.id === 'b_reverse_pec').block, 'SUPERSET B6');
   assert.equal(plansV8.B.exercises.find((e) => e.id === 'b_pec_deck').block, 'SUPERSET B6');
@@ -567,12 +584,16 @@ test('engine.js — drop-set does NOT satisfy allHitMax and exoFeel pain freezes
   const dipBonusAdvice = analyzeExerciseProgression(sDrop, dipBonusSets, plans, 'b_assisted_dip', dipEx);
   assert.equal(dipBonusAdvice.status, 'Prêt à monter', 'Assisted extra set must not block progression');
 
-  // getSetTonnage includes assisted exercises using effective bodyweight (BW - counterweight)
+  // getSetTonnage includes assisted exercises using effective bodyweight (BW - counterweight in kg or lbs)
   setUserBodyweightKg(90);
-  assert.equal(getSetTonnage({ weight_kg: 20, reps: 10, is_warmup: 0 }, dipEx), 700);
-  assert.equal(getSetTonnage({ weight_kg: 0, reps: 10, is_warmup: 0 }, dipEx), 900);
-  assert.equal(getSetTonnage({ weight_kg: 95, reps: 10, is_warmup: 0 }, dipEx), 0);
-  assert.equal(getSetTonnage({ weight_kg: 20, reps: 10, is_warmup: 1 }, dipEx), 0);
+  const dipKg = { ...dipEx, weightUnit: 'kg' };
+  assert.equal(getSetTonnage({ weight_kg: 20, reps: 10, is_warmup: 0 }, dipKg), 700);
+  assert.equal(getSetTonnage({ weight_kg: 0, reps: 10, is_warmup: 0 }, dipKg), 900);
+  assert.equal(getSetTonnage({ weight_kg: 95, reps: 10, is_warmup: 0 }, dipKg), 0);
+  assert.equal(getSetTonnage({ weight_kg: 20, reps: 10, is_warmup: 1 }, dipKg), 0);
+  // Default b_assisted_dip is lbs: 20 lbs = 9.07 kg -> 80.9 kg effective -> 809 kg tonnage
+  assert.equal(getSetTonnage({ weight_kg: 20, reps: 10, is_warmup: 0 }, dipEx), 809);
+  assert.equal(getSetTonnage({ weight_kg: 210, reps: 10, is_warmup: 0 }, dipEx), 0);
 
   // Pain feel on clean 50x12x3
   const sPain = [{
@@ -1210,36 +1231,243 @@ test('workouts.js API — validation, anonymous transfer, 409 isolation, CORS', 
 });
 
 /* ═══════════════════════════════════════════════
-   7. DOM ID INTEGRITY (NO DUPLICATES, NO MISSING IDS)
+   7. DOM ID INTEGRITY (NO DUPLICATES, NO MISSING IDS ACROSS APP + VIEWS)
    ═══════════════════════════════════════════════ */
-test('DOM integrity — zero duplicate IDs in index.html and all app.js $() IDs exist', () => {
+test('DOM integrity — zero duplicate IDs in index.html and all app.js + views $() IDs exist', () => {
   const html = fs.readFileSync(path.join(APP_DIR, 'index.html'), 'utf8');
-  const appJs = fs.readFileSync(path.join(APP_DIR, 'app.js'), 'utf8');
+  const sources = [
+    fs.readFileSync(path.join(APP_DIR, 'app.js'), 'utf8'),
+    fs.readFileSync(path.join(APP_DIR, 'js/views/plan-view.js'), 'utf8'),
+    fs.readFileSync(path.join(APP_DIR, 'js/views/history-view.js'), 'utf8'),
+    fs.readFileSync(path.join(APP_DIR, 'js/views/stats-view.js'), 'utf8')
+  ];
 
-  const htmlIds = [];
   const seen = new Set();
   const duplicates = [];
   for (const m of html.matchAll(/\bid="([^"]+)"/g)) {
     const id = m[1];
-    htmlIds.push(id);
     if (seen.has(id)) duplicates.push(id);
     seen.add(id);
   }
   assert.deepEqual(duplicates, [], `Duplicate IDs in index.html: ${duplicates.join(', ')}`);
 
   const dynamicIds = new Set();
-  for (const m of appJs.matchAll(/\bid="([a-zA-Z0-9_-]+)"/g)) {
-    dynamicIds.add(m[1]);
+  for (const src of sources) {
+    for (const m of src.matchAll(/\bid="([a-zA-Z0-9_-]+)"/g)) {
+      dynamicIds.add(m[1]);
+    }
   }
 
   const missing = [];
-  for (const m of appJs.matchAll(/\$\('([a-zA-Z0-9_-]+)'\)/g)) {
-    const id = m[1];
-    if (!seen.has(id) && !dynamicIds.has(id)) {
-      missing.push(id);
+  for (const src of sources) {
+    for (const m of src.matchAll(/\$\('([a-zA-Z0-9_-]+)'\)/g)) {
+      const id = m[1];
+      if (!seen.has(id) && !dynamicIds.has(id)) {
+        missing.push(id);
+      }
     }
   }
-  assert.deepEqual(missing, [], `Missing DOM IDs referenced in app.js: ${missing.join(', ')}`);
+  assert.deepEqual(missing, [], `Missing DOM IDs referenced in app/views: ${missing.join(', ')}`);
+});
+
+/* ═══════════════════════════════════════════════
+   8. v40 REGRESSIONS: BACKUP ROUND-TRIP, LBS/TARE, FATIGUE DROP-OFF, WARMUP HINT, Z2 EFF & /api/live FIFO
+   ═══════════════════════════════════════════════ */
+test('backup.js — JSON export/import preserves bodyweightKg, longevityTests & bureauPauses non-destructively', () => {
+  const plans = cloneDefaultPlans();
+  const exported = buildJsonBackupPayload({
+    theme: 'light',
+    accent: '#10b981',
+    bodyweightKg: 88.5,
+    longevityTests: [{ id: 'long_1', date: '2027-01-01T10:00:00Z', bodyweightKg: 88.5, values: { balance_eyes_closed: 28 } }],
+    bureauPauses: [{ id: 'bp_1', date: '2027-01-01T15:00:00Z', durationSec: 240 }],
+    plans,
+    sessions: [{ id: 's_imp', name: 'Séance A', started_at: '2027-01-01T12:00:00Z', duration_seconds: 3600, notes: '{"plan":"A"}' }],
+    allSets: [{ id: 'st_imp', session_id: 's_imp', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, created_at: '2027-01-01T12:10:00Z' }]
+  });
+
+  const merged = mergeJsonBackupIntoState({
+    theme: 'dark',
+    accent: '#3b82f6',
+    bodyweightKg: 90,
+    plans: cloneDefaultPlans(),
+    sessions: [],
+    allSets: [],
+    longevityTests: [],
+    bureauPauses: [{ id: 'bp_existing', date: '2026-12-29T15:00:00Z', durationSec: 240 }],
+    deletedTombstones: ['s_imp'],
+    pendingDeletes: ['s_imp']
+  }, exported);
+
+  assert.equal(merged.bodyweightKg, 88.5);
+  assert.equal(merged.theme, 'light');
+  assert.equal(merged.longevityTests.length, 1);
+  assert.equal(merged.longevityTests[0].values.balance_eyes_closed, 28);
+  assert.equal(merged.bureauPauses.length, 2, 'Existing & imported bureau pauses must be merged');
+  assert.equal(merged.sessions.length, 1);
+  assert.equal(merged.deletedTombstones.includes('s_imp'), false, 'Imported session must be cleared from tombstones');
+});
+
+test('engine.js — lbs assisted conversion, tareKg sled load, fatigue drop-off coaching, warmup detection & Z2 efficiency', () => {
+  const plans = cloneDefaultPlans();
+  setUserBodyweightKg(90);
+
+  // 1. Assisted dips in lbs: 78 lbs ≈ 35.4 kg assist -> 54.6 kg effective; 48 lbs ≈ 21.8 kg -> 68.2 kg effective
+  const dipExo = findPlanExercise(plans, 'b_assisted_dip');
+  assert.equal(dipExo.weightUnit, 'lbs');
+  const eff78 = getEffectiveLoadKg(78, dipExo);
+  const eff48 = getEffectiveLoadKg(48, dipExo);
+  assert.ok(eff78 > 53 && eff78 < 56, `Expected ~54.6 kg effective at 78 lbs, got ${eff78}`);
+  assert.ok(eff48 > 67 && eff48 < 69, `Expected ~68.2 kg effective at 48 lbs, got ${eff48}`);
+  assert.ok(getSetTonnage({ exercise_id: 'b_assisted_dip', weight_kg: 78, reps: 10, is_warmup: 0 }, dipExo) > 540);
+
+  // 2. Tare sled weight on leg press: 30 kg plates + 45 kg sled = 75 kg effective
+  const pressWithTare = { ...findPlanExercise(plans, 'a_leg_press'), tareKg: 45 };
+  assert.equal(getEffectiveLoadKg(30, pressWithTare), 75);
+  assert.equal(getSetTonnage({ exercise_id: 'a_leg_press', weight_kg: 30, reps: 10, is_warmup: 0 }, pressWithTare), 750);
+
+  // 3. Intra-session rep drop-off coaching on repeated 50×11/9/7 (-36%)
+  const now = new Date('2027-01-02T10:00:00Z').getTime();
+  const s1 = { id: 'fd1', name: 'Séance A', started_at: new Date(now - 9 * 86400e3).toISOString(), notes: '{"plan":"A"}' };
+  const s2 = { id: 'fd2', name: 'Séance A', started_at: new Date(now - 2 * 86400e3).toISOString(), notes: '{"plan":"A"}' };
+  const dropSets = [
+    { id: 'd1', session_id: 'fd1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 12, is_warmup: 0, created_at: s1.started_at },
+    { id: 'd2', session_id: 'fd1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 9, is_warmup: 0, created_at: s1.started_at },
+    { id: 'd3', session_id: 'fd1', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 50, reps: 7, is_warmup: 0, created_at: s1.started_at },
+    { id: 'd4', session_id: 'fd2', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 11, is_warmup: 0, created_at: s2.started_at },
+    { id: 'd5', session_id: 'fd2', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 10, is_warmup: 0, created_at: s2.started_at },
+    { id: 'd6', session_id: 'fd2', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 50, reps: 7, is_warmup: 0, created_at: s2.started_at }
+  ];
+  const dropAdv = analyzeExerciseProgression([s1, s2], dropSets, plans, 'a_incline_press');
+  assert.equal(dropAdv.status, 'Gestion fatigue');
+  assert.equal(dropAdv.showBanner, true);
+  assert.equal(dropAdv.suggestedReps, 10);
+
+  // 4. Soft warmup detection catches 60×20 before 70×17 and 108×16 before 66×12
+  assert.equal(detectSuspectedWarmupSetIndex({
+    repMax: 12,
+    sets: [
+      { weight_kg: '60', reps: '20', done: true, warmup: false },
+      { weight_kg: '70', reps: '17', done: true, warmup: false }
+    ]
+  }), 0);
+  assert.equal(detectSuspectedWarmupSetIndex({
+    isAssisted: true,
+    repMax: 10,
+    sets: [
+      { weight_kg: '108', reps: '16', done: true, warmup: false },
+      { weight_kg: '66', reps: '12', done: true, warmup: false }
+    ]
+  }), 0);
+  assert.equal(detectSuspectedWarmupSetIndex({
+    repMax: 12,
+    sets: [
+      { weight_kg: '50', reps: '11', done: true, warmup: false },
+      { weight_kg: '50', reps: '10', done: true, warmup: false }
+    ]
+  }), -1);
+
+  // 5. Weekly goals progressive Z2 target + aerobic efficiency (W/bpm)
+  const sc1 = { id: 'c1', name: 'Séance B', started_at: new Date(now - 5 * 86400e3).toISOString(), notes: JSON.stringify({ plan: 'B', cardioBpm: { 'b_cardio_stairs_opt:1': 129 } }) };
+  const sc2 = { id: 'c2', name: 'Séance A', started_at: new Date(now - 1 * 86400e3).toISOString(), notes: JSON.stringify({ plan: 'A', cardioBpm: { 'a_cardio_stairs_opt:1': 120 } }) };
+  const cSets = [
+    { id: 'cs1', session_id: 'c1', exercise_id: 'b_cardio_stairs_opt', set_number: 1, weight_kg: 112, reps: 10, is_warmup: 0, created_at: sc1.started_at },
+    { id: 'cs2', session_id: 'c2', exercise_id: 'a_cardio_stairs_opt', set_number: 1, weight_kg: 120, reps: 12, is_warmup: 0, created_at: sc2.started_at }
+  ];
+  const wg = computeWeeklyGoals([sc1, sc2], cSets, plans, now);
+  assert.equal(wg.cardioProgressiveTarget, 30);
+  assert.ok(wg.cardioEfficiency && wg.cardioEfficiency.latestEff === 1);
+  assert.ok(wg.cardioEfficiency.deltaPct > 0);
+});
+
+test('functions/api/live.js — FIFO multi-command queue, partial ack & PIN auth', async () => {
+  const rows = new Map();
+  const fakeHash = 'b'.repeat(64);
+  const mockDb = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async first() {
+              if (sql.includes('workout_user_settings')) {
+                return args[0] === 'usr_pin'
+                  ? { custom_gemini_key: JSON.stringify({ v: 2, pinHash: fakeHash }) }
+                  : null;
+              }
+              if (sql.includes('workout_live_state')) {
+                return rows.get(args[0]) || null;
+              }
+              return null;
+            },
+            async run() {
+              if (sql.includes('INSERT INTO workout_live_state')) {
+                const [uid, stJson, cmdJson, upd] = args;
+                const prev = rows.get(uid) || {};
+                if (sql.includes('state_json = excluded.state_json')) {
+                  rows.set(uid, { state_json: stJson, pending_cmd_json: cmdJson, updated_at: upd });
+                } else {
+                  rows.set(uid, {
+                    state_json: prev.state_json || stJson,
+                    pending_cmd_json: cmdJson,
+                    updated_at: prev.updated_at || upd
+                  });
+                }
+              }
+              return { success: true };
+            }
+          };
+        },
+        async run() { return { success: true }; }
+      };
+    }
+  };
+
+  // PIN required -> 401
+  const rUnauth = await liveGet({
+    env: { DB: mockDb },
+    request: new Request('https://spinfoundry.pages.dev/api/live', { headers: { 'X-User-Id': 'usr_pin' } })
+  });
+  assert.equal(rUnauth.status, 401);
+
+  // Watch enqueues 2 rapid commands -> both preserved in FIFO queue
+  await livePost({
+    env: { DB: mockDb },
+    request: new Request('https://spinfoundry.pages.dev/api/live', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'usr_florian' },
+      body: JSON.stringify({ command: { id: 'cmd_1', type: 'complete_set', workoutId: 'w1', exIdx: 0, sIdx: 0 } })
+    })
+  });
+  await livePost({
+    env: { DB: mockDb },
+    request: new Request('https://spinfoundry.pages.dev/api/live', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'usr_florian' },
+      body: JSON.stringify({ command: { id: 'cmd_2', type: 'skip_rest', workoutId: 'w1' } })
+    })
+  });
+
+  const getRes = await liveGet({
+    env: { DB: mockDb },
+    request: new Request('https://spinfoundry.pages.dev/api/live', { headers: { 'X-User-Id': 'usr_florian' } })
+  });
+  assert.equal(getRes.status, 200);
+  const getData = await getRes.json();
+  assert.equal(getData.commands.length, 2);
+  assert.equal(getData.command.id, 'cmd_1');
+
+  // PWA acknowledges only cmd_1 -> cmd_2 stays queued!
+  const ackRes = await livePost({
+    env: { DB: mockDb },
+    request: new Request('https://spinfoundry.pages.dev/api/live', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'usr_florian' },
+      body: JSON.stringify({ state: { active: true, workoutId: 'w1' }, ackCommandIds: ['cmd_1'] })
+    })
+  });
+  const ackData = await ackRes.json();
+  assert.equal(ackData.commands.length, 1);
+  assert.equal(ackData.command.id, 'cmd_2');
 });
 
 test('sync.js — localStorage QuotaExceededError is surfaced (never swallowed silently)', () => {

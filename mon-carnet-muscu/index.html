@@ -197,14 +197,20 @@
               <div class="flex-row flex-wrap" style="gap:6px;">
                 <span class="og-badge og-badge-accent" id="activePlanBadge">SÉANCE A</span>
                 <span class="og-badge mono tabular" id="activeClock">00:00</span>
+                <button type="button" class="og-btn og-btn-xs" id="btnPauseWorkout" title="Mettre la séance et les chronos en pause">⏸ Pause</button>
                 <button type="button" class="og-btn og-btn-xs" id="btnWakeLock" title="Garder l'écran allumé">☀️ Écran</button>
                 <button type="button" class="og-btn og-btn-xs" id="btnTtsToggle" title="Annonces vocales (Text-to-Speech)">🔊 Voix ON</button>
+                <button type="button" class="og-btn og-btn-xs" id="btnWatchMode" title="Activer la synchro temps réel vers la montre Zepp OS">⌚ Montre OFF</button>
                 <button type="button" class="og-btn og-btn-xs hidden" id="btnToggleRush" title="Basculer entre Complète et Rush">⚡ Rush</button>
                 <button type="button" class="og-badge og-badge-cardio-due hidden" id="activeCardioBadge" title="Voir l'option Cardio en fin de séance" style="cursor:pointer;">❤️ Cardio conseillé</button>
               </div>
               <h2 class="og-h2" style="margin-top:6px;" id="activePlanTitle">Séance A</h2>
             </div>
             <button type="button" class="og-btn og-btn-danger og-btn-xs" id="btnCancelWorkout">Annuler</button>
+          </div>
+          <div class="workout-paused-banner hidden" id="workoutPausedBanner" role="status">
+            <span>⏸ Séance en pause — le chrono global et le repos sont gelés.</span>
+            <button type="button" class="og-btn og-btn-xs og-btn-primary" id="btnResumeWorkoutBanner">▶ Reprendre</button>
           </div>
           <div class="flex-between" style="margin-top:8px;">
             <span class="og-label-sm" id="activeProgressLabel">0 / 0 séries validées</span>
@@ -425,83 +431,109 @@
       <!-- SUB-VIEW 3 : SANTÉ & LONGÉVITÉ -->
       <div id="statsSubLongevity" class="hidden">
       <!-- Tests de Performance Maison (Pompes, Chaise, Planche max) -->
-      <div class="og-card" id="statsPerfTestsCard">
-        <div class="og-card-header" style="margin-bottom:8px;">
-          <div>
+      <details class="og-card health-accordion" id="statsPerfTestsCard" open>
+        <summary class="health-acc-summary">
+          <div style="min-width:0;">
             <h2 class="og-h2">🏆 Tests de Performance Maison</h2>
             <div class="og-label-sm" id="statsPerfTestsSub">1 test max zappable par séance • Touchez un test pour sa courbe</div>
           </div>
-        </div>
-        <div id="statsPerfTestsBody"></div>
-      </div>
+          <span class="health-acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="health-acc-body" id="statsPerfTestsBody"></div>
+      </details>
 
-      <!-- Passeport Longévité (6 Tests Trimestriels) -->
-      <div class="og-card" id="statsLongevityCard">
-        <div class="og-card-header" style="margin-bottom:8px;">
-          <div>
-            <h2 class="og-h2">Passeport Longévité (6 tests)</h2>
+      <!-- Passeport Longévité (6 Tests Trimestriels + Micro-test du mois 1-tap) -->
+      <details class="og-card health-accordion" id="statsLongevityCard" open>
+        <summary class="health-acc-summary">
+          <div style="min-width:0;">
+            <h2 class="og-h2">🌿 Passeport Longévité (6 tests)</h2>
             <div class="og-label-sm" id="statsLongevitySub">Bilan trimestriel calibré à votre poids corporel</div>
           </div>
-          <button type="button" class="og-btn og-btn-xs og-btn-primary" id="btnAddLongevityTest">+ Bilan</button>
+          <span class="health-acc-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="health-acc-body">
+          <div id="statsLongevityQuickBox" style="margin-bottom:10px;"></div>
+          <div id="statsLongevityBody"></div>
+          <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+            <button type="button" class="og-btn og-btn-xs og-btn-primary" id="btnAddLongevityTest">+ Bilan complet (6 tests)</button>
+          </div>
         </div>
-        <div id="statsLongevityBody"></div>
-      </div>
+      </details>
 
       <!-- Radar de Symétrie G/D -->
-      <div class="og-card" id="statsSymmetryCard">
-        <div class="og-card-header" style="margin-bottom:8px;">
-          <div>
-            <h2 class="og-h2">Symétrie Gauche / Droite</h2>
+      <details class="og-card health-accordion" id="statsSymmetryCard">
+        <summary class="health-acc-summary">
+          <div style="min-width:0;">
+            <h2 class="og-h2">⇄ Symétrie Gauche / Droite</h2>
             <div class="og-label-sm">Exercices unilatéraux sur 90 jours (épaule D, hanches)</div>
           </div>
-          <span class="og-badge" id="statsSymmetryBadge">—</span>
-        </div>
-        <div id="statsSymmetryBody"></div>
-      </div>
+          <div class="flex-row" style="gap:6px;flex-shrink:0;">
+            <span class="og-badge" id="statsSymmetryBadge">—</span>
+            <span class="health-acc-chevron" aria-hidden="true">▾</span>
+          </div>
+        </summary>
+        <div class="health-acc-body" id="statsSymmetryBody"></div>
+      </details>
 
       <!-- Silhouette anatomique SVG (Volume & Fraîcheur) -->
-      <div class="og-card" id="statsAnatomyCard">
-        <div class="og-card-header" style="margin-bottom:8px;">
-          <div>
-            <h2 class="og-h2">Silhouette musculaire &amp; Fraîcheur</h2>
+      <details class="og-card health-accordion" id="statsAnatomyCard">
+        <summary class="health-acc-summary">
+          <div style="min-width:0;">
+            <h2 class="og-h2">🧍 Silhouette musculaire &amp; Fraîcheur</h2>
             <div class="og-label-sm">Touchez une zone • Repères L5-S1 &amp; Épaule droite</div>
           </div>
+          <div class="flex-row" style="gap:6px;flex-shrink:0;">
+            <span class="og-badge" id="statsAnatomySummaryBadge">—</span>
+            <span class="health-acc-chevron" aria-hidden="true">▾</span>
+          </div>
+        </summary>
+        <div class="health-acc-body">
+          <div class="seg-bar cols-2" id="anatomyModeBar" style="margin-bottom:8px;">
+            <button type="button" class="seg-btn active" data-amode="volume">Volume (période)</button>
+            <button type="button" class="seg-btn" data-amode="freshness">Fraîcheur actuelle</button>
+          </div>
+          <div id="statsAnatomyInfo" class="chart-point-info hidden"></div>
+          <div id="statsAnatomySvgWrap" style="width:100%;overflow:hidden;"></div>
+          <div id="statsAnatomyLegend" class="chart-legend-row"></div>
+          <div id="statsAnatomyJoints" class="anatomy-joints-row"></div>
         </div>
-        <div class="seg-bar cols-2" id="anatomyModeBar" style="margin-bottom:8px;">
-          <button type="button" class="seg-btn active" data-amode="volume">Volume (période)</button>
-          <button type="button" class="seg-btn" data-amode="freshness">Fraîcheur actuelle</button>
-        </div>
-        <div id="statsAnatomyInfo" class="chart-point-info hidden"></div>
-        <div id="statsAnatomySvgWrap" style="width:100%;overflow:hidden;"></div>
-        <div id="statsAnatomyLegend" class="chart-legend-row"></div>
-        <div id="statsAnatomyJoints" class="anatomy-joints-row"></div>
-      </div>
+      </details>
 
       <!-- Volume by Chain + Pull/Push Ratio + Muscle Radar -->
-      <div class="og-card" id="statsChainCard">
-        <div class="og-card-header">
-          <div>
-            <h2 class="og-h2">Équilibre musculaire</h2>
+      <details class="og-card health-accordion" id="statsChainCard">
+        <summary class="health-acc-summary">
+          <div style="min-width:0;">
+            <h2 class="og-h2">⚖️ Équilibre musculaire</h2>
             <div class="og-label-sm">Séries validées sur la période</div>
           </div>
-          <span class="og-badge" id="pullPushBadge">Ratio Tirage/Poussée : —</span>
+          <div class="flex-row" style="gap:6px;flex-shrink:0;">
+            <span class="og-badge" id="pullPushBadge">Ratio Tirage/Poussée : —</span>
+            <span class="health-acc-chevron" aria-hidden="true">▾</span>
+          </div>
+        </summary>
+        <div class="health-acc-body">
+          <div id="statsChainRadar" class="radar-wrap"></div>
+          <div id="statsChainBars"></div>
         </div>
-        <div id="statsChainRadar" class="radar-wrap"></div>
-        <div id="statsChainBars"></div>
-      </div>
+      </details>
 
       <!-- Activity Heatmap -->
-      <div class="og-card">
-        <div class="og-card-header" style="margin-bottom:8px;">
-          <div>
-            <h2 class="og-h2">Régularité (16 semaines)</h2>
+      <details class="og-card health-accordion">
+        <summary class="health-acc-summary">
+          <div style="min-width:0;">
+            <h2 class="og-h2">🗓️ Régularité (16 semaines)</h2>
             <div class="og-label-sm">Bleu = A • Vert = B • Violet = Maison (touchez un jour)</div>
           </div>
-          <span class="og-badge tabular" id="statsHeatmapBadge">—</span>
+          <div class="flex-row" style="gap:6px;flex-shrink:0;">
+            <span class="og-badge tabular" id="statsHeatmapBadge">—</span>
+            <span class="health-acc-chevron" aria-hidden="true">▾</span>
+          </div>
+        </summary>
+        <div class="health-acc-body">
+          <div id="statsHeatmapInfo" class="chart-point-info hidden"></div>
+          <div id="statsHeatmap"></div>
         </div>
-        <div id="statsHeatmapInfo" class="chart-point-info hidden"></div>
-        <div id="statsHeatmap"></div>
-      </div>
+      </details>
       </div><!-- /statsSubLongevity -->
     </section>
 
@@ -565,6 +597,13 @@
             <div class="og-label-sm">Décompte 3-2-1 et sonnerie de fin (sur iPhone : coupez le mode silencieux)</div>
           </div>
           <button type="button" class="og-btn og-btn-sm" id="btnTestSound" style="flex-shrink:0;">🔊 Tester</button>
+        </div>
+        <div class="flex-between" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);gap:10px;">
+          <div>
+            <div style="font-size:13px;font-weight:600;">Pont Montre Zepp OS (Balance 2)</div>
+            <div class="og-label-sm">Active la synchro temps réel (/api/live) pendant la séance ; coupé = zéro polling D1</div>
+          </div>
+          <button type="button" class="og-btn og-btn-sm" id="btnWatchModeSettings" style="flex-shrink:0;">⌚ OFF</button>
         </div>
       </div>
 
@@ -756,9 +795,22 @@
           </div>
         </div>
 
-        <div class="field-group">
-          <label class="field-label" for="editExoRest">Repos en fin de tour (secondes)</label>
-          <input type="number" id="editExoRest" class="og-input" min="0" max="600" step="5" required>
+        <div class="grid-3">
+          <div class="field-group">
+            <label class="field-label" for="editExoRest">Repos fin de tour (s)</label>
+            <input type="number" id="editExoRest" class="og-input" min="0" max="600" step="5" required>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="editExoWeightUnit">Unité pile</label>
+            <select id="editExoWeightUnit" class="og-select">
+              <option value="kg">kg</option>
+              <option value="lbs">lbs (livres)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="editExoTareKg">Tare chariot (kg)</label>
+            <input type="number" id="editExoTareKg" class="og-input" min="0" max="200" step="1" placeholder="0">
+          </div>
         </div>
 
         <div class="grid-2" style="margin-bottom:11px;gap:8px;">

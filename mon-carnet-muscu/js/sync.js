@@ -257,9 +257,16 @@ export async function deleteSessionRemote(uid, sessionId, pinHash = '') {
   }
 }
 
-export async function postLiveState(uid, statePayload, pinHash = '', ackCommandId = '') {
+export async function postLiveState(uid, statePayload, pinHash = '', ackCommandIds = []) {
   const body = { state: statePayload };
-  if (ackCommandId) body.ackCommandId = ackCommandId;
+  if (Array.isArray(ackCommandIds)) {
+    const clean = ackCommandIds.filter((id) => typeof id === 'string' && id.trim());
+    if (clean.length === 1) body.ackCommandId = clean[0];
+    if (clean.length > 0) body.ackCommandIds = clean;
+  } else if (typeof ackCommandIds === 'string' && ackCommandIds.trim()) {
+    body.ackCommandId = ackCommandIds.trim();
+    body.ackCommandIds = [ackCommandIds.trim()];
+  }
   const res = await fetch('/api/live', {
     method: 'POST',
     headers: buildAuthHeaders(uid, pinHash, true),
