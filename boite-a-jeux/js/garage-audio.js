@@ -431,7 +431,30 @@ export function playVehicleArrive(vehicleId = 'firetruck') {
     return;
   }
 
-  if (vehicleId === 'excavator' || vehicleId === 'dumptruck' || vehicleId === 'mixer' || vehicleId === 'towtruck') {
+  if (vehicleId === 'train') {
+    // Charming rhythmic steam locomotive chug-chug-chug!
+    [0, 0.13, 0.26, 0.39].forEach((off) => {
+      const t = now + off;
+      const src = ac.createBufferSource();
+      src.buffer = ensureNoiseBuffer(ac);
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(920, t);
+      bp.Q.setValueAtTime(1.4, t);
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.001, t);
+      ng.gain.exponentialRampToValueAtTime(0.16 * g, t + 0.015);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(ac.destination);
+      src.start(t);
+      src.stop(t + 0.11);
+    });
+    return;
+  }
+
+  if (vehicleId === 'excavator' || vehicleId === 'dumptruck' || vehicleId === 'mixer' || vehicleId === 'towtruck' || vehicleId === 'garbagetruck' || vehicleId === 'backhoe') {
     // Deep heavy diesel construction truck rumble!
     [0, 0.14, 0.28].forEach((off, idx) => {
       const t = now + off;
@@ -639,6 +662,46 @@ export function playHornPreview(vehicleId) {
       gain.connect(ac.destination);
       osc.start(t);
       osc.stop(t + 0.17);
+    });
+  } else if (vehicleId === 'train') {
+    // Classic warm steam train whistle TCHOU-TCHOU!
+    [0, 0.24].forEach((off, idx) => {
+      const t = now + off;
+      const dur = idx === 0 ? 0.19 : 0.32;
+      [587.33, 739.99, 880.0].forEach((f) => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.11 * g, t + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.03);
+      });
+    });
+  } else if (vehicleId === 'garbagetruck' || vehicleId === 'backhoe') {
+    // Friendly utility truck BIP-POUET!
+    [0, 0.18].forEach((off, idx) => {
+      const t = now + off;
+      const f = idx === 0 ? 783.99 : 311.13;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sawtooth';
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1050, t);
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(0.15 * g, t + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + (idx === 0 ? 0.13 : 0.24));
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.26);
     });
   } else if (vehicleId === 'towtruck') {
     // Cheerful two-tone tow-truck air horn TUUUT!
@@ -955,6 +1018,44 @@ export function playVehicleHorn(vehicleId, celebrationIdx = 0) {
         gain.connect(ac.destination);
         osc.start(t);
         osc.stop(t + 0.19);
+      });
+    } else if (vehicleId === 'train') {
+      [0, 0.28].forEach((off, idx) => {
+        const t = now + off;
+        const dur = idx === 0 ? 0.22 : 0.44;
+        [587.33, 739.99, 880.0].forEach((f) => {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(f, t);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.exponentialRampToValueAtTime(0.12 * g, t + 0.025);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.03);
+        });
+      });
+    } else if (vehicleId === 'garbagetruck' || vehicleId === 'backhoe') {
+      [0, 0.2, 0.42].forEach((off, idx) => {
+        const t = now + off;
+        const isBeep = idx < 2;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = isBeep ? 'triangle' : 'sawtooth';
+        const lp = ac.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1050, t);
+        osc.frequency.setValueAtTime(isBeep ? 783.99 : 293.66, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.16 * g, t + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + (isBeep ? 0.14 : 0.34));
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + 0.36);
       });
     } else if (vehicleId === 'towtruck') {
       [0, 0.26].forEach((off, idx) => {

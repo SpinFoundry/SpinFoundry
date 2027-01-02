@@ -2049,5 +2049,552 @@ export const VEHICLES = [
         </svg>
       `;
     }
+  },
+  {
+    id: 'garbagetruck',
+    name: 'Camion-Poubelle',
+    standardized: false,
+    accent: '#16A34A',
+    palettes: [
+      { primary: '#22C55E', dark: '#15803D', cab: '#4ADE80', stripe: '#FEF08A', bin: '#38BDF8', accent: '#16A34A' },
+      { primary: '#0EA5E9', dark: '#0369A1', cab: '#38BDF8', stripe: '#FEF08A', bin: '#22C55E', accent: '#0284C7' },
+      { primary: '#F97316', dark: '#C2410C', cab: '#FB923C', stripe: '#FFFFFF', bin: '#22C55E', accent: '#EA580C' },
+      { primary: '#EAB308', dark: '#A16207', cab: '#FACC15', stripe: '#334155', bin: '#0EA5E9', accent: '#CA8A04' },
+      { primary: '#14B8A6', dark: '#0F766E', cab: '#2DD4BF', stripe: '#FEF08A', bin: '#F59E0B', accent: '#0D9488' }
+    ],
+    hornLabel: 'BIP-POUET !',
+    departure: 'drive',
+    tiltDeg: 2.8,
+    tireHotspot: { x: 0.743, y: 0.81, side: 'right' },
+    brokenHotspot: { x: 0.19, y: 0.44 },
+    // Clips mud strictly to compactor body & lower cab skirt (windshield & rear wheel excluded!)
+    mudClipPath:
+      'M 106 86 L 266 86 L 266 156 L 398 156 L 404 174 Q 406 188 394 200 L 106 200 Z M 162 170 A 36 36 0 1 0 162 242 A 36 36 0 1 0 162 170 Z',
+    mudClipRule: 'evenodd',
+    mudSpots: [
+      { cx: 0.34, cy: 0.50, r: 0.135 },
+      { cx: 0.48, cy: 0.54, r: 0.135 },
+      { cx: 0.54, cy: 0.69, r: 0.12 },
+      { cx: 0.70, cy: 0.69, r: 0.115 }
+    ],
+    renderSVG(palette = null) {
+      const p = palette || this.palettes[0];
+      return `
+        <svg class="vehicle-svg" viewBox="0 0 460 260" aria-hidden="true">
+          <defs>
+            <clipPath id="gbShineClip">
+              <path d="M 104 82 L 356 82 Q 388 82 396 124 L 406 166 Q 410 186 398 202 L 104 202 Z"/>
+            </clipPath>
+          </defs>
+
+          <ellipse cx="236" cy="240" rx="178" ry="13" fill="#3D2616" opacity="0.14"/>
+
+          <!-- Tilting Garbage Truck (pivots around healthy rear wheel 162,206) -->
+          <g class="veh-chassis-tilt" style="transform-origin: 162px 206px;">
+            <!-- Amber roof safety beacon -->
+            <g class="veh-siren">
+              <path d="M306 72 C306 52 336 52 336 72 Z" fill="#F97316" stroke="#3D2616" stroke-width="3.8"/>
+              <path d="M314 67 Q315 59 321 58" fill="none" stroke="#FEF08A" stroke-width="2.8" stroke-linecap="round"/>
+              <rect x="300" y="70" width="42" height="10" rx="4" fill="#CBD5E1" stroke="#3D2616" stroke-width="3.4"/>
+              <g class="veh-ready-glow">
+                <line x1="321" y1="42" x2="321" y2="24" stroke="#FACC15" stroke-width="5.5" stroke-linecap="round"/>
+                <line x1="296" y1="50" x2="282" y2="36" stroke="#F97316" stroke-width="5.2" stroke-linecap="round"/>
+                <line x1="346" y1="50" x2="360" y2="36" stroke="#F97316" stroke-width="5.2" stroke-linecap="round"/>
+              </g>
+            </g>
+
+            <!-- Big chunky rear compactor box -->
+            <path d="M 106 86 Q 106 74 124 74 L 266 74 L 266 198 L 106 198 Z"
+                  fill="${p.primary}" stroke="#3D2616" stroke-width="5" stroke-linejoin="round"/>
+            <!-- Compactor ribs & recycling emblem -->
+            <line x1="152" y1="78" x2="152" y2="148" stroke="${p.dark}" stroke-width="4.5" stroke-linecap="round"/>
+            <line x1="224" y1="78" x2="224" y2="148" stroke="${p.dark}" stroke-width="4.5" stroke-linecap="round"/>
+            <rect x="110" y="152" width="154" height="14" rx="5" fill="${p.stripe}" stroke="#3D2616" stroke-width="3.2"/>
+            <!-- Cute 3-arrow recycling circle badge on compactor side -->
+            <circle cx="188" cy="114" r="22" fill="#FFFFFF" stroke="#3D2616" stroke-width="3.5"/>
+            <path d="M 188 100 L 198 117 L 178 117 Z" fill="none" stroke="${p.dark}" stroke-width="4" stroke-linejoin="round"/>
+            <circle cx="188" cy="112" r="4" fill="${p.primary}"/>
+
+            <!-- Friendly Garbage Truck Cab -->
+            <path d="M 264 82 L 356 82 Q 388 82 396 124 L 406 164 Q 410 184 398 202 L 264 202 Z"
+                  fill="${p.cab}" stroke="#3D2616" stroke-width="5" stroke-linejoin="round"/>
+            <rect x="268" y="152" width="132" height="14" rx="5" fill="${p.stripe}" stroke="#3D2616" stroke-width="3.2"/>
+
+            <g clip-path="url(#gbShineClip)" class="veh-shine-sweep">
+              <polygon points="-80,60 -10,60 -70,220 -140,220" fill="#FFFFFF" opacity="0.55"/>
+            </g>
+
+            <!-- Broken/Loose part (drawn IN FRONT so rear hopper & cute mini wheelie-bin lift stay 100% visible!) -->
+            <g class="veh-broken-part" style="transform-origin: 112px 104px;">
+              <g class="part-loose-fx">
+                <path d="M32 62 Q42 50 56 54" fill="none" stroke="#F59E0B" stroke-width="3.8" stroke-linecap="round"/>
+                <path d="M84 48 Q98 44 106 54" fill="none" stroke="#F59E0B" stroke-width="3.8" stroke-linecap="round"/>
+              </g>
+              <!-- Sloped rear loader hopper tailgate -->
+              <path d="M 114 76 L 78 96 L 68 164 L 114 164 Z"
+                    fill="${p.dark}" stroke="#3D2616" stroke-width="4.6" stroke-linejoin="round"/>
+              <!-- Cute mini wheelie trash bin hooked on the rear lifter! -->
+              <rect x="42" y="110" width="32" height="44" rx="6" fill="${p.bin}" stroke="#3D2616" stroke-width="4"/>
+              <path d="M 38 110 Q 58 98 76 110 Z" fill="#FDE047" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
+              <line x1="52" y1="120" x2="52" y2="144" stroke="#3D2616" stroke-width="2.6" stroke-linecap="round" opacity="0.45"/>
+              <line x1="64" y1="120" x2="64" y2="144" stroke="#3D2616" stroke-width="2.6" stroke-linecap="round" opacity="0.45"/>
+              <circle cx="48" cy="156" r="7" fill="#334155" stroke="#3D2616" stroke-width="3"/>
+              <!-- Prominent hex bolt on hopper hinge -->
+              <g class="veh-bolt" style="transform-origin: 90px 114px;">
+                <polygon points="90,100 102,107 102,121 90,128 78,121 78,107" fill="#F8FAFC" stroke="#3D2616" stroke-width="3.8" stroke-linejoin="round"/>
+                <circle cx="90" cy="114" r="4.8" fill="#94A3B8" stroke="#3D2616" stroke-width="2.4"/>
+              </g>
+            </g>
+
+            <!-- Expressive Windshield (ALWAYS 100% spotless!) -->
+            <path d="M 280 94 L 350 94 Q 374 94 380 122 L 384 142 L 280 142 Z"
+                  fill="#E0F2FE" stroke="#3D2616" stroke-width="4" stroke-linejoin="round"/>
+
+            <g class="veh-face veh-face-0">
+              <path d="M306 112 Q314 106 322 108" fill="none" stroke="#3D2616" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M362 112 Q354 106 346 108" fill="none" stroke="#3D2616" stroke-width="2.8" stroke-linecap="round"/>
+              <circle cx="315" cy="119" r="5" fill="#3D2616"/>
+              <circle cx="317" cy="117" r="1.8" fill="#FFFFFF"/>
+              <circle cx="353" cy="119" r="5" fill="#3D2616"/>
+              <circle cx="355" cy="117" r="1.8" fill="#FFFFFF"/>
+              <path d="M324 135 Q334 128 344 135" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-1">
+              <circle cx="315" cy="118" r="5.2" fill="#3D2616"/>
+              <circle cx="317" cy="116" r="1.8" fill="#FFFFFF"/>
+              <circle cx="353" cy="118" r="5.2" fill="#3D2616"/>
+              <circle cx="355" cy="116" r="1.8" fill="#FFFFFF"/>
+              <path d="M326 131 Q334 135 342 131" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-2">
+              <circle cx="315" cy="116" r="5.5" fill="#3D2616"/>
+              <circle cx="317" cy="114" r="2.2" fill="#FFFFFF"/>
+              <circle cx="353" cy="116" r="5.5" fill="#3D2616"/>
+              <circle cx="355" cy="114" r="2.2" fill="#FFFFFF"/>
+              <ellipse cx="304" cy="125" rx="5.5" ry="3" fill="#FDA4AF" opacity="0.65"/>
+              <ellipse cx="364" cy="125" rx="5.5" ry="3" fill="#FDA4AF" opacity="0.65"/>
+              <path d="M322 127 Q334 138 346 127" fill="none" stroke="#3D2616" stroke-width="3.5" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-3">
+              <path d="M306 119 Q315 107 324 119" fill="none" stroke="#3D2616" stroke-width="4.2" stroke-linecap="round"/>
+              <path d="M344 119 Q353 107 362 119" fill="none" stroke="#3D2616" stroke-width="4.2" stroke-linecap="round"/>
+              <ellipse cx="302" cy="127" rx="6.5" ry="3.8" fill="#FDA4AF" opacity="0.88"/>
+              <ellipse cx="366" cy="127" rx="6.5" ry="3.8" fill="#FDA4AF" opacity="0.88"/>
+              <path d="M321 125 Q334 140 347 125 Z" fill="#F87171" stroke="#3D2616" stroke-width="3.2" stroke-linejoin="round"/>
+            </g>
+
+            <circle cx="399" cy="174" r="10" fill="#FEF08A" stroke="#3D2616" stroke-width="3.5"/>
+            <rect x="92" y="190" width="324" height="16" rx="8" fill="#E2E8F0" stroke="#3D2616" stroke-width="4"/>
+
+            <g class="veh-sparkle-stars">
+              <text x="128" y="64" font-size="22" fill="#FACC15" stroke="#3D2616" stroke-width="1">✦</text>
+              <text x="380" y="92" font-size="20" fill="#38BDF8" stroke="#3D2616" stroke-width="0.9">✦</text>
+            </g>
+          </g>
+
+          <!-- Rear healthy wheel -->
+          <g class="veh-wheel veh-wheel-spin" style="transform-origin: 162px 206px;">
+            <circle cx="162" cy="206" r="34" fill="#334155" stroke="#3D2616" stroke-width="5"/>
+            <circle cx="162" cy="206" r="17" fill="#F8FAFC" stroke="#3D2616" stroke-width="4"/>
+            <line x1="162" y1="191" x2="162" y2="221" stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round"/>
+            <line x1="147" y1="206" x2="177" y2="206" stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round"/>
+            <circle cx="162" cy="206" r="6.5" fill="${p.primary}" stroke="#3D2616" stroke-width="2.5"/>
+          </g>
+
+          <!-- Front inflatable wheel -->
+          <g class="veh-tire-flat" style="transform-origin: 342px 240px;">
+            <g class="tire-deflated-folds">
+              <path d="M294 236 Q292 222 308 214 Q324 205 342 205 Q360 205 376 214 Q392 222 390 236 Q386 242 342 242 Q298 242 294 236 Z"
+                    fill="#334155" stroke="#3D2616" stroke-width="5" stroke-linejoin="round"/>
+              <path d="M304 233 Q313 227 320 233" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+              <path d="M364 233 Q371 227 380 233" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+              <ellipse cx="342" cy="224" rx="14" ry="9" fill="#CBD5E1" stroke="#3D2616" stroke-width="3.5"/>
+              <ellipse cx="342" cy="224" rx="5" ry="3.4" fill="${p.primary}" stroke="#3D2616" stroke-width="2"/>
+            </g>
+            <g class="tire-plump-wheel" style="transform-origin: 342px 240px;">
+              <g class="veh-wheel veh-wheel-spin" style="transform-origin: 342px 206px;">
+                <circle cx="342" cy="206" r="34" fill="#334155" stroke="#3D2616" stroke-width="5"/>
+                <circle cx="342" cy="206" r="17" fill="#F8FAFC" stroke="#3D2616" stroke-width="4"/>
+                <line x1="342" y1="191" x2="342" y2="221" stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round"/>
+                <line x1="327" y1="206" x2="357" y2="206" stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round"/>
+                <circle cx="342" cy="206" r="6.5" fill="${p.primary}" stroke="#3D2616" stroke-width="2.5"/>
+              </g>
+            </g>
+          </g>
+          <g class="tire-flat-fx">
+            <path d="M392 228 Q402 223 410 229" fill="none" stroke="#0EA5E9" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M395 216 Q406 209 414 214" fill="none" stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round"/>
+          </g>
+        </svg>
+      `;
+    }
+  },
+  {
+    id: 'train',
+    name: 'Train',
+    standardized: false,
+    accent: '#EF4444',
+    palettes: [
+      { primary: '#EF4444', dark: '#B91C1C', cab: '#DC2626', trim: '#FACC15', roof: '#334155', accent: '#EF4444' },
+      { primary: '#2563EB', dark: '#1D4ED8', cab: '#3B82F6', trim: '#FDE047', roof: '#1E293B', accent: '#2563EB' },
+      { primary: '#16A34A', dark: '#15803D', cab: '#22C55E', trim: '#FACC15', roof: '#334155', accent: '#16A34A' },
+      { primary: '#9333EA', dark: '#6B21A8', cab: '#A855F7', trim: '#FDE047', roof: '#312E81', accent: '#9333EA' },
+      { primary: '#EA580C', dark: '#C2410C', cab: '#F97316', trim: '#FEF08A', roof: '#334155', accent: '#EA580C' }
+    ],
+    hornLabel: 'TCHOU-TCHOU !',
+    departure: 'drive',
+    tiltDeg: 2.6,
+    tireHotspot: { x: 0.72, y: 0.81, side: 'right' },
+    brokenHotspot: { x: 0.735, y: 0.30 },
+    // Clips mud strictly to steam boiler side & lower cab base (expressive cab window & rear wheels excluded!)
+    mudClipPath:
+      'M 74 146 L 204 146 L 204 106 L 368 106 Q 382 126 376 196 L 74 196 Z M 136 164 A 40 40 0 1 0 136 244 A 40 40 0 1 0 136 164 Z M 234 172 A 34 34 0 1 0 234 240 A 34 34 0 1 0 234 172 Z',
+    mudClipRule: 'evenodd',
+    mudSpots: [
+      { cx: 0.25, cy: 0.68, r: 0.115 },
+      { cx: 0.56, cy: 0.56, r: 0.135 },
+      { cx: 0.71, cy: 0.56, r: 0.135 },
+      { cx: 0.64, cy: 0.68, r: 0.115 }
+    ],
+    renderSVG(palette = null) {
+      const p = palette || this.palettes[0];
+      return `
+        <svg class="vehicle-svg" viewBox="0 0 460 260" aria-hidden="true">
+          <defs>
+            <clipPath id="trShineClip">
+              <path d="M 70 74 L 204 74 L 204 102 L 368 102 Q 388 124 380 198 L 70 198 Z"/>
+            </clipPath>
+          </defs>
+
+          <ellipse cx="236" cy="240" rx="184" ry="13" fill="#3D2616" opacity="0.14"/>
+
+          <!-- Tilting Steam Locomotive (pivots around healthy large rear wheel 136,204) -->
+          <g class="veh-chassis-tilt" style="transform-origin: 136px 204px;">
+            <!-- Broken/Loose part: Iconic Front Funnel Smokestack with Hex Bolt & Happy Steam Puffs! -->
+            <g class="veh-broken-part" style="transform-origin: 338px 104px;">
+              <g class="part-loose-fx">
+                <path d="M294 42 Q304 30 318 36" fill="none" stroke="#F59E0B" stroke-width="3.8" stroke-linecap="round"/>
+                <path d="M358 36 Q372 32 380 44" fill="none" stroke="#F59E0B" stroke-width="3.8" stroke-linecap="round"/>
+              </g>
+              <!-- Happy white steam puffs rising when fixed & ready! -->
+              <g class="veh-ready-glow">
+                <circle cx="338" cy="26" r="14" fill="#FFFFFF" stroke="#BAE6FD" stroke-width="3"/>
+                <circle cx="316" cy="18" r="11" fill="#FFFFFF" stroke="#BAE6FD" stroke-width="2.6"/>
+                <circle cx="358" cy="16" r="9" fill="#FFFFFF" stroke="#BAE6FD" stroke-width="2.4"/>
+              </g>
+              <!-- Classic flared funnel smokestack -->
+              <path d="M 322 104 L 314 52 L 362 52 L 354 104 Z"
+                    fill="${p.roof}" stroke="#3D2616" stroke-width="4.6" stroke-linejoin="round"/>
+              <rect x="308" y="44" width="60" height="14" rx="7" fill="${p.trim}" stroke="#3D2616" stroke-width="4"/>
+              <!-- Prominent hex bolt on smokestack -->
+              <g class="veh-bolt" style="transform-origin: 338px 80px;">
+                <polygon points="338,67 349,73 349,87 338,93 327,87 327,73" fill="#F8FAFC" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
+                <circle cx="338" cy="80" r="4.4" fill="#94A3B8" stroke="#3D2616" stroke-width="2.2"/>
+              </g>
+            </g>
+
+            <!-- Golden brass steam dome -->
+            <path d="M 244 104 C 244 74 288 74 288 104 Z" fill="${p.trim}" stroke="#3D2616" stroke-width="4.5"/>
+
+            <!-- Sturdy Steam Boiler Cylinder -->
+            <path d="M 200 102 L 362 102 Q 382 102 384 146 Q 382 190 362 190 L 200 190 Z"
+                  fill="${p.primary}" stroke="#3D2616" stroke-width="5" stroke-linejoin="round"/>
+            <!-- Decorative brass boiler bands -->
+            <rect x="234" y="102" width="12" height="88" fill="${p.trim}" stroke="#3D2616" stroke-width="3"/>
+            <rect x="298" y="102" width="12" height="88" fill="${p.trim}" stroke="#3D2616" stroke-width="3"/>
+            <!-- Dark smokebox nose & glowing round front headlight -->
+            <path d="M 352 102 L 364 102 Q 384 102 384 146 Q 384 190 364 190 L 352 190 Z"
+                  fill="${p.roof}" stroke="#3D2616" stroke-width="4.5"/>
+            <circle cx="384" cy="134" r="12" fill="#FEF08A" stroke="#3D2616" stroke-width="3.8"/>
+
+            <!-- Striped Cowcatcher Plow at Front -->
+            <path d="M 378 164 L 420 202 L 372 202 Z" fill="${p.trim}" stroke="#3D2616" stroke-width="4.5" stroke-linejoin="round"/>
+            <line x1="386" y1="172" x2="394" y2="200" stroke="#3D2616" stroke-width="3.2"/>
+            <line x1="398" y1="183" x2="408" y2="200" stroke="#3D2616" stroke-width="3.2"/>
+
+            <!-- Cozy Tall Locomotive Engineer Cab (rear) -->
+            <rect x="74" y="72" width="132" height="122" rx="12" fill="${p.cab}" stroke="#3D2616" stroke-width="5"/>
+            <!-- Curved overhanging cab roof -->
+            <path d="M 60 76 Q 140 52 220 76 L 214 86 L 66 86 Z"
+                  fill="${p.roof}" stroke="#3D2616" stroke-width="4.6" stroke-linejoin="round"/>
+            <rect x="78" y="156" width="124" height="14" rx="5" fill="${p.trim}" stroke="#3D2616" stroke-width="3"/>
+
+            <g clip-path="url(#trShineClip)" class="veh-shine-sweep">
+              <polygon points="-80,60 -10,60 -70,220 -140,220" fill="#FFFFFF" opacity="0.55"/>
+            </g>
+
+            <!-- Big Expressive Cab Window (ALWAYS 100% spotless!) -->
+            <rect x="92" y="92" width="96" height="54" rx="12" fill="#E0F2FE" stroke="#3D2616" stroke-width="4.2"/>
+
+            <g class="veh-face veh-face-0">
+              <path d="M113 112 Q121 106 129 108" fill="none" stroke="#3D2616" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M167 112 Q159 106 151 108" fill="none" stroke="#3D2616" stroke-width="2.8" stroke-linecap="round"/>
+              <circle cx="122" cy="119" r="5" fill="#3D2616"/>
+              <circle cx="124" cy="117" r="1.8" fill="#FFFFFF"/>
+              <circle cx="158" cy="119" r="5" fill="#3D2616"/>
+              <circle cx="160" cy="117" r="1.8" fill="#FFFFFF"/>
+              <path d="M130 135 Q140 128 150 135" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-1">
+              <circle cx="122" cy="118" r="5.2" fill="#3D2616"/>
+              <circle cx="124" cy="116" r="1.8" fill="#FFFFFF"/>
+              <circle cx="158" cy="118" r="5.2" fill="#3D2616"/>
+              <circle cx="160" cy="116" r="1.8" fill="#FFFFFF"/>
+              <path d="M132 132 Q140 136 148 132" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-2">
+              <circle cx="122" cy="116" r="5.5" fill="#3D2616"/>
+              <circle cx="124" cy="114" r="2.2" fill="#FFFFFF"/>
+              <circle cx="158" cy="116" r="5.5" fill="#3D2616"/>
+              <circle cx="160" cy="114" r="2.2" fill="#FFFFFF"/>
+              <ellipse cx="111" cy="126" rx="5.5" ry="3" fill="#FDA4AF" opacity="0.65"/>
+              <ellipse cx="169" cy="126" rx="5.5" ry="3" fill="#FDA4AF" opacity="0.65"/>
+              <path d="M128 127 Q140 138 152 127" fill="none" stroke="#3D2616" stroke-width="3.5" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-3">
+              <path d="M113 119 Q122 107 131 119" fill="none" stroke="#3D2616" stroke-width="4.2" stroke-linecap="round"/>
+              <path d="M149 119 Q158 107 167 119" fill="none" stroke="#3D2616" stroke-width="4.2" stroke-linecap="round"/>
+              <ellipse cx="109" cy="127" rx="6.5" ry="3.8" fill="#FDA4AF" opacity="0.88"/>
+              <ellipse cx="171" cy="127" rx="6.5" ry="3.8" fill="#FDA4AF" opacity="0.88"/>
+              <path d="M127 125 Q140 140 153 125 Z" fill="#F87171" stroke="#3D2616" stroke-width="3.2" stroke-linejoin="round"/>
+            </g>
+
+            <!-- Heavy locomotive underframe beam & rear coupler -->
+            <rect x="64" y="186" width="320" height="16" rx="8" fill="${p.roof}" stroke="#3D2616" stroke-width="4"/>
+
+            <g class="veh-sparkle-stars">
+              <text x="80" y="54" font-size="22" fill="#FACC15" stroke="#3D2616" stroke-width="1">✦</text>
+              <text x="272" y="72" font-size="20" fill="#38BDF8" stroke="#3D2616" stroke-width="0.9">✦</text>
+            </g>
+          </g>
+
+          <!-- Large rear steam driving wheel -->
+          <g class="veh-wheel veh-wheel-spin" style="transform-origin: 136px 204px;">
+            <circle cx="136" cy="204" r="38" fill="${p.dark}" stroke="#3D2616" stroke-width="5"/>
+            <circle cx="136" cy="204" r="22" fill="#F8FAFC" stroke="#3D2616" stroke-width="4"/>
+            <line x1="136" y1="184" x2="136" y2="224" stroke="${p.primary}" stroke-width="4" stroke-linecap="round"/>
+            <line x1="116" y1="204" x2="156" y2="204" stroke="${p.primary}" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="136" cy="204" r="7.5" fill="${p.trim}" stroke="#3D2616" stroke-width="2.8"/>
+          </g>
+
+          <!-- Middle steam driving wheel -->
+          <g class="veh-wheel veh-wheel-spin" style="transform-origin: 234px 206px;">
+            <circle cx="234" cy="206" r="32" fill="${p.dark}" stroke="#3D2616" stroke-width="5"/>
+            <circle cx="234" cy="206" r="16" fill="#F8FAFC" stroke="#3D2616" stroke-width="4"/>
+            <line x1="234" y1="192" x2="234" y2="220" stroke="${p.primary}" stroke-width="3.5" stroke-linecap="round"/>
+            <line x1="220" y1="206" x2="248" y2="206" stroke="${p.primary}" stroke-width="3.5" stroke-linecap="round"/>
+            <circle cx="234" cy="206" r="6.5" fill="${p.trim}" stroke="#3D2616" stroke-width="2.5"/>
+          </g>
+
+          <!-- Classic side connecting piston rod linking rear & middle wheels -->
+          <rect x="132" y="200" width="106" height="10" rx="5" fill="#FDE047" stroke="#3D2616" stroke-width="3.2"/>
+
+          <!-- Front inflatable locomotive wheel -->
+          <g class="veh-tire-flat" style="transform-origin: 332px 240px;">
+            <g class="tire-deflated-folds">
+              <path d="M286 236 Q284 222 300 214 Q316 205 332 205 Q348 205 364 214 Q380 222 378 236 Q374 242 332 242 Q290 242 286 236 Z"
+                    fill="${p.dark}" stroke="#3D2616" stroke-width="5" stroke-linejoin="round"/>
+              <path d="M296 233 Q305 227 312 233" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+              <path d="M352 233 Q359 227 368 233" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+              <ellipse cx="332" cy="224" rx="14" ry="9" fill="#CBD5E1" stroke="#3D2616" stroke-width="3.5"/>
+              <ellipse cx="332" cy="224" rx="5" ry="3.4" fill="${p.trim}" stroke="#3D2616" stroke-width="2"/>
+            </g>
+            <g class="tire-plump-wheel" style="transform-origin: 332px 240px;">
+              <g class="veh-wheel veh-wheel-spin" style="transform-origin: 332px 208px;">
+                <circle cx="332" cy="208" r="30" fill="${p.dark}" stroke="#3D2616" stroke-width="5"/>
+                <circle cx="332" cy="208" r="15" fill="#F8FAFC" stroke="#3D2616" stroke-width="4"/>
+                <line x1="332" y1="195" x2="332" y2="221" stroke="${p.primary}" stroke-width="3.5" stroke-linecap="round"/>
+                <line x1="319" y1="208" x2="345" y2="208" stroke="${p.primary}" stroke-width="3.5" stroke-linecap="round"/>
+                <circle cx="332" cy="208" r="6" fill="${p.trim}" stroke="#3D2616" stroke-width="2.5"/>
+              </g>
+            </g>
+          </g>
+          <g class="tire-flat-fx">
+            <path d="M380 228 Q390 223 398 229" fill="none" stroke="#0EA5E9" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M383 216 Q394 209 402 214" fill="none" stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round"/>
+          </g>
+        </svg>
+      `;
+    }
+  },
+  {
+    id: 'backhoe',
+    name: 'Tractopelle',
+    standardized: false,
+    accent: '#EAB308',
+    palettes: [
+      { primary: '#FACC15', dark: '#CA8A04', arm: '#475569', stripe: '#334155', accent: '#EAB308' },
+      { primary: '#F97316', dark: '#C2410C', arm: '#334155', stripe: '#FEF08A', accent: '#EA580C' },
+      { primary: '#EF4444', dark: '#B91C1C', arm: '#475569', stripe: '#FEF08A', accent: '#EF4444' },
+      { primary: '#0EA5E9', dark: '#0369A1', arm: '#334155', stripe: '#FDE047', accent: '#0284C7' },
+      { primary: '#22C55E', dark: '#15803D', arm: '#334155', stripe: '#FEF08A', accent: '#16A34A' }
+    ],
+    hornLabel: 'VROUM-BIP !',
+    departure: 'drive',
+    tiltDeg: 2.9,
+    tireHotspot: { x: 0.725, y: 0.81, side: 'right' },
+    brokenHotspot: { x: 0.21, y: 0.34 },
+    // Clips mud strictly to engine hood & lower tractor chassis (high cab glass & giant rear wheel excluded!)
+    mudClipPath:
+      'M 152 142 L 352 142 Q 364 156 356 196 L 152 196 Z M 192 162 A 42 42 0 1 0 192 246 A 42 42 0 1 0 192 162 Z',
+    mudClipRule: 'evenodd',
+    mudSpots: [
+      { cx: 0.44, cy: 0.66, r: 0.115 },
+      { cx: 0.56, cy: 0.64, r: 0.13 },
+      { cx: 0.69, cy: 0.64, r: 0.125 }
+    ],
+    renderSVG(palette = null) {
+      const p = palette || this.palettes[0];
+      return `
+        <svg class="vehicle-svg" viewBox="0 0 460 260" aria-hidden="true">
+          <defs>
+            <clipPath id="bhShineClip">
+              <path d="M 158 58 L 254 58 L 266 132 L 354 138 Q 366 164 358 198 L 152 198 Z"/>
+            </clipPath>
+          </defs>
+
+          <ellipse cx="250" cy="240" rx="176" ry="13" fill="#3D2616" opacity="0.14"/>
+
+          <!-- Tilting Backhoe Loader (pivots around giant healthy rear wheel 192,202) -->
+          <g class="veh-chassis-tilt" style="transform-origin: 192px 202px;">
+            <!-- Iconic FRONT Loader Arms + Big Front Bulldozer Scoop Bucket (right!) -->
+            <g>
+              <path d="M 270 156 L 368 124 L 382 184 L 366 188 L 356 142 L 274 170 Z"
+                    fill="${p.arm}" stroke="#3D2616" stroke-width="4.5" stroke-linejoin="round"/>
+              <!-- Big curved front loader scoop bucket -->
+              <path d="M 374 148 L 424 138 Q 432 178 416 202 L 366 202 Q 378 180 374 148 Z"
+                    fill="${p.primary}" stroke="#3D2616" stroke-width="4.8" stroke-linejoin="round"/>
+              <path d="M 370 194 L 420 194" stroke="#3D2616" stroke-width="4" stroke-linecap="round"/>
+              <circle cx="372" cy="182" r="6" fill="#CBD5E1" stroke="#3D2616" stroke-width="3"/>
+            </g>
+
+            <!-- Amber roof safety beacon on tall cab -->
+            <g class="veh-siren">
+              <path d="M192 50 C192 32 220 32 220 50 Z" fill="#F97316" stroke="#3D2616" stroke-width="3.8"/>
+              <path d="M200 45 Q201 38 206 37" fill="none" stroke="#FEF08A" stroke-width="2.8" stroke-linecap="round"/>
+              <rect x="186" y="48" width="40" height="9" rx="4" fill="#CBD5E1" stroke="#3D2616" stroke-width="3.2"/>
+              <g class="veh-ready-glow">
+                <line x1="206" y1="24" x2="206" y2="10" stroke="#FACC15" stroke-width="5.2" stroke-linecap="round"/>
+                <line x1="182" y1="32" x2="170" y2="20" stroke="#F97316" stroke-width="5" stroke-linecap="round"/>
+                <line x1="230" y1="32" x2="242" y2="20" stroke="#F97316" stroke-width="5" stroke-linecap="round"/>
+              </g>
+            </g>
+
+            <!-- Engine hood extending forward (right) + vertical exhaust pipe -->
+            <rect x="278" y="88" width="12" height="48" rx="6" fill="#475569" stroke="#3D2616" stroke-width="3.8"/>
+            <path d="M 252 134 L 348 138 Q 362 142 362 164 L 362 198 L 154 198 L 154 148 Z"
+                  fill="${p.primary}" stroke="#3D2616" stroke-width="5" stroke-linejoin="round"/>
+            <rect x="266" y="152" width="76" height="16" rx="6" fill="${p.stripe}" stroke="#3D2616" stroke-width="3.2"/>
+            <circle cx="358" cy="166" r="9.5" fill="#FEF08A" stroke="#3D2616" stroke-width="3.5"/>
+
+            <!-- Tall Panoramic Tractor Cab -->
+            <path d="M 156 56 L 252 56 Q 262 56 266 78 L 274 144 L 152 144 Z"
+                  fill="${p.primary}" stroke="#3D2616" stroke-width="5" stroke-linejoin="round"/>
+            <rect x="148" y="50" width="114" height="12" rx="6" fill="${p.dark}" stroke="#3D2616" stroke-width="4"/>
+
+            <g clip-path="url(#bhShineClip)" class="veh-shine-sweep">
+              <polygon points="-80,46 -10,46 -70,210 -140,210" fill="#FFFFFF" opacity="0.55"/>
+            </g>
+
+            <!-- Expressive Tall Cab Window (ALWAYS 100% spotless!) -->
+            <path d="M 168 68 L 244 68 Q 252 68 256 88 L 262 132 L 166 132 Z"
+                  fill="#E0F2FE" stroke="#3D2616" stroke-width="4.2" stroke-linejoin="round"/>
+
+            <g class="veh-face veh-face-0">
+              <path d="M188 92 Q196 86 204 88" fill="none" stroke="#3D2616" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M242 92 Q234 86 226 88" fill="none" stroke="#3D2616" stroke-width="2.8" stroke-linecap="round"/>
+              <circle cx="197" cy="99" r="5" fill="#3D2616"/>
+              <circle cx="199" cy="97" r="1.8" fill="#FFFFFF"/>
+              <circle cx="233" cy="99" r="5" fill="#3D2616"/>
+              <circle cx="235" cy="97" r="1.8" fill="#FFFFFF"/>
+              <path d="M205 117 Q215 110 225 117" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-1">
+              <circle cx="197" cy="99" r="5.2" fill="#3D2616"/>
+              <circle cx="199" cy="97" r="1.8" fill="#FFFFFF"/>
+              <circle cx="233" cy="99" r="5.2" fill="#3D2616"/>
+              <circle cx="235" cy="97" r="1.8" fill="#FFFFFF"/>
+              <path d="M207 114 Q215 118 223 114" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-2">
+              <circle cx="197" cy="97" r="5.5" fill="#3D2616"/>
+              <circle cx="199" cy="95" r="2.2" fill="#FFFFFF"/>
+              <circle cx="233" cy="97" r="5.5" fill="#3D2616"/>
+              <circle cx="235" cy="95" r="2.2" fill="#FFFFFF"/>
+              <ellipse cx="186" cy="107" rx="5.5" ry="3" fill="#FDA4AF" opacity="0.65"/>
+              <ellipse cx="244" cy="107" rx="5.5" ry="3" fill="#FDA4AF" opacity="0.65"/>
+              <path d="M203 109 Q215 120 227 109" fill="none" stroke="#3D2616" stroke-width="3.5" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-3">
+              <path d="M188 100 Q197 88 206 100" fill="none" stroke="#3D2616" stroke-width="4.2" stroke-linecap="round"/>
+              <path d="M224 100 Q233 88 242 100" fill="none" stroke="#3D2616" stroke-width="4.2" stroke-linecap="round"/>
+              <ellipse cx="184" cy="109" rx="6.5" ry="3.8" fill="#FDA4AF" opacity="0.88"/>
+              <ellipse cx="246" cy="109" rx="6.5" ry="3.8" fill="#FDA4AF" opacity="0.88"/>
+              <path d="M202 107 Q215 122 228 107 Z" fill="#F87171" stroke="#3D2616" stroke-width="3.2" stroke-linejoin="round"/>
+            </g>
+
+            <!-- Broken/Loose part (drawn IN FRONT so rear backhoe digging arm & toothed bucket stay 100% visible!) -->
+            <g class="veh-broken-part" style="transform-origin: 152px 158px;">
+              <g class="part-loose-fx">
+                <path d="M68 48 Q82 36 98 42" fill="none" stroke="#F59E0B" stroke-width="3.8" stroke-linecap="round"/>
+                <path d="M118 52 Q132 48 138 60" fill="none" stroke="#F59E0B" stroke-width="3.8" stroke-linecap="round"/>
+              </g>
+              <!-- Rear articulated backhoe digging arm (left side!) -->
+              <path d="M 154 156 L 106 76 Q 96 64 84 74 L 46 132 L 60 144 L 94 94 L 140 166 Z"
+                    fill="${p.arm}" stroke="#3D2616" stroke-width="4.6" stroke-linejoin="round"/>
+              <!-- Curved rear backhoe digging bucket with teeth -->
+              <path d="M 62 138 L 28 136 Q 22 162 40 176 L 74 166 Q 64 154 62 138 Z"
+                    fill="#64748B" stroke="#3D2616" stroke-width="4.4" stroke-linejoin="round"/>
+              <path d="M 40 176 L 46 184 L 54 172 M 56 171 L 64 179 L 70 167"
+                    fill="#CBD5E1" stroke="#3D2616" stroke-width="2.8" stroke-linejoin="round"/>
+              <!-- Prominent hex bolt right at the backhoe elbow! -->
+              <g class="veh-bolt" style="transform-origin: 96px 86px;">
+                <polygon points="96,72 108,79 108,93 96,100 84,93 84,79" fill="#F8FAFC" stroke="#3D2616" stroke-width="3.8" stroke-linejoin="round"/>
+                <circle cx="96" cy="86" r="4.8" fill="#94A3B8" stroke="#3D2616" stroke-width="2.4"/>
+              </g>
+            </g>
+
+            <g class="veh-sparkle-stars">
+              <text x="128" y="64" font-size="22" fill="#FACC15" stroke="#3D2616" stroke-width="1">✦</text>
+              <text x="312" y="96" font-size="20" fill="#38BDF8" stroke="#3D2616" stroke-width="0.9">✦</text>
+            </g>
+          </g>
+
+          <!-- Giant heavy-duty tractor rear wheel -->
+          <g class="veh-wheel veh-wheel-spin" style="transform-origin: 192px 202px;">
+            <circle cx="192" cy="202" r="40" fill="#334155" stroke="#3D2616" stroke-width="5.2"/>
+            <circle cx="192" cy="202" r="21" fill="#FDE047" stroke="#3D2616" stroke-width="4"/>
+            <line x1="192" y1="184" x2="192" y2="220" stroke="#CA8A04" stroke-width="3.8" stroke-linecap="round"/>
+            <line x1="174" y1="202" x2="210" y2="202" stroke="#CA8A04" stroke-width="3.8" stroke-linecap="round"/>
+            <circle cx="192" cy="202" r="7.5" fill="${p.primary}" stroke="#3D2616" stroke-width="2.8"/>
+          </g>
+
+          <!-- Smaller front inflatable loader wheel -->
+          <g class="veh-tire-flat" style="transform-origin: 334px 240px;">
+            <g class="tire-deflated-folds">
+              <path d="M292 236 Q290 223 304 216 Q319 208 334 208 Q349 208 364 216 Q378 223 376 236 Q372 242 334 242 Q296 242 292 236 Z"
+                    fill="#334155" stroke="#3D2616" stroke-width="5" stroke-linejoin="round"/>
+              <path d="M302 233 Q310 227 316 233" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+              <path d="M352 233 Q358 227 366 233" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+              <ellipse cx="334" cy="226" rx="12" ry="8" fill="#FDE047" stroke="#3D2616" stroke-width="3.5"/>
+              <ellipse cx="334" cy="226" rx="4.5" ry="3.2" fill="${p.primary}" stroke="#3D2616" stroke-width="2"/>
+            </g>
+            <g class="tire-plump-wheel" style="transform-origin: 334px 240px;">
+              <g class="veh-wheel veh-wheel-spin" style="transform-origin: 334px 212px;">
+                <circle cx="334" cy="212" r="29" fill="#334155" stroke="#3D2616" stroke-width="5"/>
+                <circle cx="334" cy="212" r="14" fill="#FDE047" stroke="#3D2616" stroke-width="3.8"/>
+                <line x1="334" y1="200" x2="334" y2="224" stroke="#CA8A04" stroke-width="3.2" stroke-linecap="round"/>
+                <line x1="322" y1="212" x2="346" y2="212" stroke="#CA8A04" stroke-width="3.2" stroke-linecap="round"/>
+                <circle cx="334" cy="212" r="5.5" fill="${p.primary}" stroke="#3D2616" stroke-width="2.4"/>
+              </g>
+            </g>
+          </g>
+          <g class="tire-flat-fx">
+            <path d="M378 229 Q388 224 396 230" fill="none" stroke="#0EA5E9" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M381 218 Q392 211 400 216" fill="none" stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round"/>
+          </g>
+        </svg>
+      `;
+    }
   }
 ];

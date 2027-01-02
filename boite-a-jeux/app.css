@@ -1559,8 +1559,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 .fleet-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(7px, 1.3vw, 12px);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(6px, 1.1vw, 11px);
 }
 
 .fleet-card {
@@ -1597,7 +1597,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 @media (max-height: 440px) {
   .fleet-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 6px;
   }
   .fleet-card {

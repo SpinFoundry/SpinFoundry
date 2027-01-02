@@ -180,7 +180,19 @@ export function renderHornIconSVG(vehicleId) {
       </svg>
     `;
   }
-  if (vehicleId === 'excavator' || vehicleId === 'dumptruck' || vehicleId === 'mixer' || vehicleId === 'towtruck') {
+  if (vehicleId === 'train') {
+    // Cheerful steam-whistle chimney puff icon!
+    return `
+      <svg class="horn-svg" viewBox="0 0 56 56" aria-hidden="true">
+        <circle cx="24" cy="14" r="7" fill="#FFFFFF" stroke="#3D2616" stroke-width="2.8"/>
+        <circle cx="36" cy="12" r="5.5" fill="#FFFFFF" stroke="#3D2616" stroke-width="2.6"/>
+        <path d="M18 46 L14 24 L36 24 L32 46 Z" fill="#334155" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
+        <rect x="11" y="20" width="28" height="8" rx="4" fill="#FACC15" stroke="#3D2616" stroke-width="3.2"/>
+        <path d="M41 26 Q48 33 41 40 M46 21 Q55 33 46 45" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+      </svg>
+    `;
+  }
+  if (vehicleId === 'excavator' || vehicleId === 'dumptruck' || vehicleId === 'mixer' || vehicleId === 'towtruck' || vehicleId === 'garbagetruck' || vehicleId === 'backhoe') {
     // Bright construction amber beacon badge!
     return `
       <svg class="horn-svg" viewBox="0 0 56 56" aria-hidden="true">
@@ -281,6 +293,21 @@ export function renderMiniVehicleIcon(vehicleId, palette = null) {
     const cab = (palette && palette.cab) || '#F59E0B';
     const boom = (palette && palette.boom) || '#EF4444';
     return `<svg viewBox="0 0 36 22" aria-hidden="true"><line x1="7" y1="6" x2="7" y2="12" stroke="#3D2616" stroke-width="1.6" stroke-linecap="round"/><path d="M19 14 L8 5 L6 7 L17 15 Z" fill="${boom}" stroke="#3D2616" stroke-width="1.6" stroke-linejoin="round"/><rect x="4" y="13" width="18" height="4.5" rx="1.2" fill="${bed}" stroke="#3D2616" stroke-width="1.7"/><path d="M21 7 L30 7 L33 12 L33 17 L21 17 Z" fill="${cab}" stroke="#3D2616" stroke-width="1.9" stroke-linejoin="round"/><rect x="24" y="9" width="6" height="3.5" rx="1" fill="#E0F2FE"/><circle cx="10" cy="18" r="2.8" fill="#334155"/><circle cx="27" cy="18" r="2.8" fill="#334155"/></svg>`;
+  }
+  if (vehicleId === 'garbagetruck') {
+    const body = (palette && palette.primary) || '#22C55E';
+    const cab = (palette && palette.cab) || '#4ADE80';
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><path d="M5 10 L9 6 L22 6 L22 17 L5 17 Z" fill="${body}" stroke="#3D2616" stroke-width="1.9" stroke-linejoin="round"/><path d="M22 7 L30 7 L33 12 L33 17 L22 17 Z" fill="${cab}" stroke="#3D2616" stroke-width="1.9" stroke-linejoin="round"/><rect x="24.5" y="9" width="5.5" height="3.5" rx="1" fill="#E0F2FE"/><circle cx="11" cy="18" r="2.8" fill="#334155"/><circle cx="27" cy="18" r="2.8" fill="#334155"/></svg>`;
+  }
+  if (vehicleId === 'train') {
+    const body = (palette && palette.primary) || '#EF4444';
+    const trim = (palette && palette.trim) || '#FACC15';
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><rect x="24" y="4" width="4.5" height="6" rx="1" fill="#334155" stroke="#3D2616" stroke-width="1.6"/><rect x="5" y="5" width="11" height="12" rx="1.8" fill="${body}" stroke="#3D2616" stroke-width="1.9"/><rect x="7.5" y="7.5" width="6" height="4" rx="1" fill="#E0F2FE"/><rect x="15" y="9" width="15" height="8" rx="2" fill="${body}" stroke="#3D2616" stroke-width="1.9"/><path d="M30 13 L34 17 L29 17 Z" fill="${trim}" stroke="#3D2616" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10.5" cy="17.5" r="3.2" fill="#334155"/><circle cx="19" cy="18" r="2.6" fill="#334155"/><circle cx="26.5" cy="18" r="2.5" fill="#334155"/></svg>`;
+  }
+  if (vehicleId === 'backhoe') {
+    const body = (palette && palette.primary) || '#FACC15';
+    const arm = (palette && palette.arm) || '#475569';
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><path d="M11 13 L7 5 L3 11 L5 13 L7 9 L9 14 Z" fill="${arm}" stroke="#3D2616" stroke-width="1.5" stroke-linejoin="round"/><path d="M27 12 L33 11 L32 17 L27 17 Z" fill="${body}" stroke="#3D2616" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 6 L20 6 L22 17 L12 17 Z" fill="${body}" stroke="#3D2616" stroke-width="1.8" stroke-linejoin="round"/><rect x="14" y="8" width="5.5" height="4.5" rx="1" fill="#E0F2FE"/><rect x="20" y="11" width="8" height="6" rx="1.5" fill="${body}" stroke="#3D2616" stroke-width="1.7"/><circle cx="15" cy="17.5" r="3.4" fill="#334155"/><circle cx="25.5" cy="18.2" r="2.4" fill="#334155"/></svg>`;
   }
   // Police car
   return `<svg viewBox="0 0 36 22" aria-hidden="true"><rect x="14" y="4" width="8" height="3" rx="1" fill="#EF4444"/><rect x="18" y="4" width="4" height="3" rx="1" fill="#2563EB"/><path d="M4 13 L8 12 L12 6.5 L24 6.5 L28 12 L32 13 L32 17 L4 17 Z" fill="#1E3A8A" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><rect x="12" y="10" width="12" height="7" fill="#FFFFFF"/><circle cx="10" cy="18" r="2.8" fill="#334155"/><circle cx="26" cy="18" r="2.8" fill="#334155"/></svg>`;
