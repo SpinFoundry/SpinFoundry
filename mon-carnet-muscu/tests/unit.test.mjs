@@ -1884,4 +1884,11 @@ test('v43 Lot C — Core engine coverage (computeSessionPerfScore, computeHistor
   const pulse = computeHistoryPulse([sA1, sA2], insights, prevScoreByPlan);
   assert.equal(pulse.streakWeeks >= 1, true);
   assert.ok(pulse.saunaSummary.includes('1 / 2'));
+
+  // Regression guard: stats-view.js renderMonthlySummaryCard must reference real computeMonthlyReport keys (no tonnageKg/cardioMinutes/activeWeeks/pullPushRatio/prCount)
+  const statsViewSrc = fs.readFileSync(path.join(APP_DIR, 'js/views/stats-view.js'), 'utf8');
+  for (const staleKey of ['c.tonnageKg', 'c.cardioMinutes', 'c.activeWeeks}', 'rep.elapsedWeeks', 'c.pullPushRatio', 'c.prCount']) {
+    assert.equal(statsViewSrc.includes(staleKey), false, `Stale monthly key ${staleKey} found in stats-view.js`);
+  }
+  assert.ok(statsViewSrc.includes('c.tonnage') && statsViewSrc.includes('c.cardioTotalMin') && statsViewSrc.includes('c.activeWeeksCount') && statsViewSrc.includes('rep.weeksInScope'));
 });

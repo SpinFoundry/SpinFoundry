@@ -2420,7 +2420,7 @@ function summarizeMonthSlice(sessions, allSets, plans, startMs, endMs, insightsM
     Object.entries(exoFeel).forEach(([exId, feel]) => {
       const exObj = findPlanExercise(plans, exId);
       const name = exObj?.name || exId;
-      if (feel === 'pain') painList.push({ exId, name, date: s.started_at });
+      if (feel === 'pain' || feel === 'pain_severe') painList.push({ exId, name, date: s.started_at });
       else if (feel === 'hard') hardList.push({ exId, name, date: s.started_at });
     });
   });
@@ -2571,7 +2571,7 @@ export function computeMonthlyReport(sessions, allSets, plans, year, monthIndex,
       if (ex.isTimed) return `${Math.max(...entry.sets.map((s) => Number(s.reps) || 0))}s`;
       if (ex.isBand) return formatBandLabel(Math.max(...entry.sets.map((s) => Number(s.weight_kg) || 0)), true);
       if (ex.isBodyweight) return `${Math.max(...entry.sets.map((s) => Number(s.reps) || 0))} reps`;
-      if (ex.isAssisted) return `${Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0))} kg contrepoids`;
+      if (ex.isAssisted) return `${Math.min(...entry.sets.map((s) => Number(s.weight_kg) || 0))} ${getExerciseWeightUnit(ex)} contrepoids`;
       const topW = Math.max(...entry.sets.map((s) => Number(s.weight_kg) || 0));
       const topR = Math.max(...entry.sets.filter((s) => Number(s.weight_kg) === topW).map((s) => Number(s.reps) || 0));
       return `${topW} kg×${topR}`;

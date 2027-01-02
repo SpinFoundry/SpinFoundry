@@ -595,15 +595,15 @@ export function createStatsView({
     } else if (c.gymCount > 0) {
       healthChips.push(`<span class="og-badge og-badge-ok">✓ 0 gêne articulaire</span>`);
     }
-    if (c.pullPushRatio !== null) {
-      const ratioStr = String(c.pullPushRatio).replace('.', ',');
-      healthChips.push(`<span class="og-badge ${c.pullPushRatio >= 1.2 ? 'og-badge-ok' : 'og-badge-warn'}">Post./Poussée : ${ratioStr}</span>`);
+    if (c.postPushRatio !== null && c.postPushRatio !== undefined) {
+      const ratioStr = String(c.postPushRatio).replace('.', ',');
+      healthChips.push(`<span class="og-badge ${c.postPushRatio >= 1.2 ? 'og-badge-ok' : 'og-badge-warn'}">Post./Poussée : ${ratioStr}</span>`);
     }
     if (c.saunaCount > 0) {
       healthChips.push(`<span class="og-badge">🧖 ${c.saunaCount} sauna${c.saunaCount > 1 ? 's' : ''}</span>`);
     }
-    if (c.prCount > 0) {
-      healthChips.push(`<span class="og-badge og-badge-warn">🏆 ${c.prCount} PR</span>`);
+    if (c.prTotal > 0) {
+      healthChips.push(`<span class="og-badge og-badge-warn">🏆 ${c.prTotal} PR</span>`);
     }
 
     bodyEl.innerHTML = `
@@ -615,18 +615,18 @@ export function createStatsView({
         </div>
         <div class="monthly-kpi">
           <div class="og-label-sm">Tonnage salle</div>
-          <div class="monthly-kpi-val tabular">${escapeHtml(formatCompactTonnage(c.tonnageKg))}</div>
+          <div class="monthly-kpi-val tabular">${escapeHtml(formatCompactTonnage(c.tonnage))}</div>
           <div class="og-label-sm">${c.setsCount} séries${escapeHtml(tonDeltaStr)}</div>
         </div>
         <div class="monthly-kpi">
           <div class="og-label-sm">Cardio Zone 2</div>
-          <div class="monthly-kpi-val tabular">${c.cardioMinutes} min</div>
+          <div class="monthly-kpi-val tabular">${c.cardioTotalMin} min</div>
           <div class="og-label-sm">${escapeHtml(effSub)}</div>
         </div>
         <div class="monthly-kpi">
           <div class="og-label-sm">Temps cumulé</div>
           <div class="monthly-kpi-val tabular">${hoursStr} h</div>
-          <div class="og-label-sm">${c.activeWeeks}/${rep.elapsedWeeks} sem. actives</div>
+          <div class="og-label-sm">${c.activeWeeksCount}/${rep.weeksInScope} sem. actives</div>
         </div>
       </div>
       <div class="flex-row flex-wrap" style="gap:5px;margin-top:8px;">${healthChips.join('')}</div>
