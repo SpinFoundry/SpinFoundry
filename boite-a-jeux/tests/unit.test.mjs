@@ -367,11 +367,11 @@ function countSceneSolutions(scene) {
     assert.deepEqual([wins, total], [ew, et], `${sc.id} (${sc.sub}) solution ratio mismatch`);
   }
 
-  // Geometry guard: P4 R_snap = 72 px (< 80 px half-gap) AND Lulu waiting at x=28 clears P4 Caillou at x=80!
+  // Geometry guard: P4 R_snap = 64 px (< 72 px half-gap) AND Lulu waiting at x=52 clearly clears P4 Caillou at x=136!
   const p4Centers = getObstacleCentersX(4);
-  assert.equal(computeSnapRadius(p4Centers), 72);
-  const distLuluToCaillou = Math.hypot(p4Centers[0] - LULU_WAIT_X, (GROUND_Y - 24) - (LULU_PATH_Y - 34));
-  assert.ok(distLuluToCaillou > 55, 'Lulu waiting position must clearly separate from P4 obstacle 0');
+  assert.equal(computeSnapRadius(p4Centers), 64);
+  const distLuluToCaillou = Math.hypot(p4Centers[0] - LULU_WAIT_X, (GROUND_Y - 24) - (LULU_PATH_Y - 36));
+  assert.ok(distLuluToCaillou > 85, 'Lulu waiting position must clearly separate from P4 obstacle 0');
 
   // Loop replay past scene 24 preserves exact animals & obstacle sets
   const rng = makeSeededRng(77);

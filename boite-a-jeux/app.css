@@ -3338,51 +3338,59 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 /* ==========================================================================
-   GAME 3 — LE GOÛTER DE PIC · « PAPIER DÉCOUPÉ » (V4)
-   Un collage de papiers mats : trois plans de valeur (champ #F7E9C9 →
-   sol #EFD9AE → chant #BC9668), une seule lumière (haut-gauche), des ombres
-   dures, zéro filtre, zéro dégradé, zéro boucle.
+   GAME 3 — LE GOÛTER DE PIC · ALBUM « CLAIRIÈRE DE MIEL » (Refonte Itér. 1)
+   Décor plein-cadre sans bandes mortes, encre unifiée #342114, sélection
+   immanquable, charrette clippée, cuillère d'attente non punitive.
    ========================================================================== */
 
 .pic-shell {
   position: relative;
   width: 100%;
   height: 100%;
-  /* Le passe-partout : un fond de sous-bois sombre qui laisse la scène POSÉE
-     sur la table. Aucune couleur d'interface, aucune image. */
-  background: radial-gradient(130% 130% at 50% 42%, #56684B 0%, #3C4834 100%);
+  background: #FCF4E3;
   overflow: hidden;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* ---------------------------------------------------------------- chrome --
-   Le chrome ne concourt pas avec le contenu : étiquettes de papier chaud,
-   hors de la rangée des cibles, zone de touche de 132 px (≈ 25 mm) autour
-   d'un visuel de 60 px. */
+/* Décor plein-cadre 100% viewport (zéro bande kaki en 4:3 ou 16:9!) */
+.pic-paper-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.pic-paper-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Chrome unifié « Album de la Clairière » */
 .pic-exit-wrap {
   position: fixed;
-  bottom: calc(10px + var(--safe-b));
-  left: calc(10px + var(--safe-l));
+  bottom: calc(12px + var(--safe-b));
+  left: calc(12px + var(--safe-l));
   z-index: 62;
 }
 
 .pic-cabane-wrap {
   position: fixed;
-  bottom: calc(10px + var(--safe-b));
+  bottom: calc(12px + var(--safe-b));
   right: calc(12px + var(--safe-r));
   z-index: 62;
 }
 
 .pic-ctrl-btn {
   position: relative;
-  width: 60px;
-  height: 60px;
-  border-radius: 15px;
-  background: #F8EBCE;
-  border: 4px solid #2B1A0F;
-  box-shadow: 0 5px 0 rgba(43, 26, 15, 0.2);
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: #FCF4E3;
+  border: 3.8px solid #342114;
+  box-shadow: 0 5px 0 rgba(52, 33, 20, 0.22);
   display: grid;
   place-items: center;
   transition: transform 0.12s ease, box-shadow 0.12s ease;
@@ -3392,13 +3400,13 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .pic-ctrl-btn::before {
   content: '';
   position: absolute;
-  inset: -36px;
+  inset: -16px;
   border-radius: 50%;
 }
 
 .pic-ctrl-btn:active {
   transform: translateY(3px);
-  box-shadow: 0 2px 0 rgba(43, 26, 15, 0.2);
+  box-shadow: 0 2px 0 rgba(52, 33, 20, 0.22);
 }
 
 .pic-home-hold .home-hold-ring {
@@ -3412,32 +3420,34 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 .pic-home-hold .home-hold-bg {
   fill: none;
-  stroke: rgba(43, 26, 15, 0.16);
+  stroke: rgba(52, 33, 20, 0.16);
   stroke-width: 4;
 }
 
 .pic-home-hold .home-hold-fg {
   fill: none;
-  stroke: #2B1A0F;
+  stroke: #342114;
   stroke-width: 5;
   stroke-linecap: round;
-  stroke-dasharray: 125.66;
-  stroke-dashoffset: 125.66;
+  stroke-dasharray: 119.38;
+  stroke-dashoffset: 119.38;
 }
 
 .pic-home-hold.is-holding {
   transform: translateY(2px) scale(1.04);
 }
 
-/* --------------------------------------------------------------- plateau -- */
+/* Plateau logique centré sur le décor plein-cadre */
 .pic-viewport {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: transparent; /* le passe-partout du .pic-shell reste visible */
+  background: transparent;
 }
 
 .pic-stage {
@@ -3446,24 +3456,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   height: 600px;
   flex: none;
   transform-origin: center center;
-  background: #F7E9C9;
+  background: transparent;
   touch-action: none;
-  /* la feuille est posée sur le passe-partout : une ombre douce + un liseré */
-  box-shadow: 0 16px 34px rgba(24, 16, 10, 0.34), 0 0 0 1px rgba(24, 16, 10, 0.1);
-}
-
-/* 0. le papier de fond : masses de valeur, aucun contour */
-.pic-paper {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.pic-paper-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
 }
 
 /* ---------------------------------------------------------- la branche --- */
@@ -3472,7 +3466,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   left: 0;
   top: 0;
   width: 1024px;
-  height: 160px;
+  height: 170px;
   z-index: 3;
   pointer-events: none;
 }
@@ -3482,7 +3476,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   left: 0;
   top: 0;
   width: 1024px;
-  height: 92px;
+  height: 102px;
   display: block;
   overflow: visible;
 }
@@ -3492,8 +3486,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   inset: 0;
 }
 
-/* confettis de papier de la récompense : dans la branche vide, jamais sur un
-   visage (les visages sont 110 px plus bas) */
 .pic-branch-sparks {
   position: absolute;
   left: 0;
@@ -3514,17 +3506,18 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   opacity: 1;
 }
 
-/* Zone de prélèvement 168 × 168 (224 de haut au palier 2) : sur un pas de
-   176 px, deux zones voisines ne se recouvrent JAMAIS (P0-02). */
 .pic-branch-berry-hit {
   position: absolute;
-  width: 168px;
+  width: 164px;
   height: 168px;
   transform: translate(-50%, -50%);
   display: grid;
   place-items: center;
   pointer-events: auto;
   cursor: grab;
+  --sel-y: 0px;
+  --sel-scale: 1;
+  --help-scale: 1;
 }
 
 .pic-stage.help-t2 .pic-branch-berry-hit {
@@ -3532,11 +3525,12 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 .pic-berry-visual {
-  width: 96px;
-  height: 96px;
+  width: 92px;
+  height: 92px;
   display: block;
   overflow: visible;
-  transition: transform 0.12s ease-out, transform-origin 0s;
+  transform: translateY(var(--sel-y, 0px)) scale(calc(var(--sel-scale, 1) * var(--help-scale, 1)));
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.14s ease;
 }
 
 .pic-berry-svg {
@@ -3546,39 +3540,73 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   overflow: visible;
 }
 
-/* chaque fruit est découpé un peu de travers : la feuille de calice ne tombe
-   jamais deux fois au même endroit (aucune frise, aucun papier peint) */
-.pic-branch-berry-hit:nth-child(1) .pic-berry-svg { transform: rotate(-9deg); }
-.pic-branch-berry-hit:nth-child(2) .pic-berry-svg { transform: rotate(7deg); }
+.pic-berry-sel-ring {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+/* Légère inclinaison naturelle par baie sur la branche */
+.pic-branch-berry-hit:nth-child(1) .pic-berry-svg { transform: rotate(-7deg); }
+.pic-branch-berry-hit:nth-child(2) .pic-berry-svg { transform: rotate(5deg); }
 .pic-branch-berry-hit:nth-child(3) .pic-berry-svg { transform: rotate(-4deg); }
-.pic-branch-berry-hit:nth-child(4) .pic-berry-svg { transform: rotate(11deg); }
-.pic-branch-berry-hit:nth-child(5) .pic-berry-svg { transform: rotate(-7deg); }
+.pic-branch-berry-hit:nth-child(4) .pic-berry-svg { transform: rotate(8deg); }
+.pic-branch-berry-hit:nth-child(5) .pic-berry-svg { transform: rotate(-6deg); }
 .pic-branch-berry-hit:nth-child(6) .pic-berry-svg { transform: rotate(4deg); }
 
-.pic-branch-berry-hit.is-pressed .pic-berry-visual,
+.pic-branch-berry-hit.is-pressed {
+  --sel-y: 4px;
+}
+
+/* SÉLECTION 1-TAP IMMANQUABLE — couronne papier découpé nette (zéro glow flou CSS!) */
+.pic-branch-berry-hit.is-selected,
+.pic-basket-berry.is-selected {
+  --sel-y: -14px;
+  --sel-scale: 1.13;
+  z-index: 6;
+}
+
+.pic-branch-berry-hit.is-selected .pic-berry-sel-ring,
+.pic-basket-berry.is-selected .pic-berry-sel-ring {
+  opacity: 1;
+}
+
 .pic-bowl-berry.is-pressed .pic-berry-visual {
   transform: translateY(4px);
 }
 
 .is-dragging-source {
-  opacity: 0.14;
+  opacity: 0.16;
 }
 
 /* ------------------------------------------------ paliers d'aide (1/2/3) --
-   T1 : le socle de comptage se dessine (un trait, jamais un carton).
-   T2 : le fruit grandit de 12 % et sa zone de touche s'allonge.
-   T3 : le fruit grandit de 25 %, son cerne s'épaissit. Aucun palier ne
-   désigne UN fruit : jamais la bonne réponse. */
-.pic-stage.help-t2 .pic-branch-berry-hit .pic-berry-visual {
-  transform: scale(1.12);
+   T1 : socle des galets + berceaux de TOUS les bols (alignement vertical sans verdict!).
+   T2/T3 : opèrent sur la branche, sur la charrette, ET sur toutes les baies des bols si charrette vide! */
+.pic-stage.help-t1 .pic-cradle-ring {
+  stroke-width: 3.6;
 }
 
-.pic-stage.help-t3 .pic-branch-berry-hit .pic-berry-visual {
-  transform: scale(1.25);
+.pic-stage.help-t2 .pic-branch-berry-hit,
+.pic-stage.help-t2.is-unclosed .pic-basket-berry {
+  --help-scale: 1.11;
 }
 
-.pic-stage.help-t3 .pic-berry-disc {
-  stroke-width: 6.4;
+.pic-stage.help-t3 .pic-branch-berry-hit,
+.pic-stage.help-t3.is-unclosed .pic-basket-berry {
+  --help-scale: 1.2;
+}
+
+.pic-stage.help-t2.is-unclosed:not(.has-cart-berries) .pic-bowl-berry {
+  --help-scale: 1.08;
+}
+
+.pic-stage.help-t3.is-unclosed:not(.has-cart-berries) .pic-bowl-berry {
+  --help-scale: 1.14;
+}
+
+.pic-stage.help-t3 .pic-branch-berry-hit .pic-berry-disc,
+.pic-stage.help-t3.is-unclosed .pic-basket-berry .pic-berry-disc,
+.pic-stage.help-t3.is-unclosed:not(.has-cart-berries) .pic-bowl-berry .pic-berry-disc {
+  stroke-width: 6;
 }
 
 /* --------------------------------------------------------- le hérisson -- */
@@ -3599,17 +3627,14 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .pic-hedgehog {
   position: absolute;
   left: 0;
-  top: 132px;
+  top: 122px;
   width: 176px;
   height: 200px;
   transform: translateX(-50%);
   pointer-events: none;
   z-index: 1;
-  transition: transform 0.4s ease;
+  transition: transform 0.35s ease;
 }
-
-.pic-station:nth-child(2n) .pic-hedgehog-svg { transform: rotate(1.6deg); }
-.pic-station:nth-child(3n) .pic-hedgehog-svg { transform: rotate(-1.8deg); }
 
 .pic-hedgehog-svg {
   width: 100%;
@@ -3619,49 +3644,93 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 .pic-ear,
-.pic-nose {
+.pic-nose,
+.pic-hog-head {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.3s ease;
+}
+
+.pic-eyes-happy,
+.pic-mouth-happy,
+.pic-hog-paws-up {
+  opacity: 0;
+  transition: opacity 0.28s ease, transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.pic-hog-paws-up {
+  transform: translateY(16px) scale(0.84);
   transform-box: fill-box;
   transform-origin: center;
 }
 
-.pic-eyes-happy,
-.pic-cheeks {
-  opacity: 0;
-  transition: opacity 0.3s ease;
+.pic-eyes-calm,
+.pic-mouth-calm,
+.pic-paws {
+  transition: opacity 0.24s ease;
 }
 
-.pic-eyes-calm {
-  transition: opacity 0.3s ease;
-}
-
-/* Premier contact d'un bol : l'oreille se dresse UNE fois (accueil) */
+/* Premier contact d'un bol : l'oreille se dresse UNE fois */
 .pic-hedgehog.is-ear-perked .pic-ear {
-  animation: picEarPerk 0.62s ease-in-out 1;
+  animation: picEarPerk 0.6s ease-in-out 1;
 }
 
-/* Le hérisson se penche : la conséquence physique du repas, jamais un verdict */
+/* Invariant Montessori strict en `is-unclosed` : TOUS les hérissons gardent une attitude
+   d'attente patiente STRICTEMENT IDENTIQUE (zéro jugement local bol par bol!) */
+.pic-stage.is-unclosed .pic-hedgehog[data-posture='waiting'] .pic-hog-head {
+  transform: translateY(2px) !important;
+}
+
+/* Célébration 'solved' : les 2 vraies pattes se lèvent joyeusement (zéro mini-baie, zéro 4-pattes!) */
 .pic-hedgehog.is-sniffing {
-  transform: translateX(-50%) translateY(8px);
+  transform: translateX(-50%) translateY(7px);
 }
 
-.pic-stage.is-solved .pic-eyes-calm {
+.pic-stage.is-solved .pic-eyes-calm,
+.pic-stage.is-solved .pic-mouth-calm,
+.pic-stage.is-solved .pic-paws {
   opacity: 0;
 }
 
 .pic-stage.is-solved .pic-eyes-happy,
-.pic-stage.is-solved .pic-cheeks {
+.pic-stage.is-solved .pic-mouth-happy {
   opacity: 1;
+}
+
+.pic-stage.is-solved .pic-hog-paws-up {
+  opacity: 1;
+  transform: translateY(0px) scale(1);
 }
 
 /* --------------------------------------------------------------- le bol -- */
 .pic-bowl-unit {
   position: absolute;
   left: 0;
-  top: 338px;
+  top: 326px;
   transform: translate(-50%, -50%);
   pointer-events: auto;
   cursor: pointer;
   z-index: 2;
+  transition: transform 0.16s ease;
+}
+
+.pic-bowl-welcome {
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+/* Accueil vectoriel net (zéro glow flou CSS!) pendant la sélection 1-tap ou le survol drag */
+.pic-stage.has-selection .pic-bowl-unit .pic-bowl-welcome,
+.pic-bowl-unit.is-drop-hover .pic-bowl-welcome {
+  opacity: 1;
+}
+
+.pic-bowl-unit.is-drop-hover {
+  transform: translate(-50%, -50%) scale(1.04);
+}
+
+.pic-bowl-unit.is-bowl-bump {
+  animation: picBowlBump 0.22s ease-out 1;
 }
 
 .pic-bowl-back,
@@ -3684,26 +3753,49 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   overflow: visible;
 }
 
-/* La baie garde sa taille exacte (96 px) : seule l'occlusion par le rebord change */
-/* Dans le bol et le panier, la tige disparaît (le fruit n'est plus suspendu)
-   mais le calice reste : c'est lui qui dit « fruit », pas « pastille ». */
 .pic-bowl-berry .pic-berry-stem,
-.pic-basket-berry .pic-berry-stem,
-.pic-bowl-berry .pic-berry-leaf,
-.pic-basket-berry .pic-berry-leaf {
+.pic-basket-berry .pic-berry-stem {
   display: none;
 }
 
 .pic-bowl-berry {
   position: absolute;
-  width: 96px;
-  height: 96px;
-  margin-left: -48px;
-  margin-top: -48px;
+  width: 76px;
+  height: 76px;
+  margin-left: -38px;
+  margin-top: -38px;
+  --sel-y: 0px;
+  --sel-scale: 1;
+  --help-scale: 1;
 }
 
-/* La manche résolue se lit dans la matière : l'arête du rebord attrape la
-   lumière (un trait de 4 px, jamais une pastille plus claire que le fruit). */
+.pic-bowl-berry .pic-berry-visual {
+  width: 76px;
+  height: 76px;
+}
+
+/* Séparabilité cardinale nette sur 4 baies en N2 {1,1,4} (64px sur pas 48px!) */
+.pic-bowl-unit[data-capacity='4'] .pic-bowl-berry {
+  width: 64px;
+  height: 64px;
+  margin-left: -32px;
+  margin-top: -32px;
+}
+
+.pic-bowl-unit[data-capacity='4'] .pic-bowl-berry .pic-berry-visual {
+  width: 64px;
+  height: 64px;
+}
+
+.pic-bowl-berry.is-surplus {
+  z-index: 4;
+}
+
+.pic-bowl-berry.is-just-landed .pic-berry-visual,
+.pic-basket-berry.is-just-landed .pic-berry-visual {
+  animation: picBerryLand 0.24s cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+}
+
 .pic-bowl-lit {
   opacity: 0;
   transition: opacity 0.35s ease;
@@ -3713,11 +3805,11 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   opacity: 1;
 }
 
-/* -------------------------------------------------- la ligne de comptage -- */
+/* -------------------------------------------------- la ligne de galets --- */
 .pic-pebble-ledge {
   position: absolute;
   left: 0;
-  top: 412px;
+  top: 414px;
   transform: translateX(-50%);
   z-index: 3;
   pointer-events: none;
@@ -3731,31 +3823,56 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 .pic-ledge-socle {
-  transition: stroke 0.25s ease;
+  transition: stroke 0.25s ease, stroke-width 0.25s ease, opacity 0.25s ease;
 }
 
 .pic-stage.help-t1 .pic-ledge-socle {
-  stroke: #2B1A0F;
+  stroke: #342114;
+  stroke-width: 5;
+  opacity: 0.9;
 }
 
-/* ----------------------------------------------------------- la charrette -- */
+/* --------------------------------------- la charrette en 2 couches clippée - */
 .pic-cart-zone {
   position: absolute;
   left: 512px;
-  top: 516px;
-  width: 190px;
-  height: 92px;
+  top: 524px;
+  width: 212px;
+  height: 104px;
   transform: translate(-50%, -50%);
   z-index: 4;
   cursor: pointer;
+  transition: transform 0.16s ease;
 }
 
-.pic-cart-art {
+.pic-cart-welcome {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.pic-cart-zone.is-drop-hover .pic-cart-welcome,
+.pic-stage.is-unclosed .pic-cart-zone.has-berries .pic-cart-welcome,
+.pic-stage.is-unclosed.help-t2:not(.has-cart-berries) .pic-cart-zone .pic-cart-welcome {
+  opacity: 1;
+}
+
+.pic-stage.is-unclosed:not(.has-cart-berries) .pic-cart-zone .pic-cart-welcome {
+  opacity: 0.48;
+}
+
+.pic-cart-zone.is-drop-hover {
+  transform: translate(-50%, -50%) scale(1.05);
+}
+
+.pic-cart-back,
+.pic-cart-front {
   position: absolute;
   inset: 0;
-  z-index: 2;
   pointer-events: none;
 }
+
+.pic-cart-back { z-index: 1; }
+.pic-cart-front { z-index: 3; }
 
 .pic-cart-svg {
   width: 100%;
@@ -3764,57 +3881,70 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   overflow: visible;
 }
 
-.pic-cart-berries {
+/* Clippe le BAS des baies à y=76 (STRICTEMENT au-dessus des roues y=84!), ouvert haut (+14px headroom pour 6 baies sélectionnées!) */
+.pic-cart-berries-clip {
   position: absolute;
-  left: 50%;
-  top: 30px;
-  width: 0;
-  height: 0;
-  z-index: 1;
+  left: 34px;
+  right: 18px;
+  top: -56px;
+  height: 132px;
+  overflow: hidden;
+  z-index: 2;
   pointer-events: none;
 }
 
-/* même taille que sur la branche : les baies de la charrette sont seulement
-   cachées en partie par le rebord de la caisse */
+.pic-cart-berries {
+  position: absolute;
+  left: 50%;
+  top: 90px;
+  width: 0;
+  height: 0;
+}
+
 .pic-basket-berry {
   position: absolute;
-  width: 96px;
-  height: 96px;
-  margin-left: -48px;
-  margin-top: -48px;
+  width: 68px;
+  height: 68px;
+  margin-left: -34px;
+  margin-top: -34px;
+  --sel-y: 0px;
+  --sel-scale: 1;
+  --help-scale: 1;
+}
+
+.pic-basket-berry .pic-berry-visual {
+  width: 68px;
+  height: 68px;
 }
 
 /* --------------------------------------------------------- couche de drag -- */
 .pic-drag-layer {
   position: absolute;
-  width: 96px;
-  height: 96px;
+  width: 92px;
+  height: 92px;
   transform: translate(-50%, -50%);
   z-index: 25;
   pointer-events: none;
+  filter: drop-shadow(0 10px 8px rgba(52, 33, 20, 0.24));
 }
 
-.pic-drag-layer .pic-berry-svg {
-  overflow: visible;
+.pic-drag-layer .pic-berry-stem {
+  display: none;
 }
 
 /* ---------------------------------------------------------------- états --- */
-/* Révélation calme : trois couches qui se posent, 0,5 s, une seule fois.
-   Trois animations simultanées au maximum (budget : 6). */
 .pic-shell[data-phase='entry'] .pic-branch-layer {
-  animation: picEntryRise 0.55s ease-out both;
+  animation: picEntryRise 0.42s ease-out both;
 }
 
 .pic-shell[data-phase='entry'] .pic-bowls-layer {
-  animation: picEntryFade 0.5s ease-out 0.1s both;
+  animation: picEntryFade 0.38s ease-out 0.06s both;
 }
 
 .pic-shell[data-phase='entry'] .pic-cart-zone {
-  animation: picEntryFade 0.5s ease-out 0.18s both;
+  animation: picEntryFade 0.38s ease-out 0.12s both;
 }
 
-/* La récompense : la matière change (arête du rebord éclairée, confettis dans
-   la branche vide) et le personnage mange. Aucune déformation du contenant. */
 .pic-stage.is-solved .pic-reward-c {
   animation: picSparkPop 0.8s ease-out 2 both;
 }
@@ -3828,7 +3958,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 75;
-  background: rgba(43, 26, 15, 0.58);
+  background: rgba(52, 33, 20, 0.56);
+  backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3837,24 +3968,24 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 .pic-cabane-sheet {
   position: relative;
-  margin-top: 40px;
-  width: min(94vw, 560px);
-  max-height: 90dvh;
-  background: #F7E9C9;
-  border: 5px solid #2B1A0F;
-  border-radius: 22px;
-  box-shadow: 9px 11px 0 rgba(43, 26, 15, 0.26);
-  padding: 26px 22px 24px;
+  margin-top: 34px;
+  width: min(92vw, 540px);
+  max-height: 88dvh;
+  background: #FCF4E3;
+  border: 4.5px solid #342114;
+  border-radius: 24px;
+  box-shadow: 0 12px 0 rgba(52, 33, 20, 0.26);
+  padding: 28px 22px 24px;
   overflow: visible;
 }
 
 .pic-cabane-roof {
   position: absolute;
   top: -50px;
-  left: -16px;
-  right: -16px;
-  width: calc(100% + 32px);
-  height: 86px;
+  left: -14px;
+  right: -14px;
+  width: calc(100% + 28px);
+  height: 76px;
   display: block;
   pointer-events: none;
 }
@@ -3863,44 +3994,53 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   position: absolute;
   top: 14px;
   right: 12px;
-  z-index: 3;
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  background: #F8EBCE;
-  border: 4px solid #2B1A0F;
-  box-shadow: 0 4px 0 rgba(43, 26, 15, 0.18);
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #FCF4E3;
+  border: 3.6px solid #342114;
+  box-shadow: 0 3px 0 rgba(52, 33, 20, 0.2);
   display: grid;
   place-items: center;
 }
 
-/* le mur : trois planches de bois clair + la lumière de la lucarne */
 .pic-cabane-wall {
   position: relative;
-  margin-top: 8px;
+  margin-top: 28px;
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: center;
-  gap: 10px;
-  min-height: 150px;
-  padding: 14px 10px 12px;
+  gap: 10px 12px;
+  min-height: 152px;
+  padding: 20px 14px 16px;
   background:
-    linear-gradient(180deg, rgba(255, 250, 235, 0.55) 0%, rgba(255, 250, 235, 0) 62%),
-    #DDBE8E;
-  border-radius: 14px;
-  box-shadow: inset 0 -6px 0 rgba(128, 88, 48, 0.16);
+    linear-gradient(180deg, rgba(255, 250, 235, 0.5) 0%, rgba(255, 250, 235, 0) 60%),
+    #DFC092;
+  border-radius: 16px;
+  border: 3px solid rgba(52, 33, 20, 0.22);
+  box-shadow: inset 0 -6px 0 rgba(125, 79, 39, 0.16);
   overflow: hidden;
 }
 
-/* les trois planches : des joints de valeur, aucun trait */
 .pic-cabane-wall::after {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background:
-    repeating-linear-gradient(180deg, rgba(128, 88, 48, 0.14) 0 2px, transparent 2px 52px);
+  background: repeating-linear-gradient(180deg, rgba(125, 79, 39, 0.13) 0 2px, transparent 2px 48px);
+}
+
+.pic-cabane-twine-svg {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 12px;
+  width: calc(100% - 12px);
+  height: 36px;
+  z-index: 1;
+  pointer-events: none;
 }
 
 .pic-cabane-slot {
@@ -3909,7 +4049,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   position: relative;
   z-index: 2;
   transform: translateY(var(--dy, 0)) rotate(var(--tilt, 0deg));
-  filter: none;
 }
 
 .cabane-stamp-svg {
@@ -3929,15 +4068,14 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 .pic-cabane-empty-svg {
   width: 100%;
-  max-width: 460px;
+  max-width: 440px;
   height: auto;
   display: block;
   overflow: visible;
 }
 
-/* ------------------------------------------------------------- keyframes -- */
 @keyframes picEntryRise {
-  from { opacity: 0; transform: translateY(-10px); }
+  from { opacity: 0; transform: translateY(-8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -3948,12 +4086,24 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 @keyframes picEarPerk {
   0%, 100% { transform: rotate(0deg); }
-  45% { transform: rotate(12deg); }
+  45% { transform: rotate(14deg); }
+}
+
+@keyframes picBowlBump {
+  0% { transform: translate(-50%, -50%) scale(1); }
+  45% { transform: translate(-50%, -46%) scale(1.03, 0.96); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes picBerryLand {
+  0% { transform: scale(1.16, 0.84); }
+  55% { transform: scale(0.95, 1.05); }
+  100% { transform: scale(1, 1); }
 }
 
 @keyframes picGiggle {
   0%, 100% { transform: translateX(-50%) translateY(0); }
-  40% { transform: translateX(-50%) translateY(-7px) rotate(-2deg); }
+  40% { transform: translateX(-50%) translateY(-8px) rotate(-2deg); }
   75% { transform: translateX(-50%) translateY(-2px) rotate(2deg); }
 }
 
@@ -3963,10 +4113,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   100% { opacity: 1; transform: scale(1) rotate(0deg); }
 }
 
-/* ------------------------------------------- mouvement réduit : tout tombe --
-   Aucune animation, aucune transition, mais CHAQUE état reste lisible par la
-   forme : les yeux fermés, les joues, l'arête éclairée, les confettis, le
-   fruit agrandi des paliers d'aide. */
 @media (prefers-reduced-motion: reduce) {
   .pic-stage *,
   .pic-shell * {
@@ -3981,42 +4127,43 @@ button:focus-visible, a:focus-visible, input:focus-visible {
     transform: none !important;
   }
 
-  .pic-stage.is-solved .pic-reward-c {
+  .pic-stage.is-solved .pic-reward-c,
+  .pic-stage.is-solved .pic-hog-paws-up {
     opacity: 1 !important;
     transform: none !important;
   }
 }
 
-/* ------------------------------------------- écrans courts : le chrome se tasse */
 @media (max-height: 460px) {
   .pic-ctrl-btn {
-    width: 52px;
-    height: 52px;
-    border-width: 3.5px;
+    width: 48px;
+    height: 48px;
+    border-width: 3.4px;
   }
 
   .pic-ctrl-btn::before {
-    inset: -30px;
+    inset: -12px;
   }
 
   .pic-cabane-sheet {
-    padding: 30px 14px 16px;
+    padding: 24px 14px 16px;
   }
 
   .pic-cabane-slot {
-    width: 46px;
-    height: 54px;
+    width: 48px;
+    height: 56px;
   }
 }
 
 /* ==========================================================================
-   GAME 4: CACHE-CACHE AU JARDIN (v2.1 Pixel-Exact Hide & Seek)
+   GAME 4: CACHE-CACHE AU JARDIN · ALBUM « CLAIRIÈRE » (Refonte Itér. 1)
+   Chrome unifié avec Le Goûter de Pic (#342114 / #FCF4E3 / miel doré)
    ========================================================================== */
 .cache-shell {
   position: relative;
   width: 100%;
   height: 100%;
-  background: #EAF4FF;
+  background: #F0F3E8;
   overflow: hidden;
   touch-action: none;
   user-select: none;
@@ -4030,64 +4177,88 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   touch-action: none;
 }
 
-/* Hold-safe 700ms Home button tucked in bottom-left empty path corner (never blocks obstacles or animals!) */
+/* Bouton Retour unifié avec Pic (carré arrondi crème #FCF4E3, encre #342114, maintien 1,2s) */
 .cache-home-btn {
   position: fixed;
-  bottom: calc(10px + var(--safe-b));
+  bottom: calc(12px + var(--safe-b));
   left: calc(12px + var(--safe-l));
   z-index: 62;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: #FFFDF7;
-  border: 3.5px solid #2E2A26;
-  box-shadow: 0 4px 0 rgba(46, 42, 38, 0.18);
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  background: #FCF4E3;
+  border: 3.8px solid #342114;
+  box-shadow: 0 5px 0 rgba(52, 33, 20, 0.22);
   display: grid;
   place-items: center;
-  transition: transform 0.12s ease;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  touch-action: none;
+}
+
+.cache-home-btn::before {
+  content: '';
+  position: absolute;
+  inset: -16px;
+  border-radius: 50%;
 }
 
 .cache-home-btn:active {
-  transform: translateY(2px);
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 rgba(52, 33, 20, 0.22);
 }
 
 .cache-home-btn .home-hold-ring {
   position: absolute;
-  inset: -4px;
-  width: calc(100% + 8px);
-  height: calc(100% + 8px);
+  inset: -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 12px);
   transform: rotate(-90deg);
   pointer-events: none;
 }
 
-.cache-home-btn.is-holding {
-  transform: scale(1.06);
+.cache-home-btn .home-hold-bg {
+  fill: none;
+  stroke: rgba(52, 33, 20, 0.16);
+  stroke-width: 4;
 }
 
-/* READY_NEXT ▶ button (SpinFoundry Hub play pictogram, >= 96x96 CSS px target, ZERO text!) */
+.cache-home-btn .home-hold-fg {
+  fill: none;
+  stroke: #342114;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 119.38;
+  stroke-dashoffset: 119.38;
+}
+
+.cache-home-btn.is-holding {
+  transform: translateY(2px) scale(1.04);
+}
+
+/* Médaillon ▶ Suivant : miel doré & encre #342114 (cohérent Album, adieu le vert néon!) */
 .cache-next-btn {
   position: fixed;
   right: calc(18px + var(--safe-r));
-  bottom: calc(18px + var(--safe-b));
+  bottom: calc(16px + var(--safe-b));
   z-index: 64;
-  width: 96px;
-  height: 96px;
+  width: 92px;
+  height: 92px;
   border-radius: 50%;
-  background: linear-gradient(180deg, #1ED497 0%, var(--mint) 100%);
-  color: #FFFFFF;
-  border: 4.5px solid #2E2A26;
+  background: linear-gradient(180deg, #F6CF6B 0%, #E6A832 100%);
+  color: #342114;
+  border: 4.5px solid #342114;
   box-shadow:
-    inset 0 4px 0 rgba(255, 255, 255, 0.4),
-    0 7px 0 var(--mint-dark),
-    0 14px 24px rgba(4, 120, 87, 0.28);
+    inset 0 4px 0 rgba(255, 250, 232, 0.65),
+    0 7px 0 #9D6A1A,
+    0 14px 24px rgba(52, 33, 20, 0.26);
   display: grid;
   place-items: center;
-  animation: cacheNextPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), hornInvite 1.4s ease-in-out 0.5s infinite;
+  animation: cacheNextPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), hornInvite 1.6s ease-in-out 0.5s infinite;
 }
 
 .cache-next-btn:active {
   transform: translateY(4px) scale(0.96);
-  box-shadow: 0 3px 0 var(--mint-dark);
+  box-shadow: 0 3px 0 #9D6A1A;
 }
 
 @keyframes cacheNextPop {
@@ -4097,13 +4268,33 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 @media (max-height: 440px) {
   .cache-home-btn {
-    width: 44px;
-    height: 44px;
+    width: 46px;
+    height: 46px;
+  }
+  .cache-home-btn::before {
+    inset: -12px;
   }
   .cache-next-btn {
-    width: 80px;
-    height: 80px;
+    width: 78px;
+    height: 78px;
     right: calc(12px + var(--safe-r));
     bottom: calc(12px + var(--safe-b));
   }
+}
+
+/* Harmonisation douce du bouton Parent sur Pic & Cache-Cache (crème/encre de l'Album!) */
+.app-shell[data-active-game='pic'] .parent-gear-btn,
+.app-shell[data-active-game='cache-cache'] .parent-gear-btn,
+body:has(#screenPic:not([hidden])) .parent-gear-btn,
+body:has(#screenCache:not([hidden])) .parent-gear-btn {
+  background: rgba(252, 244, 227, 0.78);
+  border-color: rgba(52, 33, 20, 0.28);
+  color: rgba(52, 33, 20, 0.56);
+}
+
+body:has(#screenPic:not([hidden])) .parent-gear-btn svg,
+body:has(#screenCache:not([hidden])) .parent-gear-btn svg {
+  color: rgba(52, 33, 20, 0.54);
+  fill: rgba(52, 33, 20, 0.45);
+  stroke: rgba(52, 33, 20, 0.54);
 }

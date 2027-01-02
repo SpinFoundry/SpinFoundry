@@ -1,18 +1,14 @@
 /**
  * La Boîte à Jeux — Cache-Cache au Jardin (100% Procedural Web Audio API, Offline)
- * Strictly obeys §6 Sound Direction:
- *   - Zero voice, zero external files
- *   - Single active voice + 300ms minimum lock between triggers (anti-cacophony guard!)
- *   - Spotting chirp: bandpass-filtered triangle double glissando (520 -> 740 Hz -> 490 Hz, 280ms)
- *   - Lulu perplexity: two short filtered white-noise bursts (900 Hz, 60ms spaced by 120ms)
- *   - Placement rustle: gentle filtered white-noise brush (1200 Hz, 150ms)
- *   - Finale sneeze: quick upward ramp + descending filtered breath puff
- *   - Respects Parent Drawer volume & mute settings; 100% playable muted.
+ *  - Zero voice, zero external files
+ *  - Anti-cacophony guard (single active voice + 260ms minimum lock)
+ *  - Spotting chirp, Lulu perplexity, placement rustle, bump-out soft pop,
+ *    finale sneeze, and warm garden chime when all animals are revealed!
  */
 
 import { getAudioSettings } from './audio.js';
 
-const MIN_TRIGGER_GAP_MS = 300;
+const MIN_TRIGGER_GAP_MS = 260;
 
 let ctx = null;
 let noiseBuf = null;
@@ -50,12 +46,8 @@ function ensureNoiseBuffer(ac) {
 
 function stopActiveVoice() {
   activeNodes.forEach((n) => {
-    try {
-      n.stop();
-    } catch (_) {}
-    try {
-      n.disconnect();
-    } catch (_) {}
+    try { n.stop(); } catch (_) {}
+    try { n.disconnect(); } catch (_) {}
   });
   activeNodes = [];
 }
@@ -78,9 +70,6 @@ export function stopCacheAudio() {
   stopActiveVoice();
 }
 
-/**
- * Spotting chirp: bandpass-filtered triangle double glissando (520 -> 740 -> 490 Hz, 280ms).
- */
 export function playChirp() {
   const g = getMasterGain();
   if (g <= 0.001 || !canTrigger(true)) return;
@@ -115,10 +104,6 @@ export function playChirp() {
   activeNodes = [osc, bp, gain];
 }
 
-/**
- * Lulu perplexity (before a hidden animal): two short filtered white-noise bursts
- * (900 Hz, 60ms spaced by 120ms).
- */
 export function playPerplex() {
   const g = getMasterGain();
   if (g <= 0.001 || !canTrigger(false)) return;
@@ -153,9 +138,6 @@ export function playPerplex() {
   activeNodes = created;
 }
 
-/**
- * Soft placement rustle behind an obstacle: filtered white-noise brush (1200 Hz, 150ms).
- */
 export function playRustle() {
   const g = getMasterGain();
   if (g <= 0.001 || !canTrigger(false)) return;
@@ -185,9 +167,31 @@ export function playRustle() {
   activeNodes = [src, bp, gain];
 }
 
-/**
- * Finale animal sneeze pop-out: quick upward ramp + descending filtered breath puff!
- */
+/** Gentle woody pop when an animal bumps/swaps out of an occupied hiding spot. */
+export function playBumpOut() {
+  const g = getMasterGain();
+  if (g <= 0.001 || !canTrigger(false)) return;
+  const ac = ensureCtx();
+  if (!ac) return;
+
+  const now = ac.currentTime;
+  const osc = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(340, now);
+  osc.frequency.exponentialRampToValueAtTime(520, now + 0.09);
+
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(0.16 * g, now + 0.014);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+  osc.connect(gain);
+  gain.connect(ac.destination);
+  osc.start(now);
+  osc.stop(now + 0.12);
+  activeNodes = [osc, gain];
+}
+
 export function playSneeze() {
   const g = getMasterGain();
   if (g <= 0.001 || !canTrigger(true)) return;
@@ -195,7 +199,6 @@ export function playSneeze() {
   if (!ac) return;
 
   const now = ac.currentTime;
-  // 1. Tiny funny "ah-..." upward inhale ramp
   const osc = ac.createOscillator();
   const oGain = ac.createGain();
   osc.type = 'triangle';
@@ -211,7 +214,6 @@ export function playSneeze() {
   osc.start(now);
   osc.stop(now + 0.11);
 
-  // 2. "...tchou!" descending filtered breath burst
   const src = ac.createBufferSource();
   src.buffer = ensureNoiseBuffer(ac);
 
@@ -233,4 +235,28 @@ export function playSneeze() {
   src.stop(now + 0.3);
 
   activeNodes = [osc, oGain, src, bp, nGain];
+}
+
+/** Soft joyful 3-note wooden chime when ALL hidden animals have popped out (READY_NEXT). */
+export function playFinaleChime() {
+  const g = getMasterGain();
+  if (g <= 0.001) return;
+  const ac = ensureCtx();
+  if (!ac) return;
+
+  const now = ac.currentTime;
+  [523.25, 659.25, 783.99].forEach((f, i) => {
+    const t = now + 0.26 + i * 0.11;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f, t);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.exponentialRampToValueAtTime(0.15 * g, t + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(t);
+    osc.stop(t + 0.38);
+  });
 }

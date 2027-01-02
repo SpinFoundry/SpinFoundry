@@ -1,17 +1,15 @@
 /**
- * La Boîte à Jeux — Cache-Cache au Jardin (v2.1 Game Controller)
+ * La Boîte à Jeux — Cache-Cache au Jardin (Refonte Totale Itération 1)
  *
- * Strictly obeys all v2.1 architectural invariants:
- *  - Pixel-exact silhouette occlusion via offscreen 128×128 `destination-out` on the exact rendered Path2D
- *  - 4-plan Z-order: Sky/Meadow -> Placed tucked animals -> Obstacles -> Foreground (Lulu, ground, dragged)
- *  - Exact 640×360 floor geometry scaled crisply with devicePixelRatio across all landscape viewports
- *  - Drag (+24 px upward offset) + native tap-to-place fallback from scene 1 + mono-pointer strict lock
- *  - Unambiguous snap radius R_snap = min(90, 0.45 * d_min) with neutral hover outline on ALL obstacles
- *  - Anti-deadlock during LULU_PAUSED (all animals unlocked; resume at min(lulu.x, leftmostModifiedX))
- *  - Degenerate tap on Lulu with ground animals -> opens eyes on the spot (0.8s) & points nearest exposed
- *  - Diegetic gentle hint after 2 consecutive sightings of same animal (brief glance + soft foot tap)
- *  - Interactive FINALE (wiggling obstacles -> tap to pop out + sneeze) -> READY_NEXT (▶ button)
- *  - Full prefers-reduced-motion support, 100% playable muted, ZERO text/digits/timers/defeats
+ * Toutes les améliorations arbitrées par le jury :
+ *  - Décor gouache album jeunesse plein cadre harmonisé avec Le Goûter de Pic (zéro clipart, zéro bandes vides 4:3)
+ *  - Géométrie sans chevauchement : GROUND_Y=194, REST_BAND_Y=346, LULU_WAIT_X=48, 4 obstacles=[136,280,424,568]
+ *  - Bump-out / swap automatique lorsqu'on pose un animal sur un obstacle occupé (1 geste au lieu de 3 !)
+ *  - Priorité 1-tap corrigée : taper un autre animal au sol bascule la sélection au lieu de jeter le premier
+ *  - Lulu en attente : zéro anneau prématuré ; dès `allPlaced`, médaillon doré chaud + relance douce à 4,5 s
+ *  - En LULU_PAUSED : après le pointage, Lulu retourne proprement à gauche sans bloquer les obstacles centraux
+ *  - Indice diégétique garanti avant l'escalade (4,5 s APRÈS le pointage, dès le 2e repérage du même animal)
+ *  - FINALE séquencée : Lulu curieux (« Où sont-ils ? ») → obstacles gigotants + relance 3,5 s → Atchoum + pétales → Lulu ravi + ▶ bois/miel !
  */
 
 import {
@@ -47,15 +45,20 @@ import {
   playChirp,
   playPerplex,
   playRustle,
-  playSneeze
+  playBumpOut,
+  playSneeze,
+  playFinaleChime
 } from './cache-audio.js';
 
 const TUCK_MS = 280;
 const RETURN_MS = 250;
-const DRAG_OFFSET_Y = 24;       // Dragged animal floats +24 px ABOVE finger
-const SHORT_TAP_DIST = 12;      // Tap is decided by distance ALONE (slow 300-600ms toddler taps always work!)
-const IDLE_RELANCE_MS = 12000;  // Gentle 12s foot-tap relance on Lulu (never auto-launches walk!)
-const BACK_HOLD_MS = 1200;      // Consistent 1200ms toddler-safe exit hold
+const DRAG_OFFSET_Y = 24;
+const SHORT_TAP_DIST = 12;
+const DOUBLE_TAP_GUARD_MS = 180;
+const READY_RELANCE_MS = 4500;
+const FINALE_NUDGE_MS = 3500;
+const FINALE_NUDGE_2_MS = 7500;
+const BACK_HOLD_MS = 1200;
 const BACK_RING_CIRC = 2 * Math.PI * 19;
 
 const REDUCED_MOTION_MQ =
@@ -89,36 +92,41 @@ export class CacheGameController {
     this.state = 'PLACEMENT'; // 'PLACEMENT' | 'LULU_WALKING' | 'LULU_PAUSED' | 'FINALE' | 'READY_NEXT'
     this.isRunning = false;
 
-    // Scene entities
-    this.obstacles = []; // [{ idx, id, x, y, occupiedBy, checkedThisWalk, wiggleSeed }]
-    this.animals = [];   // [{ idx, id, zone, obsIdx, x, y, homeX, homeY, tuck, tuckFrom, tuckTo, tuckStart, tuckDur, moveAnim, isHidden, visiblePixels, laughingUntil, spottedStreak, popped, popBounceStart }]
-    this.snapRadius = 80;
+    this.obstacles = [];
+    this.animals = [];
+    this.particles = []; // Soft floating leaves & celebration petals
+    this.snapRadius = 72;
     this.selectedAnimalIdx = null;
     this.hoverObsIdx = -1;
 
-    // Lulu seeker state
     this.lulu = {
       x: LULU_WAIT_X,
       y: LULU_PATH_Y,
-      mode: 'waiting', // 'waiting' | 'walking' | 'perplexed' | 'pointing' | 'happy'
+      mode: 'waiting',
       facing: 1,
       walkPhase: 0,
       pointTarget: null,
       rewindTargetX: null,
       perplexUntil: 0,
       pauseActionUntil: 0,
-      speedPxPerSec: 185
+      tapSquashUntil: 0,
+      speedPxPerSec: 185,
+      returningHome: false
     };
     this.leftmostModifiedX = Infinity;
     this.sceneSightingsCount = 0;
     this.assistedRound = false;
     this.lastInteractionMs = performance.now();
+    this.lastTapMs = 0;
+    this.finaleEnteredMs = 0;
+    this.finaleNudgePlayed = false;
+    this.finaleNudge2Played = false;
+    this.pendingHintAnimalIdx = -1;
+    this._globalListenersBound = false;
 
-    // Mono-pointer drag state
     this.activePointerId = null;
-    this.drag = null; // { animalIdx, originZone, originObsIdx, startX, startY, downMs, isDragging, x, y }
+    this.drag = null;
 
-    // Canvas viewport transform
     this.viewW = LOGICAL_W;
     this.viewH = LOGICAL_H;
     this.scale = 1;
@@ -126,7 +134,6 @@ export class CacheGameController {
     this.offsetY = 0;
     this.dpr = 1;
 
-    // Loop & timers
     this.rafId = null;
     this.lastFrameMs = 0;
     this.backHoldStart = 0;
@@ -140,9 +147,12 @@ export class CacheGameController {
         this.lastFrameMs = performance.now();
       }
     };
+    this._boundPointerMove = (e) => this._onPointerMove(e);
+    this._boundPointerUp = (e) => this._onPointerUp(e);
+    this._boundPointerCancel = (e) => this._onPointerCancel(e);
 
     this._renderShell();
-    this._bindEvents();
+    this._bindLocalEvents();
     this.root.__cacheCtrl = this;
   }
 
@@ -151,7 +161,7 @@ export class CacheGameController {
       <div class="cache-shell" data-state="PLACEMENT">
         <canvas class="cache-canvas" id="cacheCanvas"></canvas>
 
-        <!-- Hold-safe 700ms Home button tucked in bottom-left empty grass corner (zero text!) -->
+        <!-- Unified Storybook Hold-Safe Exit Button (bottom-left) -->
         <button
           type="button"
           class="cache-home-btn"
@@ -162,12 +172,12 @@ export class CacheGameController {
             <circle class="home-hold-bg" cx="23" cy="23" r="19"/>
             <circle class="home-hold-fg" id="cacheHomeHoldFg" cx="23" cy="23" r="19"/>
           </svg>
-          <svg class="cache-home-glyph" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg class="cache-home-glyph" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#342114" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="15 5 8 12 15 19"/>
           </svg>
         </button>
 
-        <!-- READY_NEXT ▶ button (identical triangle pictogram to SpinFoundry Hub, ZERO text!) -->
+        <!-- Storybook Golden-Honey Next Medallion ▶ (unified with Album palette, ZERO neon!) -->
         <button
           type="button"
           class="cache-next-btn"
@@ -190,8 +200,7 @@ export class CacheGameController {
     this.nextBtn = this.root.querySelector('#cacheNextBtn');
   }
 
-  _bindEvents() {
-    // 700ms hold-safe Home button
+  _bindLocalEvents() {
     const resetBackHold = () => {
       if (this.backHoldRaf) {
         cancelAnimationFrame(this.backHoldRaf);
@@ -231,7 +240,6 @@ export class CacheGameController {
       }
     });
 
-    // Next round ▶ button
     this.nextBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (this.state !== 'READY_NEXT') return;
@@ -239,15 +247,29 @@ export class CacheGameController {
       this._advanceToNextScene();
     });
 
-    // Mono-pointer Canvas interactions
     this.canvas.addEventListener('pointerdown', (e) => this._onPointerDown(e));
-    window.addEventListener('pointermove', (e) => this._onPointerMove(e));
-    window.addEventListener('pointerup', (e) => this._onPointerUp(e));
-    window.addEventListener('pointercancel', (e) => this._onPointerCancel(e));
+  }
 
+  _attachGlobalListeners() {
+    if (this._globalListenersBound) return;
+    this._globalListenersBound = true;
+    window.addEventListener('pointermove', this._boundPointerMove);
+    window.addEventListener('pointerup', this._boundPointerUp);
+    window.addEventListener('pointercancel', this._boundPointerCancel);
     window.addEventListener('resize', this._onResize);
     window.addEventListener('orientationchange', this._onResize);
     document.addEventListener('visibilitychange', this._onVisibility);
+  }
+
+  _detachGlobalListeners() {
+    if (!this._globalListenersBound) return;
+    this._globalListenersBound = false;
+    window.removeEventListener('pointermove', this._boundPointerMove);
+    window.removeEventListener('pointerup', this._boundPointerUp);
+    window.removeEventListener('pointercancel', this._boundPointerCancel);
+    window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('orientationchange', this._onResize);
+    document.removeEventListener('visibilitychange', this._onVisibility);
   }
 
   _resizeCanvas() {
@@ -264,7 +286,9 @@ export class CacheGameController {
 
     this.scale = Math.min(this.viewW / LOGICAL_W, this.viewH / LOGICAL_H);
     this.offsetX = (this.viewW - LOGICAL_W * this.scale) / 2;
-    this.offsetY = (this.viewH - LOGICAL_H * this.scale) / 2;
+    // Slightly lower logical stage on tall 4:3 tablets so sky & meadow breathe like a double-page picture book!
+    const extraY = this.viewH - LOGICAL_H * this.scale;
+    this.offsetY = extraY > 24 ? extraY * 0.56 : extraY * 0.5;
   }
 
   _clientToLogical(clientX, clientY) {
@@ -281,12 +305,12 @@ export class CacheGameController {
   start() {
     this.isRunning = true;
     this.progress = loadCacheProgress();
+    this._attachGlobalListeners();
     this._resizeCanvas();
 
     if (!this.scene || this.state === 'READY_NEXT') {
       this._loadScene(this.progress.sceneIndex);
     } else {
-      // Mid-round restoration on return from Home!
       this.shell.dataset.state = this.state;
       this.nextBtn.hidden = this.state !== 'READY_NEXT';
     }
@@ -297,6 +321,7 @@ export class CacheGameController {
 
   stop() {
     this.isRunning = false;
+    this._detachGlobalListeners();
     stopCacheAudio();
     this._cancelDrag();
     if (this.rafId) {
@@ -331,14 +356,17 @@ export class CacheGameController {
       y: GROUND_Y,
       occupiedBy: null,
       checkedThisWalk: false,
-      wiggleSeed: idx * 1.9
+      validatedOnce: false,
+      wiggleSeed: idx * 1.9,
+      squashUntil: 0,
+      hintShimmerUntil: 0
     }));
 
     const restXs = getAnimalRestX(this.scene.animals.length);
     this.animals = this.scene.animals.map((id, idx) => ({
       idx,
       id,
-      zone: 'ground', // 'ground' | 'obstacle' | 'popped'
+      zone: 'ground',
       obsIdx: -1,
       x: restXs[idx],
       y: REST_BAND_Y,
@@ -354,6 +382,7 @@ export class CacheGameController {
       isHidden: false,
       visiblePixels: 999,
       laughingUntil: 0,
+      surprisedUntil: 0,
       totalSightingsThisScene: 0,
       hintUsedThisScene: false,
       hintUntil: 0,
@@ -362,11 +391,16 @@ export class CacheGameController {
       popBounceStart: 0
     }));
 
+    this.particles = [];
     this.selectedAnimalIdx = null;
     this.hoverObsIdx = -1;
     this.leftmostModifiedX = Infinity;
     this.sceneSightingsCount = 0;
     this.assistedRound = false;
+    this.pendingHintAnimalIdx = -1;
+    this.finaleEnteredMs = 0;
+    this.finaleNudgePlayed = false;
+    this.finaleNudge2Played = false;
     this.lastInteractionMs = performance.now();
     this._cancelDrag();
 
@@ -380,7 +414,9 @@ export class CacheGameController {
       rewindTargetX: null,
       perplexUntil: 0,
       pauseActionUntil: 0,
-      speedPxPerSec: (596 - LULU_WAIT_X) / (this.scene.walkMs / 1000)
+      tapSquashUntil: 0,
+      speedPxPerSec: (596 - LULU_WAIT_X) / (this.scene.walkMs / 1000),
+      returningHome: false
     };
 
     this.shell.dataset.sceneId = this.scene.id;
@@ -391,7 +427,6 @@ export class CacheGameController {
 
   _advanceToNextScene() {
     recordCacheSceneCompletion(this.progress, this.scene.id, this.assistedRound);
-
     if (this.timeUpFlag) {
       this.scene = null;
       this.onTimeUpReached();
@@ -400,36 +435,84 @@ export class CacheGameController {
     this._loadScene(this.progress.sceneIndex);
   }
 
+  _spawnParticles(x, y, kind = 'leaf', count = 5) {
+    if (isReducedMotion()) return;
+    const colors = kind === 'petal'
+      ? ['#F2C14E', '#F4A088', '#89B26D', '#FFF6DC']
+      : ['#7EA85F', '#A7C48B', '#D9B783'];
+    for (let i = 0; i < count; i += 1) {
+      const ang = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7;
+      const spd = kind === 'petal' ? 52 + Math.random() * 58 : 42 + Math.random() * 58;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 24,
+        y: y + (kind === 'petal' ? (Math.random() - 0.5) * 8 : -18 + (Math.random() - 0.5) * 12),
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - (kind === 'petal' ? 38 : 18),
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 7,
+        size: kind === 'petal' ? 5.5 + Math.random() * 3.2 : 4 + Math.random() * 2.5,
+        color: colors[i % colors.length],
+        born: performance.now(),
+        life: kind === 'petal' ? 880 : 520
+      });
+    }
+  }
+
   // =========================================================================
-  // INTERACTIONS: MONO-POINTER DRAG (+24px) & TAP-TO-PLACE FALLBACK
+  // INTERACTIONS: MONO-POINTER DRAG (+24px), BUMP-OUT SWAP & 1-TAP FALLBACK
   // =========================================================================
   _getMinTouchRadiusLogical() {
-    // Guarantee >= 96×96 CSS px hit zone (radius >= 48 CSS px) at every viewport scale!
-    return Math.max(48, 48 / Math.max(0.5, this.scale));
+    return Math.max(44, 44 / Math.max(0.55, this.scale));
   }
 
+  /** Exact union of Lulu's body/halo AND his golden ▶ medallion (+10px margin) without touching Caillou! */
   _hitTestLulu(pt) {
-    const r = this._getMinTouchRadiusLogical();
-    return Math.hypot(pt.x - this.lulu.x, pt.y - (this.lulu.y - 34)) <= r;
+    const r = Math.min(46, this._getMinTouchRadiusLogical());
+    if (Math.hypot(pt.x - this.lulu.x, pt.y - (this.lulu.y - 38)) <= r) return true;
+    const allPlaced = this.animals.length > 0 && this.animals.every((a) => a.zone === 'obstacle');
+    if (allPlaced && this.lulu.mode === 'waiting') {
+      const mx = this.lulu.x + 32;
+      const my = this.lulu.y - 58;
+      if (Math.hypot(pt.x - mx, pt.y - my) <= 21) return true;
+    }
+    return false;
   }
 
-  _findAnimalAt(pt) {
+  _findGroundAnimalAt(pt) {
     const minR = this._getMinTouchRadiusLogical();
-    // Prefer foreground ground animals first, then placed animals (including tapping anywhere on their obstacle!)
     let bestIdx = -1;
     let bestDist = Infinity;
-
-    const tappedObsIdx = this._findObstacleAtTap(pt);
-
     for (const a of this.animals) {
-      if (a.zone === 'popped') continue;
+      if (a.zone !== 'ground') continue;
       const meta = ANIMAL_META[a.id] || { w: 50, h: 50 };
       const cy = a.y - Math.min(meta.h * 0.45, 58);
       const hitR = Math.max(minR, Math.max(meta.w, meta.h) * 0.48);
       const d = Math.hypot(pt.x - a.x, pt.y - cy);
-      const onOwnObstacle = a.zone === 'obstacle' && tappedObsIdx === a.obsIdx;
-      const score = a.zone === 'ground' ? d * 0.92 : (onOwnObstacle ? Math.min(d, 36) : d);
+      if (d <= hitR && d < bestDist) {
+        bestDist = d;
+        bestIdx = a.idx;
+      }
+    }
+    return bestIdx;
+  }
 
+  _findAnimalAt(pt) {
+    const groundHit = this._findGroundAnimalAt(pt);
+    if (groundHit !== -1) return groundHit;
+
+    const minR = this._getMinTouchRadiusLogical();
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    const tappedObsIdx = this._findObstacleAtTap(pt);
+
+    for (const a of this.animals) {
+      if (a.zone !== 'obstacle') continue;
+      const meta = ANIMAL_META[a.id] || { w: 50, h: 50 };
+      const cy = a.y - Math.min(meta.h * 0.45, 58);
+      const hitR = Math.max(minR, Math.max(meta.w, meta.h) * 0.48);
+      const d = Math.hypot(pt.x - a.x, pt.y - cy);
+      const onOwnObstacle = tappedObsIdx === a.obsIdx;
+      const score = onOwnObstacle ? Math.min(d, 36) : d;
       if ((d <= hitR || onOwnObstacle) && score < bestDist) {
         bestDist = score;
         bestIdx = a.idx;
@@ -438,16 +521,15 @@ export class CacheGameController {
     return bestIdx;
   }
 
-  _findNearestFreeObstacle(pt, radius = this.snapRadius) {
+  /** Finds nearest obstacle (free OR occupied, since bump-out swap is supported!). */
+  _findNearestObstacle(pt, radius = this.snapRadius) {
     let bestIdx = -1;
     let bestDist = Infinity;
     for (const obs of this.obstacles) {
-      if (obs.occupiedBy !== null) continue;
       const meta = OBSTACLE_META[obs.id] || { w: 80, h: 80 };
       const cy = obs.y - meta.h * 0.45;
-      // Check euclidean distance to obstacle center (§3 R_snap formula)
       const d = Math.hypot(pt.x - obs.x, pt.y - cy);
-      const dGround = Math.hypot(pt.x - obs.x, pt.y - (obs.y - 45));
+      const dGround = Math.hypot(pt.x - obs.x, pt.y - (obs.y - 42));
       const eff = Math.min(d, dGround);
       if (eff <= radius && eff < bestDist) {
         bestDist = eff;
@@ -463,8 +545,8 @@ export class CacheGameController {
     for (const obs of this.obstacles) {
       const meta = OBSTACLE_META[obs.id] || { w: 80, h: 80 };
       const cy = obs.y - meta.h * 0.45;
-      const rx = Math.max(48, meta.w * 0.56);
-      const ry = Math.max(48, meta.h * 0.56);
+      const rx = Math.max(46, meta.w * 0.56);
+      const ry = Math.max(46, meta.h * 0.56);
       if (Math.abs(pt.x - obs.x) <= rx && Math.abs(pt.y - cy) <= ry) {
         const d = Math.hypot(pt.x - obs.x, pt.y - cy);
         if (d < bestDist) {
@@ -476,11 +558,16 @@ export class CacheGameController {
     return bestIdx;
   }
 
+  _passDoubleTapGuard() {
+    const now = performance.now();
+    if (now - this.lastTapMs < DOUBLE_TAP_GUARD_MS) return false;
+    this.lastTapMs = now;
+    return true;
+  }
+
   _onPointerDown(e) {
     if (!this.isRunning || !this.scene) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-
-    // §3: Strict mono-pointer — ignore any 2nd contact / resting palm!
     if (this.activePointerId !== null) return;
 
     unlockCacheAudio();
@@ -488,7 +575,6 @@ export class CacheGameController {
     this.lastInteractionMs = performance.now();
     const pt = this._clientToLogical(e.clientX, e.clientY);
 
-    // FINALE: tap any wiggling occupied obstacle to make its hidden animal pop out + sneeze!
     if (this.state === 'FINALE') {
       const obsIdx = this._findObstacleAtTap(pt);
       if (obsIdx !== -1) {
@@ -497,20 +583,28 @@ export class CacheGameController {
       return;
     }
 
-    // Locked during LULU_WALKING or READY_NEXT!
     if (this.state === 'LULU_WALKING' || this.state === 'READY_NEXT') {
       return;
     }
 
-    // Also wait while Lulu is mid-pointing animation during LULU_PAUSED
     if (this.state === 'LULU_PAUSED' && this.lulu.mode === 'pointing') {
       return;
     }
 
-    // P0 #1: ALWAYS test tap-to-place BEFORE Lulu when an animal is selected (Lulu NEVER steals P4 Caillou!)
+    // 1-TAP PRIORITY FIX: if an animal is selected:
+    //   a) tapping ANOTHER ground animal switches selection cleanly!
+    //   b) tapping ANY obstacle (free OR occupied -> bump-out swap!) places the selected animal there!
     if (this.selectedAnimalIdx !== null) {
-      const tapObs = this._findNearestFreeObstacle(pt, Math.max(this.snapRadius, 68));
+      const otherGround = this._findGroundAnimalAt(pt);
+      if (otherGround !== -1 && otherGround !== this.selectedAnimalIdx) {
+        if (!this._passDoubleTapGuard()) return;
+        this.selectedAnimalIdx = otherGround;
+        return;
+      }
+
+      const tapObs = this._findNearestObstacle(pt, Math.max(this.snapRadius, 66));
       if (tapObs !== -1) {
+        if (!this._passDoubleTapGuard()) return;
         const aIdx = this.selectedAnimalIdx;
         this.selectedAnimalIdx = null;
         this._placeAnimalAtObstacle(aIdx, tapObs, true);
@@ -518,26 +612,16 @@ export class CacheGameController {
       }
     }
 
-    // Check tap on Lulu vs grabbing an animal (never let Lulu steal a tap on an animal right beside him!)
-    const hitLulu = this._hitTestLulu(pt);
-    const hitAnimalIdx = this._findAnimalAt(pt);
-
-    if (hitLulu) {
-      let luluWins = true;
-      if (hitAnimalIdx !== -1 && pt.y < LULU_PATH_Y - 12) {
-        const a = this.animals[hitAnimalIdx];
-        const dLulu = Math.hypot(pt.x - this.lulu.x, pt.y - (this.lulu.y - 34));
-        const dAnimal = Math.hypot(pt.x - a.x, pt.y - (a.y - 40));
-        if (dAnimal < dLulu) luluWins = false;
-      }
-      if (luluWins) {
-        this.selectedAnimalIdx = null;
-        this._triggerLuluSearch();
-        return;
-      }
+    // Check Lulu trigger (cleanly covers Lulu + golden ▶ medallion, 0px overlap with Caillou!)
+    if (this._hitTestLulu(pt) && !this.lulu.returningHome) {
+      this.selectedAnimalIdx = null;
+      this.lulu.tapSquashUntil = performance.now() + 145;
+      this._triggerLuluSearch();
+      return;
     }
 
-    // Check grabbing an animal (ground OR already placed behind an obstacle!)
+    // Grab an animal (ground OR placed behind obstacle)
+    const hitAnimalIdx = this._findAnimalAt(pt);
     if (hitAnimalIdx !== -1) {
       const animal = this.animals[hitAnimalIdx];
       this.activePointerId = e.pointerId;
@@ -549,13 +633,11 @@ export class CacheGameController {
         startY: pt.y,
         x: pt.x,
         y: pt.y,
-        downMs: performance.now(),
         isDragging: false
       };
       return;
     }
 
-    // Tapping empty space clears tap-to-place selection
     this.selectedAnimalIdx = null;
   }
 
@@ -571,12 +653,12 @@ export class CacheGameController {
       this.selectedAnimalIdx = null;
       const animal = this.animals[this.drag.animalIdx];
 
-      // If dragged out from behind an obstacle: free immediately, untuck (280ms), record anti-deadlock x!
       if (animal.zone === 'obstacle' && animal.obsIdx >= 0) {
         const oldObs = this.obstacles[animal.obsIdx];
         if (oldObs) {
           this._recordModifiedX(oldObs.x);
           oldObs.occupiedBy = null;
+          oldObs.validatedOnce = false;
         }
         animal.zone = 'ground';
         animal.obsIdx = -1;
@@ -589,13 +671,11 @@ export class CacheGameController {
 
     if (this.drag.isDragging) {
       const animal = this.animals[this.drag.animalIdx];
-      // §3: Dragged animal floats +24 px ABOVE finger!
       animal.x = Math.max(24, Math.min(LOGICAL_W - 24, pt.x));
-      animal.y = Math.max(56, Math.min(LOGICAL_H - 12, pt.y - DRAG_OFFSET_Y));
+      animal.y = Math.max(54, Math.min(LOGICAL_H - 12, pt.y - DRAG_OFFSET_Y));
 
-      // Neutral hover outline on closest free obstacle within R_snap!
       const visualPt = { x: animal.x, y: animal.y - 26 };
-      this.hoverObsIdx = this._findNearestFreeObstacle(visualPt, this.snapRadius);
+      this.hoverObsIdx = this._findNearestObstacle(visualPt, this.snapRadius);
     }
   }
 
@@ -604,7 +684,6 @@ export class CacheGameController {
 
     const d = this.drag;
     const animal = this.animals[d.animalIdx];
-    const elapsed = performance.now() - d.downMs;
 
     this.activePointerId = null;
     this.drag = null;
@@ -614,12 +693,11 @@ export class CacheGameController {
 
     if (d.isDragging) {
       const visualPt = { x: animal.x, y: animal.y - 26 };
-      const targetObs = this._findNearestFreeObstacle(visualPt, this.snapRadius);
+      const targetObs = this._findNearestObstacle(visualPt, this.snapRadius);
 
       if (targetObs !== -1) {
-        this._placeAnimalAtObstacle(animal.idx, targetObs, false);
+        this._placeAnimalAtObstacle(animal.idx, targetObs, false, false, d.originObsIdx);
       } else {
-        // §3: Drop on occupied obstacle or outside (sky, grass, Lulu) -> silent 250ms return to origin!
         if (d.originZone === 'obstacle' && d.originObsIdx >= 0 && this.obstacles[d.originObsIdx].occupiedBy === null) {
           this._placeAnimalAtObstacle(animal.idx, d.originObsIdx, true, true);
         } else {
@@ -629,13 +707,15 @@ export class CacheGameController {
       return;
     }
 
-    // P1 #1: Tap is decided by DISTANCE ALONE (< 12px) — slow 300-600ms toddler taps ALWAYS work!
+    // Distance-only tap (< 12px) with 180ms double-tap guard!
+    if (!this._passDoubleTapGuard()) return;
+
     if (d.originZone === 'obstacle' && animal.obsIdx >= 0) {
-      // Tap on placed animal -> untuck (280ms) & glide back to ground (250ms)!
       const oldObs = this.obstacles[animal.obsIdx];
       if (oldObs) {
         this._recordModifiedX(oldObs.x);
         oldObs.occupiedBy = null;
+        oldObs.validatedOnce = false;
       }
       animal.obsIdx = -1;
       animal.zone = 'ground';
@@ -644,7 +724,6 @@ export class CacheGameController {
       this._animateTuck(animal, 0);
       this._returnAnimalToGround(animal);
     } else if (d.originZone === 'ground') {
-      // Native tap-to-place selection (gentle +8px lift!)
       this.selectedAnimalIdx = this.selectedAnimalIdx === animal.idx ? null : animal.idx;
     }
   }
@@ -668,7 +747,7 @@ export class CacheGameController {
   }
 
   // =========================================================================
-  // PLACEMENT, TUCK ANIMATION & REAL PIXEL-EXACT OCCLUSION TRIGGER
+  // PLACEMENT, BUMP-OUT SWAP, TUCK & PIXEL-EXACT OCCLUSION
   // =========================================================================
   _recordModifiedX(x) {
     if (this.state === 'LULU_PAUSED' && x < this.leftmostModifiedX) {
@@ -712,24 +791,51 @@ export class CacheGameController {
     };
   }
 
-  _placeAnimalAtObstacle(animalIdx, obsIdx, glide = false, silent = false) {
+  _placeAnimalAtObstacle(animalIdx, obsIdx, glide = false, silent = false, swapFromObsIdx = -1) {
     const animal = this.animals[animalIdx];
     const obs = this.obstacles[obsIdx];
-    if (!animal || !obs || obs.occupiedBy !== null) return;
+    if (!animal || !obs) return;
 
-    // Free previous obstacle if any
-    if (animal.obsIdx >= 0 && this.obstacles[animal.obsIdx]) {
+    // AUTOMATIC BUMP-OUT / SWAP: if obstacle is occupied by another animal B, gently displace B!
+    let bumped = false;
+    if (obs.occupiedBy !== null && obs.occupiedBy !== animal.idx) {
+      const displaced = this.animals[obs.occupiedBy];
+      obs.occupiedBy = null;
+      if (displaced) {
+        bumped = true;
+        displaced.obsIdx = -1;
+        displaced.isHidden = false;
+        displaced.pendingOcclusionObs = -1;
+        // If animal A came directly from another now-empty obstacle, swap them smoothly!
+        if (swapFromObsIdx >= 0 && swapFromObsIdx !== obsIdx && this.obstacles[swapFromObsIdx]?.occupiedBy === null) {
+          this._placeAnimalAtObstacle(displaced.idx, swapFromObsIdx, true, true);
+        } else {
+          this._animateTuck(displaced, 0);
+          this._returnAnimalToGround(displaced);
+        }
+      }
+    }
+
+    if (animal.obsIdx >= 0 && animal.obsIdx !== obsIdx && this.obstacles[animal.obsIdx]) {
       this.obstacles[animal.obsIdx].occupiedBy = null;
+      this.obstacles[animal.obsIdx].validatedOnce = false;
     }
 
     obs.occupiedBy = animal.idx;
+    obs.validatedOnce = false;
+    obs.squashUntil = performance.now() + 230;
     animal.zone = 'obstacle';
     animal.obsIdx = obs.idx;
     animal.pendingOcclusionObs = obs.idx;
+    animal.hintUntil = 0;
     this.lastInteractionMs = performance.now();
     this._recordModifiedX(obs.x);
 
-    if (!silent) playRustle();
+    if (!silent) {
+      if (bumped) playBumpOut();
+      else playRustle();
+      this._spawnParticles(obs.x, obs.y - 24, 'leaf', 5);
+    }
 
     const startTuck = () => {
       animal.x = obs.x;
@@ -759,7 +865,6 @@ export class CacheGameController {
     const obs = this.obstacles[obsIdx];
     if (!obs || animal.zone !== 'obstacle' || animal.obsIdx !== obsIdx) return;
 
-    // §1: Real offscreen 128×128 destination-out pixel-exact occlusion check (< 0.2 ms)!
     const { hidden, visiblePixels } = testOcclusion(animal.id, obs.id);
     animal.isHidden = hidden;
     animal.visiblePixels = visiblePixels;
@@ -769,7 +874,6 @@ export class CacheGameController {
   // LULU SEARCH ENGINE, ANTI-DEADLOCK & DIEGETIC HINT
   // =========================================================================
   _triggerLuluSearch() {
-    // Finish any in-flight tuck/occlusion synchronously before Lulu walks!
     for (const a of this.animals) {
       if (a.zone === 'obstacle' && a.pendingOcclusionObs >= 0) {
         a.tuck = 1;
@@ -790,8 +894,6 @@ export class CacheGameController {
       }
     }
 
-    // §4 Degenerate state: ANY animal still sitting on the ground is visible!
-    // Lulu opens eyes on the spot (0.8s), points nearest ground animal (chirp + laugh), -> LULU_PAUSED!
     const groundAnimals = this.animals.filter((a) => a.zone === 'ground');
     if (groundAnimals.length > 0) {
       let nearest = groundAnimals[0];
@@ -803,13 +905,11 @@ export class CacheGameController {
           nearest = ga;
         }
       }
-      this._spotAnimal(nearest, 800, false);
+      this._spotAnimal(nearest, 850, false);
       return;
     }
 
-    // Anti-deadlock coherent resume (§3): x_reprise = max(LULU_WAIT_X, min(lulu.x, leftmostModifiedX - 42))
     const resumeX = computeResumeX(this.lulu.x, this.leftmostModifiedX);
-
     this.leftmostModifiedX = Infinity;
     this.obstacles.forEach((obs) => {
       obs.checkedThisWalk = obs.x < resumeX - 6;
@@ -818,6 +918,7 @@ export class CacheGameController {
     this._setState('LULU_WALKING');
     this.lulu.pointTarget = null;
     this.lulu.perplexUntil = 0;
+    this.lulu.returningHome = false;
 
     if (resumeX < this.lulu.x - 6) {
       if (isReducedMotion()) {
@@ -852,36 +953,49 @@ export class CacheGameController {
       this._animateTuck(animal, 0);
     }
     animal.laughingUntil = now + 1150;
+    animal.surprisedUntil = now + 1150;
 
     if (countAsWalkSighting) {
       this.sceneSightingsCount += 1;
       animal.totalSightingsThisScene += 1;
 
-      // P1 #3: Safety-net escalation after 3 walk sightings on the same scene -> Lulu shrugs kindly -> READY_NEXT (assisted)!
-      if (shouldEscalateAssist(this.sceneSightingsCount)) {
+      if (shouldEscalateAssist(this.sceneSightingsCount, animal.totalSightingsThisScene)) {
         this.assistedRound = true;
         this.shell.dataset.assisted = 'true';
         return;
       }
 
-      // P1 #2: Gentle diegetic hint ONCE per animal per scene, glancing toward the CLOSEST compatible obstacle!
+      // Schedule gentle 4.5s diegetic hint to start RIGHT AFTER Lulu finishes pointing!
       if (animal.totalSightingsThisScene >= 2 && !animal.hintUsedThisScene) {
-        let closestObs = null;
-        let bestDist = Infinity;
-        for (const o of this.obstacles) {
-          if (!testOcclusion(animal.id, o.id).hidden) continue;
-          const dist = Math.abs(o.x - animal.x);
-          if (dist < bestDist) {
-            bestDist = dist;
-            closestObs = o;
-          }
-        }
-        if (closestObs) {
-          animal.glanceTargetX = closestObs.x;
-          animal.hintUntil = now + 2600;
-          animal.hintUsedThisScene = true;
-        }
+        this.pendingHintAnimalIdx = animal.idx;
       }
+    }
+  }
+
+  _activatePendingHint(now) {
+    if (this.pendingHintAnimalIdx < 0) return;
+    const animal = this.animals[this.pendingHintAnimalIdx];
+    this.pendingHintAnimalIdx = -1;
+    if (!animal || animal.hintUsedThisScene) return;
+
+    let closestObs = null;
+    let bestDist = Infinity;
+    for (const o of this.obstacles) {
+      if (!testOcclusion(animal.id, o.id).hidden) continue;
+      const dist = Math.abs(o.x - animal.x);
+      if (dist < bestDist) {
+        bestDist = dist;
+        closestObs = o;
+      }
+    }
+    if (closestObs) {
+      animal.glanceTargetX = closestObs.x;
+      animal.hintUntil = now + 4500;
+      animal.hintUsedThisScene = true;
+      closestObs.hintShimmerUntil = now + 1400;
+      // Gentle leaf rustle from top of the compatible obstacle to support the animal's glance!
+      const obsMeta = OBSTACLE_META[closestObs.id] || { h: 80 };
+      this._spawnParticles(closestObs.x, closestObs.y - obsMeta.h + 12, 'leaf', 3);
     }
   }
 
@@ -903,9 +1017,13 @@ export class CacheGameController {
 
   _enterFinale() {
     this._setState('FINALE');
-    this.lulu.mode = 'happy';
+    // Sequenced FINALE: Lulu starts CURIOUS ("Where did everyone go?!") until first pop-out!
+    this.lulu.mode = 'curious';
     this.lulu.facing = -1;
-    this.lulu.x = Math.min(this.lulu.x, 588);
+    this.lulu.x = Math.min(this.lulu.x, 594);
+    this.finaleEnteredMs = performance.now();
+    this.finaleNudgePlayed = false;
+    this.finaleNudge2Played = false;
     this.animals.forEach((a) => {
       a.popped = false;
     });
@@ -918,24 +1036,34 @@ export class CacheGameController {
     if (!animal || animal.popped) return;
 
     obs.occupiedBy = null;
+    obs.squashUntil = performance.now() + 240;
     animal.popped = true;
     animal.zone = 'popped';
     animal.obsIdx = -1;
     animal.popBounceStart = performance.now();
-    animal.laughingUntil = performance.now() + 2500;
+    animal.laughingUntil = performance.now() + 3000;
     this._animateTuck(animal, 0);
+    // Spawn joyful petal crown ABOVE the animal's head (NEVER covering Bear/Flamingo faces!)
+    const crownTop = Math.max(
+      OBSTACLE_META[obs.id]?.h || 70,
+      ANIMAL_META[animal.id]?.standH || 70
+    );
+    this._spawnParticles(obs.x, Math.max(24, obs.y - crownTop - 6), 'petal', 9);
     playSneeze();
 
-    // Check if ALL hidden animals have popped out at least once -> READY_NEXT!
+    // Lulu beams with joy as soon as the first friend pops out!
+    this.lulu.mode = 'happy';
+
     if (isReadyForNext(this.animals)) {
       this._setState('READY_NEXT');
       this.lulu.mode = 'happy';
       this.lulu.facing = 1;
+      playFinaleChime();
     }
   }
 
   // =========================================================================
-  // MAIN ANIMATION & SIMULATION LOOP
+  // MAIN SIMULATION LOOP
   // =========================================================================
   _startLoop() {
     if (this.rafId) cancelAnimationFrame(this.rafId);
@@ -952,12 +1080,11 @@ export class CacheGameController {
   }
 
   _update(now, dt) {
-    // 1. Update animal tuck & return glide animations
+    // 1. Update animal tuck & glide animations
     for (const a of this.animals) {
       if (a.tuckDur > 0) {
         const p = Math.min(1, (now - a.tuckStart) / a.tuckDur);
-        a.tuck = a.tuckFrom + (a.tuckTo - a.tuckFrom) * easeOutBack(p);
-        a.tuck = Math.max(0, Math.min(1, a.tuck));
+        a.tuck = Math.max(0, Math.min(1, a.tuckFrom + (a.tuckTo - a.tuckFrom) * easeOutBack(p)));
         if (p >= 1) {
           a.tuck = a.tuckTo;
           a.tuckDur = 0;
@@ -982,19 +1109,52 @@ export class CacheGameController {
       }
     }
 
-    // 2. Update Lulu state transitions
+    // 2. Update floating leaves/petals particles
+    for (let i = this.particles.length - 1; i >= 0; i -= 1) {
+      const pt = this.particles[i];
+      if (now - pt.born >= pt.life) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vy += 120 * dt;
+      pt.rot += pt.vrot * dt;
+    }
+
+    // 3. Update Lulu state transitions
     if (this.state === 'LULU_PAUSED' && this.lulu.mode === 'pointing') {
       if (now >= this.lulu.pauseActionUntil) {
         if (this.assistedRound) {
           this._enterAssistedReadyNext();
         } else {
-          this.lulu.mode = 'waiting';
           this.lulu.pointTarget = null;
           this.lastInteractionMs = now;
+          this._activatePendingHint(now);
+          // Smoothly glide Lulu back to the left safe waiting spot so he NEVER blocks middle obstacles!
+          if (this.lulu.x > LULU_WAIT_X + 10 && !isReducedMotion()) {
+            this.lulu.returningHome = true;
+            this.lulu.mode = 'walking';
+            this.lulu.facing = -1;
+          } else {
+            this.lulu.x = LULU_WAIT_X;
+            this.lulu.facing = 1;
+            this.lulu.mode = 'waiting';
+            this.lulu.returningHome = false;
+          }
         }
       }
+    } else if (this.state === 'LULU_PAUSED' && this.lulu.returningHome) {
+      const speed = Math.max(420, (this.lulu.x - LULU_WAIT_X) / 0.45);
+      this.lulu.x -= speed * dt;
+      this.lulu.walkPhase += dt * 14;
+      if (this.lulu.x <= LULU_WAIT_X) {
+        this.lulu.x = LULU_WAIT_X;
+        this.lulu.facing = 1;
+        this.lulu.mode = 'waiting';
+        this.lulu.returningHome = false;
+      }
     } else if (this.state === 'LULU_WALKING') {
-      // Brief rewind step if user modified an obstacle behind Lulu (<= 1s)
       if (this.lulu.rewindTargetX !== null) {
         const rewindSpeed = Math.max(420, Math.abs(this.lulu.x - this.lulu.rewindTargetX) / 0.65);
         this.lulu.x -= rewindSpeed * dt;
@@ -1007,7 +1167,6 @@ export class CacheGameController {
         return;
       }
 
-      // Perplexed head-tilt & ear-scratch pause before a hidden animal
       if (this.lulu.mode === 'perplexed') {
         this.lulu.walkPhase += dt * 8;
         if (now >= this.lulu.perplexUntil) {
@@ -1016,12 +1175,10 @@ export class CacheGameController {
         return;
       }
 
-      // Instant step under reduced motion (§7)
       if (isReducedMotion()) {
         const nextObs = this.obstacles
           .filter((o) => !o.checkedThisWalk && o.occupiedBy !== null)
           .sort((a, b) => a.x - b.x)[0];
-
         if (nextObs) {
           nextObs.checkedThisWalk = true;
           this.lulu.x = Math.max(LULU_WAIT_X, nextObs.x - 28);
@@ -1035,79 +1192,81 @@ export class CacheGameController {
           }
           return;
         }
-        this.lulu.x = 588;
+        this.lulu.x = 594;
         this._enterFinale();
         return;
       }
 
-      // Smooth walk left-to-right across the garden
       this.lulu.x += this.lulu.speedPxPerSec * dt;
       this.lulu.walkPhase += dt * 11;
 
-      // Check each occupied obstacle as Lulu reaches it
       for (const obs of this.obstacles) {
         if (obs.checkedThisWalk || obs.occupiedBy === null) continue;
         if (this.lulu.x >= obs.x - 16) {
           obs.checkedThisWalk = true;
           const animal = this.animals[obs.occupiedBy];
           if (animal && !animal.isHidden) {
-            this.lulu.x = Math.max(LULU_WAIT_X, obs.x - 52);
+            this.lulu.x = Math.max(LULU_WAIT_X, obs.x - 56);
             this._spotAnimal(animal, 1100);
             return;
           }
-          // Animal is 100% hidden! Lulu slows, tilts head & scratches ear!
+          // Faster, snappy re-check on obstacles already validated & untouched!
+          const repeatCheck = Boolean(obs.validatedOnce);
+          obs.validatedOnce = true;
           this.lulu.mode = 'perplexed';
-          this.lulu.perplexUntil = now + 680;
-          playPerplex();
+          this.lulu.perplexUntil = now + (repeatCheck ? 240 : 660);
+          if (!repeatCheck) playPerplex();
           return;
         }
       }
 
-      // Reached right edge with 100% animals hidden -> FINALE!
-      if (this.lulu.x >= 594) {
+      if (this.lulu.x >= 596) {
         this._enterFinale();
       }
-    } else if (this.state === 'FINALE' || this.state === 'READY_NEXT') {
+    } else if (this.state === 'FINALE') {
+      this.lulu.walkPhase += dt * 6.5;
+      // 1st gentle nudge at 3.5s, 2nd gentle nudge at 7.5s so no 3-year-old ever gets stuck!
+      if (!this.finaleNudgePlayed && now - this.finaleEnteredMs >= FINALE_NUDGE_MS) {
+        this.finaleNudgePlayed = true;
+        playRustle();
+      } else if (!this.finaleNudge2Played && now - this.finaleEnteredMs >= FINALE_NUDGE_2_MS) {
+        this.finaleNudge2Played = true;
+        playRustle();
+        this.obstacles.forEach((o) => {
+          if (o.occupiedBy !== null) {
+            const mh = OBSTACLE_META[o.id]?.h || 70;
+            this._spawnParticles(o.x, o.y - mh + 6, 'leaf', 3);
+          }
+        });
+      }
+    } else if (this.state === 'READY_NEXT') {
       this.lulu.walkPhase += dt * 7;
     }
   }
 
   // =========================================================================
-  // STRICT 4-PLAN Z-ORDER CANVAS RENDERER (§5)
+  // STRICT 4-PLAN Z-ORDER STORYBOOK GOUACHE RENDERER
   // =========================================================================
   _draw(now) {
     const ctx = this.ctx;
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    const horizonScreenY = this.offsetY + GROUND_Y * this.scale;
-    const pathTopScreenY = this.offsetY + (LULU_PATH_Y - 12) * this.scale;
-
     // -----------------------------------------------------------------------
-    // PLAN 1: Sky (#EAF4FF), Horizon, Meadow (#7FB069) & Foreground Path (full bleed!)
+    // PLAN 1: Full-Bleed Gouache Garden Backdrop (Harmonized with Le Goûter de Pic!)
     // -----------------------------------------------------------------------
-    ctx.fillStyle = '#EAF4FF';
-    ctx.fillRect(0, 0, this.viewW, Math.max(0, horizonScreenY + 2));
+    this._drawFullBleedGarden(ctx);
 
-    ctx.fillStyle = '#7FB069';
-    ctx.fillRect(0, horizonScreenY, this.viewW, this.viewH - horizonScreenY);
-
-    // Warm sandy garden path strip across the foreground
-    ctx.fillStyle = '#E8D9BC';
-    ctx.fillRect(0, pathTopScreenY, this.viewW, this.viewH - pathTopScreenY);
-
-    // Apply exact 640×360 logical coordinate transform
+    // Apply logical 640x360 coordinate transform
     ctx.translate(this.offsetX, this.offsetY);
     ctx.scale(this.scale, this.scale);
 
-    // Calm distant storybook clouds & horizon line (zero visual noise)
-    this._drawSkyAndMeadowDetails(ctx);
-
     const reduced = isReducedMotion();
     const draggedIdx = this.drag && this.drag.isDragging ? this.drag.animalIdx : -1;
+    const pressedIdx = this.drag && !this.drag.isDragging ? this.drag.animalIdx : -1;
 
     // -----------------------------------------------------------------------
-    // PLAN 2: Animals placed behind obstacles (tucked posture!)
+    // PLAN 2: Animals placed behind obstacles (strictly clipped at ground line -> ZERO brown stroke leaks!)
     // -----------------------------------------------------------------------
     for (const a of this.animals) {
       if (a.zone !== 'obstacle' || a.idx === draggedIdx) continue;
@@ -1115,37 +1274,54 @@ export class CacheGameController {
       const glanceDir = hintActive && a.glanceTargetX !== null
         ? (a.glanceTargetX > a.x ? 1 : a.glanceTargetX < a.x ? -1 : 0)
         : 0;
-      const footTap = !reduced && hintActive ? now * 0.012 : 0;
+      const footTap = !reduced && hintActive ? now * 0.014 : 0;
+      const hintHop = !reduced && hintActive ? -Math.abs(Math.sin(now * 0.008)) * 5 : 0;
 
-      drawAnimal(ctx, a.id, a.x, a.y, {
+      ctx.save();
+      // Strict bottom clip above obstacle base so outer stroke NEVER peeks beneath caillou/tronc/sapin!
+      ctx.beginPath();
+      ctx.rect(-120, -320, LOGICAL_W + 240, a.y + 318.8);
+      ctx.clip();
+
+      drawAnimal(ctx, a.id, a.x, a.y - a.tuck * 2.6, {
         tuck: a.tuck,
         laughing: now < a.laughingUntil,
+        surprised: now < a.surprisedUntil,
         glanceDir,
-        footTap
+        hintActive,
+        hintPhase: now * 0.01,
+        footTap,
+        bounceY: hintHop
       });
+      ctx.restore();
     }
 
     // -----------------------------------------------------------------------
     // PLAN 3: Obstacles (solid & perforated exact Path2D silhouettes!)
     // -----------------------------------------------------------------------
+    const showWelcome = this.selectedAnimalIdx !== null;
     for (const obs of this.obstacles) {
       const finaleWiggle = this.state === 'FINALE' && obs.occupiedBy !== null;
+      const squash = obs.squashUntil > now ? (obs.squashUntil - now) / 230 : 0;
+      const hintShimmer = obs.hintShimmerUntil > now ? (obs.hintShimmerUntil - now) / 1400 : 0;
       drawObstacle(ctx, obs.id, obs.x, obs.y, {
         hover: this.hoverObsIdx === obs.idx,
+        welcomeRing: showWelcome && obs.occupiedBy === null,
+        hintShimmer,
+        squash,
         finaleActive: finaleWiggle,
-        wigglePhase: finaleWiggle ? now * 0.012 + obs.wiggleSeed : 0,
+        wigglePhase: finaleWiggle ? now * 0.013 + obs.wiggleSeed : 0,
         reducedMotion: reduced
       });
     }
 
     // -----------------------------------------------------------------------
-    // PLAN 4: Foreground Path (Lulu, resting animals, popped-out animals, dragged animal)
+    // PLAN 4: Foreground Path (Popped animals, Lulu, resting animals, particles, dragged)
     // -----------------------------------------------------------------------
-    // Popped-out finale animals sit cheerfully right in front of their obstacle!
     for (const a of this.animals) {
       if (a.zone !== 'popped') continue;
       const age = (now - a.popBounceStart) / 1000;
-      const bounce = !reduced && age < 0.7 ? -Math.abs(Math.sin(age * Math.PI * 2.5)) * 22 * (1 - age / 0.7) : 0;
+      const bounce = !reduced && age < 0.72 ? -Math.abs(Math.sin(age * Math.PI * 2.5)) * 22 * (1 - age / 0.72) : 0;
       drawAnimal(ctx, a.id, a.x, a.y + 18, {
         tuck: a.tuck,
         laughing: true,
@@ -1153,12 +1329,14 @@ export class CacheGameController {
       });
     }
 
-    // Lulu the Rabbit (high-contrast ring >= 3:1 + gentle 12s relance foot-tap!)
+    // Lulu the Rabbit
     const isLuluWaiting = (this.state === 'PLACEMENT' || this.state === 'LULU_PAUSED') && this.lulu.mode === 'waiting';
     const allPlaced = this.animals.length > 0 && this.animals.every((a) => a.zone === 'obstacle');
-    const waitingPulse = !reduced && isLuluWaiting ? now * (allPlaced ? 0.0065 : 0.0042) : 0;
-    const relanceActive = !reduced && isLuluWaiting && (now - this.lastInteractionMs >= IDLE_RELANCE_MS);
-    const relanceBounce = relanceActive ? now * 0.009 : 0;
+    const waitingPulse = !reduced && isLuluWaiting && allPlaced ? now * 0.006 : 0;
+    const relanceActive = !reduced && isLuluWaiting && allPlaced && (now - this.lastInteractionMs >= READY_RELANCE_MS);
+    const relanceBounce = relanceActive ? now * 0.0095 : 0;
+
+    const tapSquash = this.lulu.tapSquashUntil > now ? (this.lulu.tapSquashUntil - now) / 145 : 0;
 
     drawLulu(ctx, this.lulu.x, this.lulu.y, {
       mode: this.lulu.mode,
@@ -1167,28 +1345,46 @@ export class CacheGameController {
       pointTarget: this.lulu.pointTarget,
       readyPulse: waitingPulse,
       relanceBounce,
-      allPlaced
+      allPlaced,
+      tapSquash,
+      reducedMotion: reduced
     });
 
-    // Resting animals on foreground path (y = 87%)
+    // Resting animals on foreground path (strictly below GROUND_Y -> ZERO overlap on obstacles!)
     for (const a of this.animals) {
       if (a.zone !== 'ground' || a.idx === draggedIdx) continue;
       const hintActive = now < a.hintUntil;
       const glanceDir = hintActive && a.glanceTargetX !== null
         ? (a.glanceTargetX > a.x ? 1 : a.glanceTargetX < a.x ? -1 : 0)
         : 0;
-      const footTap = !reduced && hintActive ? now * 0.012 : 0;
+      const footTap = !reduced && hintActive ? now * 0.014 : 0;
 
       drawAnimal(ctx, a.id, a.x, a.y, {
         tuck: a.tuck,
         laughing: now < a.laughingUntil,
+        surprised: now < a.surprisedUntil,
         selected: this.selectedAnimalIdx === a.idx,
+        pressed: pressedIdx === a.idx,
         glanceDir,
         footTap
       });
     }
 
-    // Dragged animal ALWAYS at max z-order (Plan 4 top!)
+    // Floating leaves & celebration petals
+    for (const pt of this.particles) {
+      const lifeRatio = 1 - (now - pt.born) / pt.life;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, lifeRatio * 1.4));
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(pt.rot);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pt.size, pt.size * 0.56, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Dragged animal ALWAYS on top of Plan 4!
     if (draggedIdx !== -1) {
       const a = this.animals[draggedIdx];
       drawAnimal(ctx, a.id, a.x, a.y, {
@@ -1201,34 +1397,159 @@ export class CacheGameController {
     ctx.restore();
   }
 
-  _drawSkyAndMeadowDetails(ctx) {
-    // Soft sunlit clouds (pure flat cream-white, calm background)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-    const drawCloud = (cx, cy, s) => {
-      ctx.beginPath();
-      ctx.arc(cx, cy, 18 * s, 0, Math.PI * 2);
-      ctx.arc(cx + 16 * s, cy - 5 * s, 15 * s, 0, Math.PI * 2);
-      ctx.arc(cx + 30 * s, cy, 14 * s, 0, Math.PI * 2);
-      ctx.fill();
-    };
-    drawCloud(88, 42, 0.9);
-    drawCloud(485, 36, 1.0);
+  /**
+   * Lush full-bleed matte-gouache garden matching Le Goûter de Pic ("L'Album de la Clairière").
+   * Zero outlines on background layers, warm sunlight top-left, rich framing in both 4:3 and 16:9!
+   */
+  _drawFullBleedGarden(ctx) {
+    const w = this.viewW;
+    const h = this.viewH;
+    const horizonY = this.offsetY + GROUND_Y * this.scale;
+    const pathY = this.offsetY + (LULU_PATH_Y - 12) * this.scale;
 
-    // Subtle rolling far hill behind the garden fence line
-    ctx.fillStyle = '#92C17A';
+    // 1. Warm afternoon sky gradient (soft periwinkle zenith -> sunlit cream horizon)
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, Math.max(120, horizonY));
+    skyGrad.addColorStop(0, '#D8EAEF');
+    skyGrad.addColorStop(0.55, '#F0F3E8');
+    skyGrad.addColorStop(1, '#FCF4E2');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, Math.max(0, horizonY + 8));
+
+    // Soft glowing afternoon sun top-left (positioned cleanly clear of the corner canopy!)
+    const sunX = Math.max(96, w * 0.145);
+    const sunY = Math.max(66, horizonY * 0.34);
+    ctx.fillStyle = 'rgba(255, 250, 224, 0.85)';
     ctx.beginPath();
-    ctx.moveTo(-200, GROUND_Y);
-    ctx.quadraticCurveTo(160, GROUND_Y - 26, 360, GROUND_Y - 8);
-    ctx.quadraticCurveTo(540, GROUND_Y - 24, 840, GROUND_Y);
+    ctx.arc(sunX, sunY, Math.min(w, h) * 0.095, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 253, 240, 0.82)';
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, Math.min(w, h) * 0.052, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Silky cut-paper clouds (separate fill passes per puff -> ZERO notch/pinch artifact!)
+    ctx.fillStyle = 'rgba(255, 252, 244, 0.86)';
+    const drawCloud = (cx, cy, r) => {
+      [
+        [cx, cy, r * 1.35, r * 0.62],
+        [cx - r * 0.68, cy + r * 0.14, r * 0.82, r * 0.48],
+        [cx + r * 0.68, cy + r * 0.12, r * 0.86, r * 0.5]
+      ].forEach(([px, py, rx, ry]) => {
+        ctx.beginPath();
+        ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    };
+    drawCloud(w * 0.31, horizonY * 0.36, Math.max(18, this.scale * 22));
+    drawCloud(w * 0.74, horizonY * 0.28, Math.max(20, this.scale * 25));
+
+    // Gentle top-corner woodland canopy leaves (frames 4:3 cleanly WITHOUT cutting across the sun!)
+    if (this.offsetY > 18) {
+      ctx.fillStyle = 'rgba(176, 198, 154, 0.68)';
+      [
+        [w * 0.02, 4, w * 0.13, this.offsetY * 0.62],
+        [w * 0.98, 6, w * 0.18, this.offsetY * 0.78],
+        [w * 0.86, -6, w * 0.12, this.offsetY * 0.52]
+      ].forEach(([cx, cy, rx, ry]) => {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.fillStyle = 'rgba(148, 175, 128, 0.52)';
+      [
+        [w * 0.0, 0, w * 0.08, this.offsetY * 0.46],
+        [w * 1.0, 0, w * 0.11, this.offsetY * 0.58]
+      ].forEach(([cx, cy, rx, ry]) => {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // 2. Layered contourless rolling hills & distant woodland silhouettes
+    ctx.fillStyle = '#C7D6B0';
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY + 8);
+    ctx.quadraticCurveTo(w * 0.24, horizonY - this.scale * 42, w * 0.52, horizonY - this.scale * 14);
+    ctx.quadraticCurveTo(w * 0.78, horizonY - this.scale * 48, w, horizonY - this.scale * 12);
+    ctx.lineTo(w, horizonY + 14);
     ctx.closePath();
     ctx.fill();
 
-    // Subtle crisp path top edge
-    ctx.strokeStyle = 'rgba(46, 42, 38, 0.14)';
-    ctx.lineWidth = 2.5;
+    ctx.fillStyle = '#A8BE8E';
     ctx.beginPath();
-    ctx.moveTo(-200, LULU_PATH_Y - 12);
-    ctx.lineTo(LOGICAL_W + 200, LULU_PATH_Y - 12);
-    ctx.stroke();
+    ctx.moveTo(0, horizonY + 8);
+    ctx.quadraticCurveTo(w * 0.18, horizonY - this.scale * 22, w * 0.42, horizonY - this.scale * 8);
+    ctx.quadraticCurveTo(w * 0.68, horizonY - this.scale * 28, w, horizonY - this.scale * 6);
+    ctx.lineTo(w, horizonY + 14);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. Sunlit garden meadow
+    const meadowGrad = ctx.createLinearGradient(0, horizonY - 4, 0, pathY + 24);
+    meadowGrad.addColorStop(0, '#89AE6B');
+    meadowGrad.addColorStop(1, '#759D5A');
+    ctx.fillStyle = meadowGrad;
+    ctx.fillRect(0, horizonY - 2, w, Math.max(0, h - horizonY + 2));
+
+    // Soft sunlit meadow wave highlight + tiny contourless cream meadow daisies (pure backdrop!)
+    ctx.fillStyle = 'rgba(174, 206, 134, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.26, horizonY + this.scale * 18, w * 0.34, this.scale * 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 250, 232, 0.78)';
+    [[0.18, 16], [0.54, 22], [0.85, 14]].forEach(([fx, fy]) => {
+      ctx.beginPath();
+      ctx.arc(w * fx, horizonY + this.scale * fy, Math.max(2.2, this.scale * 2.6), 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // 4. Organic curved honey-sand garden path (NO ruler-straight horizontal bar!)
+    const pathGrad = ctx.createLinearGradient(0, pathY, 0, h);
+    pathGrad.addColorStop(0, '#EED9AE');
+    pathGrad.addColorStop(0.65, '#E4C895');
+    pathGrad.addColorStop(1, '#D4B27A');
+    ctx.fillStyle = pathGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, pathY + this.scale * 4);
+    ctx.bezierCurveTo(w * 0.28, pathY - this.scale * 7, w * 0.68, pathY + this.scale * 9, w, pathY - this.scale * 4);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft sunlit glow pools on the path
+    ctx.fillStyle = 'rgba(251, 241, 214, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.36, pathY + this.scale * 56, w * 0.26, this.scale * 26, -0.04, 0, Math.PI * 2);
+    ctx.ellipse(w * 0.72, pathY + this.scale * 74, w * 0.22, this.scale * 22, 0.03, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Gentle foreground grassy frame + contourless grass tufts on bottom edge of tall 4:3 screens
+    if (h - (this.offsetY + LOGICAL_H * this.scale) > 22) {
+      const botY = h - Math.max(20, (h - (this.offsetY + LOGICAL_H * this.scale)) * 0.55);
+      ctx.fillStyle = '#739859';
+      ctx.beginPath();
+      ctx.moveTo(0, botY + 12);
+      ctx.quadraticCurveTo(w * 0.22, botY - 12, w * 0.48, botY + 6);
+      ctx.quadraticCurveTo(w * 0.78, botY - 14, w, botY + 8);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#89AE6B';
+      [[0.18, -4], [0.46, 4], [0.74, -5]].forEach(([gx, gy]) => {
+        const x0 = w * gx;
+        const y0 = botY + gy + 8;
+        ctx.beginPath();
+        ctx.moveTo(x0 - 5, y0);
+        ctx.quadraticCurveTo(x0 - 8, y0 - 16, x0 - 13, y0 - 20);
+        ctx.quadraticCurveTo(x0 - 4, y0 - 14, x0, y0);
+        ctx.moveTo(x0 + 2, y0);
+        ctx.quadraticCurveTo(x0 + 5, y0 - 15, x0 + 11, y0 - 18);
+        ctx.quadraticCurveTo(x0 + 8, y0 - 10, x0 + 6, y0);
+        ctx.fill();
+      });
+    }
   }
 }
