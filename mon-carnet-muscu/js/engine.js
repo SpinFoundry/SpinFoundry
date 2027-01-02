@@ -3636,3 +3636,393 @@ export function computeMotivationDashboard(sessions, allSets, plans, options = {
     }
   };
 }
+
+/* ═══════════════════════════════════════════════
+   ADAPTIVE REST TIMER (RECOVERY HALF-LIFE) & 1-TAP PREDICTIVE SET FILL
+   ═══════════════════════════════════════════════ */
+const COMPOUND_HEAVY_IDS = new Set([
+  'a_leg_press',
+  'a_leg_press_single',
+  'b_hip_thrust_opt',
+  'a_incline_press',
+  'a_flat_press',
+  'b_assisted_pullup',
+  'b_assisted_dip',
+  'b_neutral_chest_press',
+  'a_horiz_row',
+  'b_uni_row',
+  'lib_shoulder_press',
+  'lib_lat_pulldown',
+  'm_07b_bulgarian_split_squat',
+  'm_06_cossack_squat'
+]);
+
+const COMPOUND_MODERATE_IDS = new Set([
+  'a_pec_deck',
+  'b_pec_deck',
+  'pec_deck_shared',
+  'lib_pec_fly',
+  'b_leg_ext',
+  'b_leg_curl',
+  'a_leg_curl_opt',
+  'leg_curl_shared',
+  'a_suitcase_carry_opt',
+  'm_12d_tempo_pushups',
+  'm_12e_decline_pushups',
+  'm_09b_glute_bridge',
+  'm_10b_hamstring_walkout',
+  'm_07_wall_sit'
+]);
+
+const SYSTEMIC_CLASS_SPECS = {
+  compound_heavy: {
+    id: 'compound_heavy',
+    label: 'Polyarticulaire',
+    minRest: 90,
+    maxRest: 180,
+    rir0Bonus: 30,
+    rir1Bonus: 15,
+    defaultDecayRatio: 0.88
+  },
+  compound_moderate: {
+    id: 'compound_moderate',
+    label: 'Semi-polyarticulaire',
+    minRest: 60,
+    maxRest: 150,
+    rir0Bonus: 20,
+    rir1Bonus: 10,
+    defaultDecayRatio: 0.91
+  },
+  isolation: {
+    id: 'isolation',
+    label: 'Isolation',
+    minRest: 45,
+    maxRest: 120,
+    rir0Bonus: 15,
+    rir1Bonus: 5,
+    defaultDecayRatio: 0.94
+  }
+};
+
+export function getExerciseSystemicClass(ex) {
+  const id = ex?.exerciseId || ex?.id || '';
+  const canon = getCanonicalExerciseKey(id);
+  if (COMPOUND_HEAVY_IDS.has(id) || COMPOUND_HEAVY_IDS.has(canon)) {
+    return SYSTEMIC_CLASS_SPECS.compound_heavy;
+  }
+  if (COMPOUND_MODERATE_IDS.has(id) || COMPOUND_MODERATE_IDS.has(canon)) {
+    return SYSTEMIC_CLASS_SPECS.compound_moderate;
+  }
+  if (ex?.chain === 'jambes' && !ex?.isTimed && id !== 'b_calf_raise_opt') {
+    return SYSTEMIC_CLASS_SPECS.compound_heavy;
+  }
+  if ((ex?.chain === 'poussee' || ex?.chain === 'tirage') && !ex?.isBand && !ex?.noProgress) {
+    return SYSTEMIC_CLASS_SPECS.compound_moderate;
+  }
+  return SYSTEMIC_CLASS_SPECS.isolation;
+}
+
+function medianOf(arr) {
+  if (!arr || !arr.length) return null;
+  const s = [...arr].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+/**
+ * Computes the user's personal historical rep-retention curve and intra-session drop-off
+ * on a given exercise (up to last 8 sessions, non-warmup sets at matching load).
+ */
+export function computeExerciseRepDecayProfile(sessions, allSets, exerciseId) {
+  const hist = getExerciseSessionHistory(sessions, allSets, exerciseId).slice(-8);
+  const stepBuckets = [[], [], []]; // S1->S2, S2->S3, S3->S4
+  const overallDrops = [];
+  const restGaps = [];
+  let sampleSessions = 0;
+
+  hist.forEach((entry) => {
+    const sets = [...entry.sets].sort((a, b) => a.set_number - b.set_number);
+    if (sets.length < 2) return;
+
+    let sessionContributed = false;
+    for (let i = 0; i < sets.length - 1; i++) {
+      const a = sets[i];
+      const b = sets[i + 1];
+      const ra = Number(a.reps) || 0;
+      const rb = Number(b.reps) || 0;
+      const wa = Number(a.weight_kg) || 0;
+      const wb = Number(b.weight_kg) || 0;
+      const sameLoad = (wa === 0 && wb === 0) || Math.abs(wa - wb) <= 0.01;
+      if (sameLoad && ra > 0 && rb > 0) {
+        const ratio = Math.max(0.45, Math.min(1.15, rb / ra));
+        const bucketIdx = Math.min(stepBuckets.length - 1, i);
+        stepBuckets[bucketIdx].push(ratio);
+        sessionContributed = true;
+      }
+
+      const ta = new Date(a.created_at).getTime();
+      const tb = new Date(b.created_at).getTime();
+      if (!Number.isNaN(ta) && !Number.isNaN(tb)) {
+        const gapSec = (tb - ta) / 1000;
+        if (gapSec >= 15 && gapSec <= 420) restGaps.push(gapSec);
+      }
+    }
+
+    const first = sets[0];
+    const last = sets[sets.length - 1];
+    const r0 = Number(first.reps) || 0;
+    const rLast = Number(last.reps) || 0;
+    const w0 = Number(first.weight_kg) || 0;
+    const wLast = Number(last.weight_kg) || 0;
+    if (((w0 === 0 && wLast === 0) || Math.abs(w0 - wLast) <= 0.01) && r0 > 0 && rLast > 0) {
+      overallDrops.push(Math.max(-20, Math.min(70, ((r0 - rLast) / r0) * 100)));
+      sessionContributed = true;
+    }
+
+    if (sessionContributed) sampleSessions++;
+  });
+
+  const stepMedians = stepBuckets.map((b) => {
+    const m = medianOf(b);
+    return m !== null ? Math.round(m * 1000) / 1000 : null;
+  });
+  const medDrop = medianOf(overallDrops);
+  const medRest = medianOf(restGaps);
+
+  return {
+    sampleSessions,
+    stepMedians,
+    overallDropPct: medDrop !== null ? Math.round(medDrop) : 0,
+    avgRealRestSec: medRest !== null ? Math.round(medRest) : null
+  };
+}
+
+/**
+ * Adaptive Rest Timer (Recovery Half-Life):
+ * Dynamically adjusts rest duration based on movement systemic demand,
+ * validated RIR (0 / 1 / 2+), live rep decay, and historical rep drop-off.
+ */
+export function computeAdaptiveRestRecommendation(ex, completedSetIdx, sessions, allSets, options = {}) {
+  const baseRest = Math.max(0, Number(ex?.restSec) || 0);
+  if (!ex || baseRest <= 0) {
+    return {
+      seconds: 0,
+      baseRest,
+      deltaSec: 0,
+      systemicClass: 'isolation',
+      reason: '',
+      adjusted: false
+    };
+  }
+
+  const sets = Array.isArray(ex.sets) ? ex.sets : [];
+  const completedSet = sets[completedSetIdx] || null;
+  if (completedSet?.warmup) {
+    const warmupRest = Math.min(60, Math.max(30, Math.round((baseRest * 0.5) / 15) * 15));
+    return {
+      seconds: warmupRest,
+      baseRest,
+      deltaSec: warmupRest - baseRest,
+      systemicClass: 'warmup',
+      reason: 'Échauffement · récup. courte',
+      adjusted: warmupRest !== baseRest
+    };
+  }
+
+  const cls = getExerciseSystemicClass(ex);
+  const exId = ex.exerciseId || ex.id;
+  const decay = computeExerciseRepDecayProfile(sessions, allSets, exId);
+  const workSetsBefore = sets.slice(0, completedSetIdx + 1).filter((s) => !s.warmup);
+  const workIndex = Math.max(0, workSetsBefore.length - 1);
+
+  const explicitRir = options.rir !== undefined
+    ? options.rir
+    : (completedSet?.rir !== undefined ? completedSet.rir : (completedSet?.is_failure ? 0 : null));
+
+  let deltaSec = 0;
+  const reasons = [];
+
+  // 1. Historical rep drop-off (personal half-life calibration)
+  if (decay.sampleSessions >= 1) {
+    if (cls.id === 'compound_heavy') {
+      if (decay.overallDropPct >= 30 && baseRest <= 90) {
+        deltaSec += 45;
+        reasons.push(`chute hist. −${decay.overallDropPct} %`);
+      } else if (decay.overallDropPct >= 26) {
+        deltaSec += 30;
+        reasons.push(`chute hist. −${decay.overallDropPct} %`);
+      } else if (decay.overallDropPct >= 18) {
+        deltaSec += 15;
+        reasons.push(`chute hist. −${decay.overallDropPct} %`);
+      } else if (decay.overallDropPct <= 4 && baseRest >= 120 && explicitRir !== 0) {
+        deltaSec -= 15;
+        reasons.push('récup. rapide');
+      }
+    } else if (cls.id === 'compound_moderate') {
+      if (decay.overallDropPct >= 28) {
+        deltaSec += 30;
+        reasons.push(`chute hist. −${decay.overallDropPct} %`);
+      } else if (decay.overallDropPct >= 20) {
+        deltaSec += 15;
+        reasons.push(`chute hist. −${decay.overallDropPct} %`);
+      }
+    } else if (decay.overallDropPct >= 30) {
+      deltaSec += 15;
+      reasons.push(`chute hist. −${decay.overallDropPct} %`);
+    }
+  }
+
+  // 2. Live intra-session fatigue drop (e.g. S2 already fell >= 22% below S1 at same weight)
+  if (workIndex >= 1 && completedSet) {
+    const firstWork = workSetsBefore[0];
+    const r0 = parseInt(firstWork?.reps, 10) || 0;
+    const rCur = parseInt(completedSet.reps, 10) || 0;
+    const w0 = parseFloat(firstWork?.weight_kg) || 0;
+    const wCur = parseFloat(completedSet.weight_kg) || 0;
+    const sameW = (w0 === 0 && wCur === 0) || Math.abs(w0 - wCur) <= 0.01;
+    if (sameW && r0 > 0 && rCur > 0) {
+      const liveDropPct = Math.round(((r0 - rCur) / r0) * 100);
+      if (liveDropPct >= 22 && deltaSec < 30) {
+        deltaSec += 15;
+        if (!reasons.some((r) => r.includes('chute'))) {
+          reasons.push(`fatigue S${workIndex + 1} (−${liveDropPct} %)`);
+        }
+      }
+    }
+  }
+
+  // 3. Effort / RIR modifier on the completed set
+  if (explicitRir === 0) {
+    deltaSec += cls.rir0Bonus;
+    reasons.push('RIR 0 (échec)');
+  } else if (explicitRir === 1) {
+    deltaSec += cls.rir1Bonus;
+    reasons.push('RIR 1');
+  } else if (explicitRir !== null && explicitRir >= 2) {
+    if (decay.overallDropPct < 15 && baseRest >= 90) {
+      deltaSec -= 15;
+      reasons.push('RIR 2+');
+    } else {
+      reasons.push('RIR 2+');
+    }
+  } else if (ex.feel === 'hard') {
+    deltaSec += 15;
+    reasons.push('ressenti limite');
+  }
+
+  // 4. Progressive set fatigue on heavy compounds (S2 -> S3+)
+  if (cls.id === 'compound_heavy' && workIndex >= 1 && decay.overallDropPct >= 15 && deltaSec < 45) {
+    deltaSec += 10;
+  }
+
+  const rawTarget = baseRest + deltaSec;
+  const clamped = Math.max(cls.minRest, Math.min(cls.maxRest, rawTarget));
+  const rounded = Math.round(clamped / 15) * 15;
+  const finalDelta = rounded - baseRest;
+
+  let reason = `${cls.label}`;
+  if (reasons.length > 0) {
+    reason = `${reasons.join(' · ')} (${finalDelta >= 0 ? '+' : ''}${finalDelta}s)`;
+  } else if (finalDelta !== 0) {
+    reason = `${cls.label} (${finalDelta >= 0 ? '+' : ''}${finalDelta}s)`;
+  }
+
+  return {
+    seconds: rounded,
+    baseRest,
+    deltaSec: finalDelta,
+    systemicClass: cls.id,
+    decayProfile: decay,
+    reason,
+    adjusted: finalDelta !== 0 || explicitRir !== null
+  };
+}
+
+/**
+ * 1-Tap Predictive Set Pre-fill:
+ * Once a working set is checked, predicts the next unchecked working set's reps/duration
+ * using the user's personal historical decay curve on this exercise.
+ */
+export function predictNextSetTargets(ex, completedSetIdx, sessions, allSets) {
+  if (!ex || !Array.isArray(ex.sets)) return null;
+  if (ex.isCardio || ex.isMinutes || ex.isMaxTest || ex.noProgress) return null;
+
+  const completedSet = ex.sets[completedSetIdx];
+  if (!completedSet || completedSet.warmup) return null;
+
+  let nextIdx = -1;
+  for (let i = completedSetIdx + 1; i < ex.sets.length; i++) {
+    if (!ex.sets[i].done && !ex.sets[i].warmup) {
+      nextIdx = i;
+      break;
+    }
+  }
+  if (nextIdx === -1) return null;
+
+  const nextSet = ex.sets[nextIdx];
+  const completedReps = parseInt(completedSet.reps, 10) || 0;
+  if (completedReps <= 0) return null;
+
+  const workStepIdx = Math.max(0, ex.sets.slice(0, completedSetIdx + 1).filter((s) => !s.warmup).length - 1);
+  const exId = ex.exerciseId || ex.id;
+  const decay = computeExerciseRepDecayProfile(sessions, allSets, exId);
+  const cls = getExerciseSystemicClass(ex);
+
+  // Pick personal ratio for this exact set transition (S1->S2, S2->S3, ...)
+  let ratio = decay.stepMedians[Math.min(workStepIdx, decay.stepMedians.length - 1)];
+  if (ratio === null) {
+    const anyValid = decay.stepMedians.filter((v) => v !== null);
+    if (anyValid.length > 0) ratio = anyValid[anyValid.length - 1];
+  }
+
+  let source = 'carry';
+  if (ratio !== null && decay.sampleSessions >= 1) {
+    source = 'history';
+  } else if (completedSet.rir === 0 || completedSet.is_failure) {
+    ratio = cls.defaultDecayRatio;
+    source = 'rir';
+  } else {
+    ratio = 1;
+  }
+
+  // Additional modest fatigue correction if user tapped RIR 0 and historical ratio wasn't already steep
+  if (source === 'history' && (completedSet.rir === 0 || completedSet.is_failure) && ratio > 0.92) {
+    ratio = Math.max(0.75, ratio - 0.08);
+  }
+
+  let predictedReps = completedReps;
+  if (!nextSet.userEditedReps) {
+    const rawPred = completedReps * ratio;
+    if (ex.isTimed) {
+      predictedReps = Math.max(5, Math.round(rawPred / 5) * 5);
+    } else {
+      predictedReps = Math.max(1, Math.round(rawPred));
+    }
+  } else {
+    predictedReps = parseInt(nextSet.reps, 10) || completedReps;
+  }
+
+  const canCarryWeight = !nextSet.customWeight
+    && !ex.isBodyweight
+    && !ex.fixedWeight
+    && (!ex.isTimed || ex.hasWeight);
+  const predictedWeight = canCarryWeight ? String(completedSet.weight_kg ?? '') : String(nextSet.weight_kg ?? '');
+
+  const deltaReps = predictedReps - completedReps;
+  const pctChange = completedReps > 0 ? Math.round(((predictedReps - completedReps) / completedReps) * 100) : 0;
+  const label = source === 'history'
+    ? (deltaReps !== 0 ? `✨ Prédit (${pctChange >= 0 ? '+' : ''}${pctChange} %)` : '✨ Prédit (=)')
+    : (source === 'rir' ? '✨ Prédit (RIR 0)' : '');
+
+  return {
+    nextIdx,
+    predictedReps,
+    predictedWeight,
+    canCarryWeight,
+    ratio: Math.round(ratio * 100) / 100,
+    sampleSessions: decay.sampleSessions,
+    source,
+    changed: !nextSet.userEditedReps && (String(predictedReps) !== String(nextSet.reps) || (canCarryWeight && predictedWeight !== String(nextSet.weight_kg))),
+    label
+  };
+}

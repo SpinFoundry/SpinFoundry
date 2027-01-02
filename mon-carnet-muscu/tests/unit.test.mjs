@@ -45,7 +45,11 @@ import {
   computeAnatomyMapData,
   fitQuadraticCurve,
   computeDoseResponseAnalysis,
-  computeMotivationDashboard
+  computeMotivationDashboard,
+  getExerciseSystemicClass,
+  computeExerciseRepDecayProfile,
+  computeAdaptiveRestRecommendation,
+  predictNextSetTargets
 } from '../js/engine.js';
 
 import {
@@ -1622,4 +1626,108 @@ test('engine.js + charts.js — Motivation Dashboard (ACWR, Relative Strength, D
 
   const html = buildMotivationDashboardHtml(dash);
   assert.ok(html.includes('ACWR') && html.includes('Force relative') && html.includes('Palier atteint'));
+});
+
+/* ═══════════════════════════════════════════════
+   10. v42 ERGONOMICS: ADAPTIVE REST HALF-LIFE & 1-TAP PREDICTIVE SETS
+   ═══════════════════════════════════════════════ */
+test('engine.js — Adaptive Rest Timer (systemic class, RIR, historical collapse) & 1-Tap Predictive Pre-fill', () => {
+  const plans = cloneDefaultPlans();
+  const now = new Date('2027-01-02T12:00:00Z').getTime();
+
+  // Historical sessions with Florian's exact 11/9/7 collapse on Incline Press & 12/10/8 on Leg Press
+  const s1 = { id: 'ar1', name: 'Séance A', started_at: new Date(now - 14 * 86400e3).toISOString(), notes: '{"plan":"A"}' };
+  const s2 = { id: 'ar2', name: 'Séance A', started_at: new Date(now - 7 * 86400e3).toISOString(), notes: '{"plan":"A"}' };
+  const histSets = [
+    // Incline Press: 12/9/7 then 11/9/7 -> median S1->S2 ~0.79, S2->S3 ~0.78, overall drop ~39%
+    { id: 'h1', session_id: 'ar1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 12, is_warmup: 0, created_at: s1.started_at },
+    { id: 'h2', session_id: 'ar1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 9, is_warmup: 0, created_at: s1.started_at },
+    { id: 'h3', session_id: 'ar1', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 50, reps: 7, is_warmup: 0, created_at: s1.started_at },
+    { id: 'h4', session_id: 'ar2', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 11, is_warmup: 0, created_at: s2.started_at },
+    { id: 'h5', session_id: 'ar2', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 50, reps: 9, is_warmup: 0, created_at: s2.started_at },
+    { id: 'h6', session_id: 'ar2', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 50, reps: 7, is_warmup: 0, created_at: s2.started_at },
+    // Leg Press collapsing at 90s: 12/9/8 (-33%)
+    { id: 'h7', session_id: 'ar1', exercise_id: 'a_leg_press', set_number: 1, weight_kg: 30, reps: 12, is_warmup: 0, created_at: s1.started_at },
+    { id: 'h8', session_id: 'ar1', exercise_id: 'a_leg_press', set_number: 2, weight_kg: 30, reps: 9, is_warmup: 0, created_at: s1.started_at },
+    { id: 'h9', session_id: 'ar1', exercise_id: 'a_leg_press', set_number: 3, weight_kg: 30, reps: 8, is_warmup: 0, created_at: s1.started_at },
+    // Hammer curl stable 12/12/12
+    { id: 'h10', session_id: 'ar1', exercise_id: 'a_hammer_curl', set_number: 1, weight_kg: 12, reps: 12, is_warmup: 0, created_at: s1.started_at },
+    { id: 'h11', session_id: 'ar1', exercise_id: 'a_hammer_curl', set_number: 2, weight_kg: 12, reps: 12, is_warmup: 0, created_at: s1.started_at },
+    { id: 'h12', session_id: 'ar1', exercise_id: 'a_hammer_curl', set_number: 3, weight_kg: 12, reps: 12, is_warmup: 0, created_at: s1.started_at }
+  ];
+
+  // 1. Systemic classes
+  assert.equal(getExerciseSystemicClass({ exerciseId: 'a_leg_press', chain: 'jambes' }).id, 'compound_heavy');
+  assert.equal(getExerciseSystemicClass({ exerciseId: 'a_hammer_curl', chain: 'bras' }).id, 'isolation');
+
+  // 2. Adaptive rest: Leg press set at 90s with 33% collapse slides to 120-150s (135s!)
+  const legPressExo = {
+    exerciseId: 'a_leg_press',
+    chain: 'jambes',
+    restSec: 90,
+    sets: [
+      { weight_kg: '30', reps: '12', done: true, warmup: false },
+      { weight_kg: '30', reps: '12', done: false, warmup: false }
+    ]
+  };
+  const restPress = computeAdaptiveRestRecommendation(legPressExo, 0, [s1, s2], histSets);
+  assert.ok(restPress.seconds >= 120 && restPress.seconds <= 150, `Expected 120-150s on collapsing leg press, got ${restPress.seconds}s`);
+
+  // Adding RIR 0 bumps rest further (capped at 180s)
+  const restPressRir0 = computeAdaptiveRestRecommendation(legPressExo, 0, [s1, s2], histSets, { rir: 0 });
+  assert.ok(restPressRir0.seconds > restPress.seconds && restPressRir0.seconds <= 180);
+
+  // Stable isolation stays at 60s, RIR 0 bumps to 75s
+  const curlExo = {
+    exerciseId: 'a_hammer_curl',
+    chain: 'bras',
+    restSec: 60,
+    sets: [
+      { weight_kg: '12', reps: '12', done: true, warmup: false },
+      { weight_kg: '12', reps: '12', done: false, warmup: false }
+    ]
+  };
+  assert.equal(computeAdaptiveRestRecommendation(curlExo, 0, [s1, s2], histSets).seconds, 60);
+  assert.equal(computeAdaptiveRestRecommendation(curlExo, 0, [s1, s2], histSets, { rir: 0 }).seconds, 75);
+
+  // Warmup set gets short recovery (45-60s)
+  const warmupExo = {
+    exerciseId: 'a_incline_press',
+    chain: 'poussee',
+    restSec: 120,
+    sets: [{ weight_kg: '20', reps: '15', done: true, warmup: true }]
+  };
+  const restWarmup = computeAdaptiveRestRecommendation(warmupExo, 0, [s1, s2], histSets);
+  assert.ok(restWarmup.seconds >= 30 && restWarmup.seconds <= 60);
+
+  // 3. 1-Tap Predictive Set Pre-fill on Incline Press: S1 (50x11) -> predicts S2 = 9 reps; S2 (50x9) -> predicts S3 = 7 reps
+  const decayInc = computeExerciseRepDecayProfile([s1, s2], histSets, 'a_incline_press');
+  assert.equal(decayInc.sampleSessions, 2);
+  assert.ok(decayInc.overallDropPct >= 35);
+
+  const incExo = {
+    exerciseId: 'a_incline_press',
+    chain: 'poussee',
+    sets: [
+      { weight_kg: '50', reps: '11', done: true, warmup: false },
+      { weight_kg: '50', reps: '11', done: false, warmup: false },
+      { weight_kg: '50', reps: '11', done: false, warmup: false }
+    ]
+  };
+  const pred2 = predictNextSetTargets(incExo, 0, [s1, s2], histSets);
+  assert.equal(pred2.nextIdx, 1);
+  assert.equal(pred2.source, 'history');
+  assert.equal(pred2.predictedReps, 9);
+
+  incExo.sets[1].reps = '9';
+  incExo.sets[1].done = true;
+  const pred3 = predictNextSetTargets(incExo, 1, [s1, s2], histSets);
+  assert.equal(pred3.nextIdx, 2);
+  assert.equal(pred3.predictedReps, 7);
+
+  // Respects userEditedReps (never overwrites manual edit)
+  incExo.sets[2].reps = '10';
+  incExo.sets[2].userEditedReps = true;
+  const predLocked = predictNextSetTargets(incExo, 1, [s1, s2], histSets);
+  assert.equal(predLocked.predictedReps, 10);
 });

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'mon-carnet-muscu-';
-const CACHE_NAME = 'mon-carnet-muscu-v41';
+const CACHE_NAME = 'mon-carnet-muscu-v42';
 const SHELL_FETCH_TIMEOUT_MS = 2500;
 const SHELL_ASSETS = [
   '/mon-carnet-muscu/',

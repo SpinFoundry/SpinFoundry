@@ -712,8 +712,17 @@
     </div>
   </div>
 
-  <!-- Docked Active Workout Bar (Rest Timer + Finish) -->
+  <!-- Docked Active Workout Bar (Adaptive Rest Timer + 1-Tap RIR + Finish) -->
   <div class="docked-workout-bar hidden" id="dockedWorkoutBar">
+    <div class="rest-adaptive-bar hidden" id="restAdaptiveMeta">
+      <div class="rest-adaptive-reason" id="restAdaptiveReason"></div>
+      <div class="rest-rir-row hidden" id="restRirRow" role="group" aria-label="Effort RIR de la série validée">
+        <span class="og-label-sm" style="font-size:10.5px;">Effort :</span>
+        <button type="button" class="rir-chip" data-set-rir="2">RIR 2+</button>
+        <button type="button" class="rir-chip" data-set-rir="1">RIR 1</button>
+        <button type="button" class="rir-chip rir-fail" data-set-rir="0">RIR 0 (Échec)</button>
+      </div>
+    </div>
     <div class="docked-workout-inner">
       <div class="rest-display">
         <div class="rest-clock idle" id="restClockDisplay">Repos prêt</div>

@@ -34,6 +34,8 @@ import {
 import {
   getSetTonnage,
   detectSuspectedWarmupSetIndex,
+  computeAdaptiveRestRecommendation,
+  predictNextSetTargets,
   getPreviousExerciseData,
   computeCardioStatus,
   buildOverloadContext,
@@ -162,6 +164,7 @@ import {
   let wakeLockWanted = true;
   let deferredInstallPrompt = null;
   let lastRestTotalSec = 0;
+  let lastRestContext = null;
 
   /* ═══════════════════════════════════════════════
      2. DOM & UI HELPERS
@@ -386,10 +389,12 @@ import {
       const s = ex?.sets[sIdx];
       if (!ex || !s || s.done) return;
       s.done = true;
+      s.predicted = false;
       s.completed_at = new Date().toISOString();
       if (activeTimedSet && activeTimedSet.exIdx === exIdx && activeTimedSet.sIdx === sIdx) {
         stopTimedSet(true);
       }
+      applyPredictiveNextSet(exIdx, sIdx);
       if (isExerciseCompleted(ex)) ex.forceExpanded = false;
       saveActiveWorkout();
       renderActiveWorkout();
@@ -1439,12 +1444,15 @@ import {
           </div>`
         : '';
 
+      const predTagHtml = (!s.done && !s.warmup && s.predicted)
+        ? `<span class="set-predicted-tag" title="Pré-rempli d’après votre courbe personnelle — 1 tap pour valider">${escapeHtml(s.predictedHint || '✨ Prédit')}</span>`
+        : '';
       const rowHtml = `
         <div class="set-grid-row ${gridModeClass} ${s.warmup ? 'warmup' : ''} ${s.done ? 'done' : ''}">
           <button type="button" class="set-num-btn ${s.warmup ? 'is-warmup' : ''}" data-toggle-warmup="${exIdx}:${sIdx}" title="Basculer série d’échauffement (W)">${badgeLabel}</button>
-          <div class="set-prev">${s.warmup ? 'Échauf.' : escapeHtml(s.prevText)}</div>
+          <div class="set-prev">${s.warmup ? 'Échauf.' : escapeHtml(s.prevText)}${predTagHtml}</div>
           ${thirdColHtml}
-          <div class="rep-stepper">
+          <div class="rep-stepper ${(!s.done && !s.warmup && s.predicted) ? 'is-predicted' : ''}">
             <button type="button" class="rep-step-btn" data-step-rep="${exIdx}:${sIdx}:-${stepDelta}" aria-label="Diminuer">−</button>
             <input type="number" step="${stepDelta}" min="0" inputmode="numeric"
               class="rep-step-input"
@@ -1799,8 +1807,31 @@ import {
     }
   }
 
-  /* Timestamp-based Lock-Screen-Proof Rest Timer */
-  function startRestTimer(seconds) {
+  /* 1-Tap Predictive Set Pre-fill (personal rep-decay curve) */
+  function applyPredictiveNextSet(exIdx, sIdx) {
+    if (!activeWorkout) return null;
+    const ex = activeWorkout.exercises[exIdx];
+    if (!ex) return null;
+    const pred = predictNextSetTargets(ex, sIdx, sessions, allSets);
+    if (!pred) return null;
+    const nextSet = ex.sets[pred.nextIdx];
+    if (!nextSet || nextSet.done || nextSet.warmup) return null;
+
+    if (!nextSet.userEditedReps) {
+      nextSet.reps = String(pred.predictedReps);
+      if (pred.source === 'history' || pred.source === 'rir') {
+        nextSet.predicted = true;
+        nextSet.predictedHint = pred.label || '✨ Prédit';
+      }
+    }
+    if (pred.canCarryWeight) {
+      nextSet.weight_kg = pred.predictedWeight;
+    }
+    return pred;
+  }
+
+  /* Timestamp-based Lock-Screen-Proof Adaptive Rest Timer */
+  function startRestTimer(seconds, context = null) {
     clearInterval(restTimerInterval);
     unlockAudioAndSpeech();
     const sec = Math.max(0, Math.round(seconds ?? 90));
@@ -1808,9 +1839,13 @@ import {
       stopRestTimer();
       return;
     }
+    const now = Date.now();
     lastRestTickSec = null;
     lastRestTotalSec = sec;
-    restEndTime = Date.now() + sec * 1000;
+    lastRestContext = context
+      ? { ...context, startedAtMs: context.startedAtMs || now, recommendedSec: sec }
+      : null;
+    restEndTime = now + sec * 1000;
     if (activeWorkout) {
       activeWorkout.restEndTime = restEndTime;
       saveActiveWorkout();
@@ -1819,12 +1854,41 @@ import {
     restTimerInterval = setInterval(tickRestTimer, 200);
   }
 
+  function applyRirToActiveRest(rirVal) {
+    if (!activeWorkout || !lastRestContext || lastRestContext.isWarmup) return;
+    const { exIdx, sIdx, startedAtMs } = lastRestContext;
+    const ex = activeWorkout.exercises[exIdx];
+    const s = ex?.sets[sIdx];
+    if (!ex || !s) return;
+
+    s.rir = rirVal;
+    s.is_failure = rirVal === 0;
+    const rec = computeAdaptiveRestRecommendation(ex, sIdx, sessions, allSets, { rir: rirVal });
+    lastRestContext.rir = rirVal;
+    lastRestContext.reason = rec.reason;
+    lastRestContext.recommendedSec = rec.seconds;
+
+    const now = Date.now();
+    const newEnd = Math.max(now + 5000, startedAtMs + rec.seconds * 1000);
+    lastRestTickSec = null;
+    lastRestTotalSec = rec.seconds;
+    restEndTime = newEnd;
+    activeWorkout.restEndTime = restEndTime;
+
+    applyPredictiveNextSet(exIdx, sIdx);
+    saveActiveWorkout();
+    renderActiveWorkout();
+    tickRestTimer();
+    showToast(`⚡ RIR ${rirVal === 2 ? '2+' : rirVal} • Repos ajusté à ${formatRest(rec.seconds)}`);
+  }
+
   function stopRestTimer() {
     clearInterval(restTimerInterval);
     restTimerInterval = null;
     restEndTime = 0;
     restSecondsLeft = 0;
     lastRestTickSec = null;
+    lastRestContext = null;
     if (activeWorkout) {
       activeWorkout.restEndTime = 0;
       saveActiveWorkout();
@@ -1836,6 +1900,7 @@ import {
     if (!restEndTime) {
       restSecondsLeft = 0;
       lastRestTickSec = null;
+      lastRestContext = null;
       renderRestTimer();
       return;
     }
@@ -1846,6 +1911,7 @@ import {
       restEndTime = 0;
       restSecondsLeft = 0;
       lastRestTickSec = null;
+      lastRestContext = null;
       if (activeWorkout) {
         activeWorkout.restEndTime = 0;
         saveActiveWorkout();
@@ -1867,14 +1933,36 @@ import {
   function renderRestTimer() {
     const clock = $('restClockDisplay');
     const skipBtn = $('btnRestSkip');
+    const metaBar = $('restAdaptiveMeta');
+    const reasonEl = $('restAdaptiveReason');
+    const rirRow = $('restRirRow');
     if (restSecondsLeft > 0) {
       clock.textContent = formatDuration(restSecondsLeft);
       clock.classList.remove('idle');
       skipBtn.classList.remove('hidden');
+      if (metaBar) {
+        const showMeta = Boolean(lastRestContext);
+        metaBar.classList.toggle('hidden', !showMeta);
+        if (showMeta && reasonEl) {
+          const prefix = lastRestContext.isWarmup ? '🔥 ' : '⚡ Repos adaptatif : ';
+          reasonEl.textContent = `${prefix}${formatRest(lastRestContext.recommendedSec)}${lastRestContext.reason ? ` · ${lastRestContext.reason}` : ''}`;
+        }
+        if (rirRow) {
+          const showRir = Boolean(showMeta && !lastRestContext.isWarmup);
+          rirRow.classList.toggle('hidden', !showRir);
+          if (showRir) {
+            rirRow.querySelectorAll('[data-set-rir]').forEach((btn) => {
+              const v = Number(btn.dataset.setRir);
+              btn.classList.toggle('active', lastRestContext.rir === v);
+            });
+          }
+        }
+      }
     } else {
       clock.textContent = 'Repos prêt';
       clock.classList.add('idle');
       skipBtn.classList.add('hidden');
+      metaBar?.classList.add('hidden');
     }
   }
 
@@ -1891,8 +1979,10 @@ import {
     }
 
     if (setObj.warmup) {
-      startRestTimer(45);
-      showToast('Échauffement validé • Repos court 45s');
+      const wRec = computeAdaptiveRestRecommendation(ex, sIdx, sessions, allSets);
+      const wSec = wRec.seconds > 0 ? wRec.seconds : 45;
+      startRestTimer(wSec, { exIdx, sIdx, reason: wRec.reason || 'Échauffement', isWarmup: true, rir: null });
+      showToast(`Échauffement validé • Repos court ${formatRest(wSec)}`);
       return;
     }
 
@@ -1909,8 +1999,11 @@ import {
       });
 
       if (allDoneInRound) {
-        if (ex.restSec > 0) startRestTimer(ex.restSec);
-        showToast(`Tour ${workIndex + 1} terminé • Repos ${formatRest(ex.restSec)}`);
+        if (ex.restSec > 0) {
+          const rec = computeAdaptiveRestRecommendation(ex, sIdx, sessions, allSets);
+          startRestTimer(rec.seconds, { exIdx, sIdx, reason: rec.reason, isWarmup: false, rir: setObj.rir ?? null });
+          showToast(`Tour ${workIndex + 1} terminé • Repos ${formatRest(rec.seconds)}${rec.deltaSec !== 0 ? ` (${rec.deltaSec > 0 ? '+' : ''}${rec.deltaSec}s)` : ''}`);
+        }
       } else {
         const nextIdx = grp.indices.find((idx) => {
           const gEx = activeWorkout.exercises[idx];
@@ -1923,7 +2016,11 @@ import {
         }
       }
     } else if (ex.restSec > 0) {
-      startRestTimer(ex.restSec);
+      const rec = computeAdaptiveRestRecommendation(ex, sIdx, sessions, allSets);
+      startRestTimer(rec.seconds, { exIdx, sIdx, reason: rec.reason, isWarmup: false, rir: setObj.rir ?? null });
+      if (rec.deltaSec !== 0) {
+        showToast(`⚡ Repos adapté ${formatRest(rec.seconds)} (${rec.reason})`);
+      }
     }
   }
 
@@ -3029,9 +3126,14 @@ import {
             } else if (!s.warmup) {
               s.customWeight = true;
             }
-          } else if (field === 'reps' && ex.isTimed) {
-            const tBtn = activeContainer.querySelector(`button[data-start-timed="${exIdx}:${sIdx}"]`);
-            if (tBtn) tBtn.textContent = getTimedButtonLabel(ex, s.reps);
+          } else if (field === 'reps') {
+            s.userEditedReps = true;
+            s.predicted = false;
+            s.predictedHint = '';
+            if (ex.isTimed) {
+              const tBtn = activeContainer.querySelector(`button[data-start-timed="${exIdx}:${sIdx}"]`);
+              if (tBtn) tBtn.textContent = getTimedButtonLabel(ex, s.reps);
+            }
           }
           saveActiveWorkout();
           updateActiveProgressBar();
@@ -3255,6 +3357,9 @@ import {
         if (!s) return;
         const cur = parseInt(s.reps, 10) || 0;
         s.reps = String(Math.max(1, cur + delta));
+        s.userEditedReps = true;
+        s.predicted = false;
+        s.predictedHint = '';
         const inputEl = activeContainer.querySelector(`input[data-ex="${exIdx}"][data-set="${sIdx}"][data-field="reps"]`);
         if (inputEl) inputEl.value = s.reps;
         if (ex.isTimed) {
@@ -3477,6 +3582,7 @@ import {
         s.done = !s.done;
         s.completed_at = s.done ? new Date().toISOString() : null;
         if (s.done) {
+          s.predicted = false;
           const bleSt = bleHr.getState();
           if (bleSt.status === 'connected'
             && bleSt.targetContext?.mode === 'workout'
@@ -3485,6 +3591,7 @@ import {
             if (bleSt.metrics.avgBpm > 0) s.bpm = String(bleSt.metrics.avgBpm);
             bleHr.disconnect();
           }
+          applyPredictiveNextSet(exIdx, sIdx);
         }
         if (s.done && activeTimedSet && activeTimedSet.exIdx === exIdx && activeTimedSet.sIdx === sIdx) {
           stopTimedSet(true);
@@ -3553,6 +3660,11 @@ import {
       }
     });
     $('btnRestSkip').addEventListener('click', stopRestTimer);
+    $('restRirRow')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-set-rir]');
+      if (!btn) return;
+      applyRirToActiveRest(Number(btn.dataset.setRir));
+    });
     $('btnFinishWorkout').addEventListener('click', openFinishModal);
 
     document.addEventListener('visibilitychange', () => {
