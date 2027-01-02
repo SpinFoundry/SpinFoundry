@@ -7,6 +7,7 @@ import {
   formatBandLabel,
   formatCardioSummary,
   getCardioSetBpm,
+  getSetRir,
   parseSessionMeta,
   LONGEVITY_TESTS_CATALOG,
   PERF_TESTS_CATALOG,
@@ -157,27 +158,36 @@ export function getExerciseSessionHistory(sessions, allSets, exerciseId) {
 }
 
 export function detectExerciseStep(hist, ex) {
-  const recent = hist.slice(-6);
-  const weights = new Set();
+  if (Number(ex?.stepKg) > 0) return Number(ex.stepKg);
+
+  // Use ONLY one primary working weight per session (inter-session diffs), never intra-session back-off drops!
+  const recent = hist.slice(-8);
+  const sessionRefWeights = [];
   recent.forEach((entry) => {
-    entry.sets.forEach((s) => {
-      const w = Number(s.weight_kg);
-      if (w > 0) weights.add(w);
-    });
+    const ws = (entry.sets || [])
+      .filter((s) => !s.is_warmup)
+      .map((s) => Number(s.weight_kg) || 0)
+      .filter((w) => w > 0);
+    if (!ws.length) return;
+    const primaryW = ex?.isAssisted ? Math.min(...ws) : Math.max(...ws);
+    sessionRefWeights.push(primaryW);
   });
-  const sortedW = Array.from(weights).sort((a, b) => a - b);
+
+  const lastW = sessionRefWeights.length ? sessionRefWeights[sessionRefWeights.length - 1] : 0;
+  const maxSafeStep = (ex?.isAssisted && getExerciseWeightUnit(ex) === 'lbs')
+    ? 12
+    : (lastW >= 20 ? Math.max(2.5, roundToStep(lastW * 0.1, 0.5)) : 5);
+
   const diffs = [];
-  for (let i = 1; i < sortedW.length; i++) {
-    const diff = Math.round((sortedW[i] - sortedW[i - 1]) * 4) / 4;
-    if (diff >= 0.5 && diff <= 10) diffs.push(diff);
+  for (let i = 1; i < sessionRefWeights.length; i++) {
+    const diff = Math.round(Math.abs(sessionRefWeights[i] - sessionRefWeights[i - 1]) * 4) / 4;
+    if (diff >= 0.5 && diff <= maxSafeStep) diffs.push(diff);
   }
   if (diffs.length > 0) {
-    // Use median of recent observed increments (robust against a single atypical 0.5 kg entry)
     diffs.sort((a, b) => a - b);
     return diffs[Math.floor(diffs.length / 2)];
   }
 
-  const lastW = sortedW.length ? sortedW[sortedW.length - 1] : 0;
   if (ex?.isAssisted && getExerciseWeightUnit(ex) === 'lbs') return 6;
   if (ex?.isAssisted) return lastW > 0 && lastW <= 15 ? 2.5 : 5;
   if (ex?.isTimed && ex?.hasWeight) return 2;
@@ -365,13 +375,13 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const allHitMax = lastSets.filter((s) => Number(s.reps) >= repMax && Number(s.weight_kg) >= refWeight - 0.01).length >= targetSets;
     const summaryStr = lastSets.map((s) => (Number(s.weight_kg) > 0 ? `${s.weight_kg}kg×${s.reps}s` : `${s.reps}s`)).join(' / ');
 
-    if (lastFeel === 'pain') {
-      const safeW = refWeight > 0 ? Math.max(0, roundToStep(refWeight * 0.9, step)) : 0;
+    if (lastFeel === 'pain' || lastFeel === 'pain_severe') {
+      const safeW = refWeight > 0 ? Math.max(0, roundToStep(refWeight * (lastFeel === 'pain_severe' ? 0.8 : 0.9), step)) : 0;
       return {
-        status: 'Vigilance',
+        status: lastFeel === 'pain_severe' ? 'Gel 14 j (Douleur)' : 'Vigilance',
         badgeType: 'warn',
         showBanner: true,
-        title: 'Gêne signalée la dernière fois',
+        title: lastFeel === 'pain_severe' ? '🛑 Douleur ≥ 4/10 ou irradiation signalée' : 'Gêne signalée la dernière fois',
         reason: 'Allégez la charge et raccourcissez la tenue pour protéger L5-S1 / épaules.',
         actionLabel: safeW > 0 ? `Alléger ${safeW} kg × ${repMin}s` : `Viser ${repMin}s`,
         suggestedWeight: safeW,
@@ -496,12 +506,12 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const maxCap = ex.maxSec || 90;
     const currentBest = Math.max(...lastSets.map((s) => Number(s.reps) || repMax));
     const allHitMax = lastSets.filter((s) => Number(s.reps) >= repMax).length >= targetSets;
-    if (lastFeel === 'pain') {
+    if (lastFeel === 'pain' || lastFeel === 'pain_severe') {
       return {
-        status: 'Vigilance',
+        status: lastFeel === 'pain_severe' ? 'Gel 14 j (Douleur)' : 'Vigilance',
         badgeType: 'warn',
         showBanner: true,
-        title: 'Gêne signalée la dernière fois',
+        title: lastFeel === 'pain_severe' ? '🛑 Douleur ≥ 4/10 ou irradiation signalée' : 'Gêne signalée la dernière fois',
         reason: 'Gardez une tenue courte et confortable aujourd’hui sans forcer.',
         actionLabel: `Viser ${ex.repMin || 20}s`,
         suggestedWeight: 0,
@@ -566,12 +576,12 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repsSummary = repsList.join('/');
     const allHitMax = repsList.filter((r) => r >= repMax).length >= targetSets;
 
-    if (lastFeel === 'pain') {
+    if (lastFeel === 'pain' || lastFeel === 'pain_severe') {
       return {
-        status: 'Vigilance',
+        status: lastFeel === 'pain_severe' ? 'Gel 14 j (Douleur)' : 'Vigilance',
         badgeType: 'warn',
         showBanner: true,
-        title: 'Gêne signalée la dernière fois',
+        title: lastFeel === 'pain_severe' ? '🛑 Douleur ≥ 4/10 ou irradiation signalée' : 'Gêne signalée la dernière fois',
         reason: 'Amplitude douce et contrôlée aujourd’hui, sans forcer le nombre de répétitions.',
         actionLabel: `Viser ${repMin} reps`,
         suggestedWeight: 0,
@@ -726,12 +736,12 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
     const repMax = ex.repMax || 8;
     const repsList = lastSets.map((s) => Number(s.reps) || 0);
     const allHitMax = repsList.filter((r) => r >= repMax).length >= targetSets;
-    if (lastFeel === 'pain') {
+    if (lastFeel === 'pain' || lastFeel === 'pain_severe') {
       return {
-        status: 'Vigilance',
+        status: lastFeel === 'pain_severe' ? 'Gel 14 j (Douleur)' : 'Vigilance',
         badgeType: 'warn',
         showBanner: true,
-        title: 'Gêne signalée la dernière fois',
+        title: lastFeel === 'pain_severe' ? '🛑 Douleur ≥ 4/10 ou irradiation signalée' : 'Gêne signalée la dernière fois',
         reason: 'Amplitude strictement contrôlée et volume réduit aujourd’hui.',
         actionLabel: `Viser ${repMin} reps`,
         suggestedWeight: ex.defaultWeight || Number(lastSets[0]?.weight_kg) || 6,
@@ -768,17 +778,20 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
   const repsList = lastSets.map((s) => Number(s.reps) || 0);
   const repsSummary = repsList.join('/');
 
-  // Joint safety guard: if last execution felt painful or at limit, freeze weight increase
-  if (lastFeel === 'pain' && refWeight > 0) {
+  // Joint safety guard: if last execution felt painful or severe pain/irradiation, freeze weight increase
+  if ((lastFeel === 'pain' || lastFeel === 'pain_severe') && refWeight > 0) {
+    const isSevere = lastFeel === 'pain_severe';
     const safeWeight = ex.isAssisted
-      ? roundToStep(refWeight + step, step)
-      : Math.max(0, roundToStep(refWeight * 0.9, step));
+      ? roundToStep(refWeight + step * (isSevere ? 2 : 1), step)
+      : Math.max(0, roundToStep(refWeight * (isSevere ? 0.8 : 0.9), step));
     return {
-      status: 'Vigilance',
+      status: isSevere ? 'Gel 14 j (Douleur)' : 'Vigilance',
       badgeType: 'warn',
       showBanner: true,
-      title: 'Gêne signalée la dernière fois',
-      reason: 'Privilégiez la propreté articulaire (L5-S1 / épaule) avec une charge allégée ou stable.',
+      title: isSevere ? '🛑 Douleur ≥ 4/10 ou irradiation signalée' : 'Gêne signalée la dernière fois (≤ 3/10)',
+      reason: isSevere
+        ? 'Charge gelée 14 jours : privilégiez une variante sans douleur ou consultez un pro de santé en cas d’irradiation.'
+        : 'Privilégiez la propreté articulaire (L5-S1 / épaule) avec une charge allégée ou stable.',
       actionLabel: `Alléger à ${safeWeight} ${unit}`,
       suggestedWeight: safeWeight,
       suggestedReps: repMin,
@@ -862,20 +875,25 @@ export function analyzeExerciseProgression(sessions, allSets, plans, exerciseId,
       ? Math.min(...prevSets.map((s) => Number(s.weight_kg) || 0))
       : Math.max(...prevSets.map((s) => Number(s.weight_kg) || 0));
     const sameWeight = Math.abs(prevW - refWeight) < 0.01;
-    const nearCap = (setsArr) => {
-      if (setsArr.length < targetSets) return false;
-      const totalReps = setsArr.slice(0, targetSets).reduce((a, s) => a + (Number(s.reps) || 0), 0);
+    const nearCap = (setsArr, targetW) => {
+      const atTarget = setsArr.filter((s) => {
+        const w = Number(s.weight_kg) || 0;
+        return ex.isAssisted ? (w <= targetW + 0.01) : (w >= targetW - 0.01);
+      });
+      if (atTarget.length < targetSets) return false;
+      const topSets = atTarget.slice(0, targetSets);
+      const totalReps = topSets.reduce((a, s) => a + (Number(s.reps) || 0), 0);
       const capTotal = targetSets * repMax;
-      return totalReps >= capTotal - 1 && setsArr[0].reps >= repMax;
+      return totalReps >= capTotal - 1 && totalReps < capTotal && Number(topSets[0].reps) >= repMax;
     };
-    if (sameWeight && nearCap(lastSets) && nearCap(prevSets)) {
+    if (sameWeight && nearCap(lastSets, refWeight) && nearCap(prevSets, prevW)) {
       const newW = ex.isAssisted ? Math.max(0, roundToStep(refWeight - step, step)) : roundToStep(refWeight + step, step);
       return {
         status: 'Prêt à tenter',
         badgeType: 'accent',
         showBanner: true,
         title: `Quasi-plafond depuis 2 séances`,
-        reason: `À 1 rep du max (${repsSummary}) → tentez ${newW} ${unit} × ${repMin} aujourd’hui.`,
+        reason: `À 1 rep du plafond sur ${targetSets} séries @ ${refWeight} ${unit} (${repsSummary}) → tentez ${newW} ${unit} × ${repMin} aujourd’hui.`,
         actionLabel: `Tenter ${newW} ${unit} × ${repMin}`,
         suggestedWeight: newW,
         suggestedReps: repMin,
@@ -1722,7 +1740,10 @@ const SHOULDER_HIGH_IDS = new Set([
   'b_neutral_chest_press',
   'a_incline_press',
   'a_flat_press',
-  'b_shoulder_press',
+  'a_pec_deck',
+  'b_pec_deck',
+  'pec_deck_shared',
+  'lib_pec_fly',
   'lib_shoulder_press',
   'b_plank_pull',
   'm_11b_crow_pose',
@@ -1814,13 +1835,30 @@ function fmtHoursShort(h) {
  * Precomputes recent 7-day / 10-day joint-stress, frequency, volume & pain signals
  * for O(1) per-exercise overload alerts during a workout or on the launch screen.
  */
+const MAISON_STRENGTH_FULL_WEIGHT_IDS = new Set([
+  'm_07b_bulgarian_split_squat',
+  'm_12d_tempo_pushups',
+  'm_12e_decline_pushups',
+  'm_test_pushups_max',
+  'm_test_wall_sit_max'
+]);
+
+const CHAIN_MRV_ALERT_LIMITS = {
+  poussee: 18,
+  tirage: 20,
+  jambes: 18,
+  epaules: 18,
+  bras: 16,
+  gainage: 18
+};
+
 export function buildOverloadContext(sessions, allSets, plans, nowMs = Date.now()) {
   const ctx = {
     nowMs,
     byCanon: new Map(),
     byChainSets7d: new Map(),
-    shoulderHigh: { lastHours: null, lastExoName: '', lastPlan: null, count7d: 0, recentPain: null },
-    l5s1Heavy: { lastHours: null, lastExoName: '', lastPlan: null, count7d: 0, recentPain: null },
+    shoulderHigh: { lastHours: null, lastExoName: '', lastPlan: null, count7d: 0, sets7d: 0, recentPain: null },
+    l5s1Heavy: { lastHours: null, lastExoName: '', lastPlan: null, count7d: 0, sets7d: 0, recentPain: null },
     wristHeavy: { lastHours: null, lastExoName: '', count7d: 0 },
     forearmGrip: { lastHours: null, lastExoName: '', count7d: 0 },
     lastGymHours: null,
@@ -1835,7 +1873,7 @@ export function buildOverloadContext(sessions, allSets, plans, nowMs = Date.now(
       const hoursAgo = Number.isNaN(ts) ? Infinity : (nowMs - ts) / 3600000;
       return { s, ts, hoursAgo, meta: parseSessionMeta(s) };
     })
-    .filter((item) => item.hoursAgo >= 0 && item.hoursAgo <= 240) // 10 days window
+    .filter((item) => item.hoursAgo >= 0 && item.hoursAgo <= 336) // 14 days window (supports 14d severe pain freeze)
     .sort((a, b) => a.hoursAgo - b.hoursAgo);
 
   if (!recentSessions.length) return ctx;
@@ -1871,26 +1909,28 @@ export function buildOverloadContext(sessions, allSets, plans, nowMs = Date.now(
     const exoFeel = item.meta.exoFeel || {};
     const doneCanonsInSess = new Set(sessSets.map((st) => getCanonicalExerciseKey(st.exercise_id)));
 
-    // Check pain flags on this session (sorted most-recent first)
+    // Check pain flags on this session (sorted most-recent first; severe pain stays frozen 14d without auto-clear)
     Object.entries(exoFeel).forEach(([exId, feel]) => {
-      if (feel !== 'pain') return;
+      if (feel !== 'pain' && feel !== 'pain_severe') return;
+      const isSevere = feel === 'pain_severe';
+      if (!isSevere && item.hoursAgo > 240) return; // mild pain lookback stays 10d
       const canon = getCanonicalExerciseKey(exId);
-      if (clearedPainCanons.has(canon)) return; // Already performed cleanly in a newer session!
+      if (!isSevere && clearedPainCanons.has(canon)) return; // mild pain auto-clears after newer clean session
       const exObj = findPlanExercise(plans, exId);
       const exName = exObj?.name || exId;
       const daysAgo = getLocalCalendarDaysBetween(item.s.ended_at || item.s.started_at, nowMs);
       if ((SHOULDER_PAIN_WATCH_IDS.has(exId) || SHOULDER_PAIN_WATCH_IDS.has(canon)) && !ctx.shoulderHigh.recentPain) {
-        ctx.shoulderHigh.recentPain = { daysAgo, exoName: exName, exId };
+        ctx.shoulderHigh.recentPain = { daysAgo, exoName: exName, exId, severe: isSevere };
       }
       if ((L5S1_PAIN_WATCH_IDS.has(exId) || L5S1_PAIN_WATCH_IDS.has(canon)) && !ctx.l5s1Heavy.recentPain) {
-        ctx.l5s1Heavy.recentPain = { daysAgo, exoName: exName, exId };
+        ctx.l5s1Heavy.recentPain = { daysAgo, exoName: exName, exId, severe: isSevere };
       }
     });
 
-    // Any exercise performed in this session WITHOUT pain clears older pain alerts for that exercise
+    // Any exercise performed in this session WITHOUT pain clears older mild pain alerts for that exercise
     doneCanonsInSess.forEach((canon) => {
       const hadPainHere = Object.entries(exoFeel).some(
-        ([k, v]) => v === 'pain' && getCanonicalExerciseKey(k) === canon
+        ([k, v]) => (v === 'pain' || v === 'pain_severe') && getCanonicalExerciseKey(k) === canon
       );
       if (!hadPainHere) clearedPainCanons.add(canon);
     });
@@ -1910,10 +1950,14 @@ export function buildOverloadContext(sessions, allSets, plans, nowMs = Date.now(
       const exObj = findPlanExercise(plans, exId);
       const exName = exObj?.name || exId;
 
-      // Only count gym/loaded sets in weekly muscle-chain volume overload (avoid Maison mobility/bands noise)
+      // Count gym sets (1.0) AND active athletic Maison sets (0.5, or 1.0 for strength variants) in 7-day chain volume
       const isMaisonEx = isMaisonSess || String(exId).startsWith('m_');
-      if (within7d && !isMaisonEx && exObj?.chain && !exObj?.noProgress && exObj.chain !== 'cardio') {
-        ctx.byChainSets7d.set(exObj.chain, (ctx.byChainSets7d.get(exObj.chain) || 0) + 1);
+      if (within7d && exObj?.chain && !exObj?.noProgress && !exObj?.isBand && exObj.chain !== 'cardio') {
+        const setWeight = isMaisonEx
+          ? (MAISON_STRENGTH_FULL_WEIGHT_IDS.has(exId) ? 1 : 0.5)
+          : 1;
+        const prevVol = ctx.byChainSets7d.get(exObj.chain) || 0;
+        ctx.byChainSets7d.set(exObj.chain, Math.round((prevVol + setWeight) * 10) / 10);
       }
 
       if (!seenCanonInSess.has(canon)) {
@@ -1934,6 +1978,7 @@ export function buildOverloadContext(sessions, allSets, plans, nowMs = Date.now(
           ctx.shoulderHigh.lastExoName = exName;
           ctx.shoulderHigh.lastPlan = item.meta.plan;
         }
+        if (within7d) ctx.shoulderHigh.sets7d++;
         hitShoulder = true;
       }
       if (L5S1_HEAVY_IDS.has(exId) || L5S1_HEAVY_IDS.has(canon)) {
@@ -1942,6 +1987,7 @@ export function buildOverloadContext(sessions, allSets, plans, nowMs = Date.now(
           ctx.l5s1Heavy.lastExoName = exName;
           ctx.l5s1Heavy.lastPlan = item.meta.plan;
         }
+        if (within7d) ctx.l5s1Heavy.sets7d++;
         hitL5S1 = true;
       }
       if (WRIST_HEAVY_IDS.has(exId) || WRIST_HEAVY_IDS.has(canon)) {
@@ -2094,10 +2140,12 @@ export function computeExerciseOverloadAlert(ctx, exerciseId, planExo = null) {
     return {
       severity: 'danger',
       zone: 'shoulder',
-      title: 'Vigilance Épaule droite',
-      reason: `Gêne signalée ${when} sur ${p.exoName} — ${suggestNeutral ? 'basculez sur Convergente neutre' : (isMaisonPushup ? 'passez ce bloc Pompes aujourd’hui' : (MAISON_LEVERAGE_IDS.has(exerciseId) ? 'évitez ce levier lourd aujourd’hui' : 'réduisez la charge et l’amplitude arrière'))}.`,
+      title: p.severe ? '🛑 Gel 14 j — Douleur Épaule droite (≥ 4/10)' : 'Vigilance Épaule droite',
+      reason: p.severe
+        ? `Douleur importante / irradiation signalée ${when} sur ${p.exoName} — charge gelée 14 j : passez cet exercice ou consultez un pro de santé.`
+        : `Gêne signalée ${when} sur ${p.exoName} — ${suggestNeutral ? 'basculez sur Convergente neutre' : (isMaisonPushup ? 'passez ce bloc Pompes aujourd’hui' : (MAISON_LEVERAGE_IDS.has(exerciseId) ? 'évitez ce levier lourd aujourd’hui' : 'réduisez la charge et l’amplitude arrière'))}.`,
       suggestedVariantId: suggestNeutral ? 'b_neutral_chest_press' : null,
-      suggestSkip: isOption || isMaisonPushup
+      suggestSkip: p.severe || isOption || isMaisonPushup
     };
   }
   if (isL5S1Heavy && ctx.l5s1Heavy.recentPain) {
@@ -2107,10 +2155,12 @@ export function computeExerciseOverloadAlert(ctx, exerciseId, planExo = null) {
     return {
       severity: 'danger',
       zone: 'l5s1',
-      title: 'Vigilance L5-S1',
-      reason: `Gêne signalée ${when} sur ${p.exoName} — charge allégée, bassin strictement neutre${suggestSingle ? ' ou Single Leg Press' : ''}.`,
+      title: p.severe ? '🛑 Gel 14 j — Douleur L5-S1 (≥ 4/10 ou Irrad.)' : 'Vigilance L5-S1',
+      reason: p.severe
+        ? `Douleur ≥ 4/10 ou irradiation signalée ${when} sur ${p.exoName} — charge gelée 14 j : évitez toute compression lombaire et demandez un avis médical si irradiation.`
+        : `Gêne signalée ${when} sur ${p.exoName} — charge allégée, bassin strictement neutre${suggestSingle ? ' ou Single Leg Press' : ''}.`,
       suggestedVariantId: suggestSingle ? 'a_leg_press_single' : null,
-      suggestSkip: isOption
+      suggestSkip: p.severe || isOption
     };
   }
 
@@ -2232,36 +2282,37 @@ export function computeExerciseOverloadAlert(ctx, exerciseId, planExo = null) {
       suggestSkip: isOption
     };
   }
-  if (isShoulderHigh && ctx.shoulderHigh.count7d >= 4) {
+  if (isShoulderHigh && (ctx.shoulderHigh.count7d >= 4 || ctx.shoulderHigh.sets7d >= 16)) {
     const suggestNeutral = exerciseId === 'b_assisted_dip';
     return {
       severity: 'warn',
       zone: 'shoulder',
-      title: `Épaule très sollicitée (${ctx.shoulderHigh.count7d}× / 7 j)`,
-      reason: `Déjà ${ctx.shoulderHigh.count7d} séances sollicitant l’épaule droite sur 7 j — limitez à 2 séries ou passez en variante douce.`,
+      title: `Épaule très sollicitée (${ctx.shoulderHigh.sets7d} sér. · ${ctx.shoulderHigh.count7d}× / 7 j)`,
+      reason: `Déjà ${ctx.shoulderHigh.sets7d} séries sollicitant l’épaule droite sur 7 j — limitez à 2 séries ou passez en variante douce.`,
       suggestedVariantId: suggestNeutral ? 'b_neutral_chest_press' : null,
       suggestSkip: isOption
     };
   }
-  if (isL5S1Heavy && !isMaisonExo && ctx.l5s1Heavy.count7d >= 3) {
+  if (isL5S1Heavy && !isMaisonExo && (ctx.l5s1Heavy.count7d >= 3 || ctx.l5s1Heavy.sets7d >= 14)) {
     return {
       severity: 'warn',
       zone: 'l5s1',
-      title: `Fréquence Jambes / L5-S1 (${ctx.l5s1Heavy.count7d}× / 7 j)`,
-      reason: `Chaîne basse déjà chargée ${ctx.l5s1Heavy.count7d}× cette semaine — limitez à 2 séries propres ou zappez si optionnel.`,
+      title: `Charge Jambes / L5-S1 élevée (${ctx.l5s1Heavy.sets7d} sér. · ${ctx.l5s1Heavy.count7d}× / 7 j)`,
+      reason: `Chaîne basse déjà chargée (${ctx.l5s1Heavy.sets7d} sér. sur 7 j) — limitez à 2 séries propres ou zappez si optionnel.`,
       suggestSkip: isOption
     };
   }
 
-  // 8. High 7-day working-set volume on the same muscle chain (>= 15 sets)
+  // 8. High 7-day working-set volume aligned on each chain's MRV (single source of truth with Dose-Response!)
   if (!isMaisonExo && ex.chain && CHAIN_SHORT_FR[ex.chain]) {
     const chainSets7d = ctx.byChainSets7d.get(ex.chain) || 0;
-    if (chainSets7d >= 15) {
+    const mrvLimit = CHAIN_MRV_ALERT_LIMITS[ex.chain] || 18;
+    if (chainSets7d >= mrvLimit) {
       return {
         severity: 'warn',
         zone: 'volume',
-        title: `Volume ${CHAIN_SHORT_FR[ex.chain]} élevé (${chainSets7d} sér. / 7 j)`,
-        reason: `${chainSets7d} séries effectives cumulées cette semaine — privilégiez la qualité technique (2 séries max ou passer).`,
+        title: `Volume ${CHAIN_SHORT_FR[ex.chain]} élevé (${String(chainSets7d).replace('.', ',')} / ${mrvLimit} sér. MRV)`,
+        reason: `${String(chainSets7d).replace('.', ',')} séries effectives cumulées sur 7 j (salle + maison) — privilégiez la qualité technique (2 séries max ou passer).`,
         suggestSkip: isOption
       };
     }
@@ -3332,7 +3383,10 @@ export function computeDoseResponseAnalysis(sessions, allSets, plans, options = 
   }
 
   const fit = points.length >= 4 ? fitQuadraticCurve(points) : null;
-  const showPersonalBounds = Boolean(fit && fit.isInvertedU && fit.peakX !== null && maturity !== 'calibration');
+  // Require full reliability (>= 12w, >= 8 windows) AND R² >= 0.45 before claiming empirical MEV/MAV/MRV bounds
+  const showPersonalBounds = Boolean(
+    fit && fit.isInvertedU && fit.peakX !== null && maturity === 'reliable' && fit.r2 >= 0.45
+  );
   const estimatedMev = showPersonalBounds ? fit.mevX : null;
   const estimatedMav = showPersonalBounds ? fit.peakX : null;
   const estimatedMrv = showPersonalBounds ? fit.mrvX : null;
@@ -3817,6 +3871,16 @@ export function computeAdaptiveRestRecommendation(ex, completedSetIdx, sessions,
 
   const sets = Array.isArray(ex.sets) ? ex.sets : [];
   const completedSet = sets[completedSetIdx] || null;
+  if (ex.noProgress || ex.isBand) {
+    return {
+      seconds: baseRest,
+      baseRest,
+      deltaSec: 0,
+      systemicClass: 'mobility',
+      reason: 'Mobilité / élastique · repos fixe',
+      adjusted: false
+    };
+  }
   if (completedSet?.warmup) {
     const warmupRest = Math.min(60, Math.max(30, Math.round((baseRest * 0.5) / 15) * 15));
     return {
@@ -3916,8 +3980,11 @@ export function computeAdaptiveRestRecommendation(ex, completedSetIdx, sessions,
   }
 
   const rawTarget = baseRest + deltaSec;
-  const clamped = Math.max(cls.minRest, Math.min(cls.maxRest, rawTarget));
-  const rounded = Math.round(clamped / 15) * 15;
+  // Never inflate a short exercise's baseRest above itself just because of class minRest (e.g. 20s mobility != 90s!)
+  const lo = Math.min(cls.minRest, baseRest);
+  const hi = Math.max(cls.maxRest, baseRest);
+  const clamped = Math.max(lo, Math.min(hi, rawTarget));
+  const rounded = baseRest < 45 ? Math.round(clamped / 5) * 5 : Math.round(clamped / 15) * 15;
   const finalDelta = rounded - baseRest;
 
   let reason = `${cls.label}`;
@@ -3991,12 +4058,27 @@ export function predictNextSetTargets(ex, completedSetIdx, sessions, allSets) {
   }
 
   let predictedReps = completedReps;
+  let progressiveNudge = false;
+  let rawHistoricalPred = completedReps;
+  const repMin = Number(ex.repMin) || 0;
+  const repMax = Number(ex.repMax) || 0;
+
   if (!nextSet.userEditedReps) {
     const rawPred = completedReps * ratio;
     if (ex.isTimed) {
       predictedReps = Math.max(5, Math.round(rawPred / 5) * 5);
+      rawHistoricalPred = predictedReps;
     } else {
-      predictedReps = Math.max(1, Math.round(rawPred));
+      rawHistoricalPred = Math.max(1, Math.round(rawPred));
+      predictedReps = rawHistoricalPred;
+      // Anti-anchoring progressive nudge: never lock the user below repMin — gently aim +1 rep toward repMin!
+      if (repMin > 1 && predictedReps < repMin && (source === 'history' || source === 'rir')) {
+        predictedReps = Math.min(repMin, predictedReps + 1);
+        progressiveNudge = true;
+      }
+      if (repMax > 0 && completedReps <= repMax && predictedReps > repMax) {
+        predictedReps = repMax;
+      }
     }
   } else {
     predictedReps = parseInt(nextSet.reps, 10) || completedReps;
@@ -4010,9 +4092,11 @@ export function predictNextSetTargets(ex, completedSetIdx, sessions, allSets) {
 
   const deltaReps = predictedReps - completedReps;
   const pctChange = completedReps > 0 ? Math.round(((predictedReps - completedReps) / completedReps) * 100) : 0;
-  const label = source === 'history'
-    ? (deltaReps !== 0 ? `✨ Prédit (${pctChange >= 0 ? '+' : ''}${pctChange} %)` : '✨ Prédit (=)')
-    : (source === 'rir' ? '✨ Prédit (RIR 0)' : '');
+  const label = progressiveNudge
+    ? `✨ Cible +1 (préc. ${rawHistoricalPred})`
+    : (source === 'history'
+        ? (deltaReps !== 0 ? `✨ Prédit (${pctChange >= 0 ? '+' : ''}${pctChange} %)` : '✨ Prédit (=)')
+        : (source === 'rir' ? '✨ Prédit (RIR 0)' : ''));
 
   return {
     nextIdx,

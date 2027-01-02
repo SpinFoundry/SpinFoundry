@@ -105,16 +105,19 @@ export function loadUserLocalCache(username) {
     planUpdatedAt: 0,
     planDirty: false,
     theme: localStorage.getItem(KEYS.THEME) || 'dark',
-    accent: localStorage.getItem(KEYS.ACCENT) || '#3b82f6',
+    accent: localStorage.getItem(KEYS.ACCENT) || '#2563eb',
     bodyweightKg: 90,
     longevityTests: [],
-    bureauPauses: []
+    bureauPauses: [],
+    corruptBackupKey: null,
+    corruptRaw: null
   };
 
+  let raw = null;
+  let scopedKey = getCacheKeyForUser(username);
   try {
     const uid = getEffectiveUserId(username);
-    const scopedKey = getCacheKeyForUser(username);
-    let raw = localStorage.getItem(scopedKey);
+    raw = localStorage.getItem(scopedKey);
 
     // One-time non-destructive migration for users who already had data in the legacy unscoped cache
     if (!raw && username && username.trim()) {
@@ -148,7 +151,15 @@ export function loadUserLocalCache(username) {
       if (Array.isArray(parsed.bureauPauses)) result.bureauPauses = parsed.bureauPauses;
     }
   } catch (err) {
-    console.warn('Cache read failed', err);
+    console.error('Cache read failed — preserving raw backup', err);
+    if (raw) {
+      const backupKey = `${scopedKey}__corrupt_${Date.now()}`;
+      try {
+        localStorage.setItem(backupKey, raw);
+      } catch (_) {}
+      result.corruptBackupKey = backupKey;
+      result.corruptRaw = raw;
+    }
   }
 
   hydratePlanDefaults(result.plans);

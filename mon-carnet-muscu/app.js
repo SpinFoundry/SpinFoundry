@@ -130,10 +130,12 @@ import {
   let currentPinHash = loadUserPinHash(currentUsername);
   let remoteHasPin = false;
   let theme = localStorage.getItem(KEYS.THEME) || 'dark';
-  let accent = localStorage.getItem(KEYS.ACCENT) || '#3b82f6';
+  let accent = localStorage.getItem(KEYS.ACCENT) || '#2563eb';
   let bodyweightKg = 90;
   let longevityTests = [];
   let bureauPauses = [];
+  let corruptCacheLocked = false;
+  let corruptCacheRaw = null;
   let syncEpoch = 0;
   let audioMode = localStorage.getItem('spinfoundry_mcm_audio_mode')
     || (localStorage.getItem(KEYS.TTS) === 'false' ? 'beeps' : 'full'); // 'full' | 'beeps' | 'vibrate'
@@ -182,8 +184,9 @@ import {
 
   function showToast(msg) {
     const el = $('toast');
-    el.textContent = msg;
     el.classList.remove('hidden');
+    el.textContent = '';
+    el.textContent = msg;
     clearTimeout(el._timer);
     el._timer = setTimeout(() => el.classList.add('hidden'), 2600);
   }
@@ -228,6 +231,15 @@ import {
   }
 
   function triggerJsonBackupExport() {
+    if (corruptCacheRaw) {
+      const rawBlob = new Blob([corruptCacheRaw], { type: 'text/plain;charset=utf-8' });
+      const rawUrl = URL.createObjectURL(rawBlob);
+      const rawA = document.createElement('a');
+      rawA.href = rawUrl;
+      rawA.download = `mon-carnet-muscu-corrupt-backup-${Date.now()}.txt`;
+      rawA.click();
+      URL.revokeObjectURL(rawUrl);
+    }
     downloadJsonBackup({
       theme,
       accent,
@@ -241,6 +253,10 @@ import {
   }
 
   function saveLocalCache(bumpEpoch = false) {
+    if (corruptCacheLocked) {
+      showStorageQuotaWarning('🛑 Cache local corrompu protégé contre l’écrasement : exportez la copie brute ou synchronisez D1 pour restaurer vos données.');
+      return false;
+    }
     if (bumpEpoch) syncEpoch++;
     const res = saveUserLocalCache(currentUsername, {
       plans,
@@ -335,6 +351,11 @@ import {
     longevityTests = loaded.longevityTests || [];
     bureauPauses = loaded.bureauPauses || [];
     currentPinHash = loadUserPinHash(username);
+    corruptCacheLocked = Boolean(loaded.corruptBackupKey);
+    corruptCacheRaw = loaded.corruptRaw || null;
+    if (corruptCacheLocked) {
+      showStorageQuotaWarning(`🛑 Cache local illisible : une copie de secours (${loaded.corruptBackupKey}) a été créée. Exportez le JSON ou synchronisez D1 pour restaurer sans perte.`);
+    }
 
     const bwInput = $('inputBodyweightKg');
     if (bwInput) bwInput.value = String(bodyweightKg);
@@ -721,6 +742,11 @@ import {
       const bwInput = $('inputBodyweightKg');
       if (bwInput) bwInput.value = String(bodyweightKg);
       if (merged.themeChanged) applyThemeAndAccent();
+      if (corruptCacheLocked) {
+        corruptCacheLocked = false;
+        corruptCacheRaw = null;
+        clearStorageQuotaWarning();
+      }
       saveLocalCache(false);
 
       if (merged.failedUploads > 0) {
@@ -1012,7 +1038,7 @@ import {
         sym: null,
         progressionApplied: false,
         cueOpen: false,
-        skipped: rushMode && ex.priority === 'Option' && !ex.keepInRush,
+        skipped: rushMode && (ex.isMaxTest || (ex.priority === 'Option' && !ex.keepInRush)),
         forceExpanded: false,
         sets
       };
@@ -1046,7 +1072,7 @@ import {
     const plan = plans.M || DEFAULT_PLANS.M;
     activeWorkout.name = activeWorkout.rushMode ? `${plan.shortName} (Rush)` : plan.title;
     activeWorkout.exercises.forEach((ex) => {
-      if (ex.priority !== 'Option' || ex.keepInRush) return;
+      if (!ex.isMaxTest && (ex.priority !== 'Option' || ex.keepInRush)) return;
       const hasDone = ex.sets.some((s) => s.done);
       if (activeWorkout.rushMode) {
         if (!hasDone) ex.skipped = true;
@@ -1518,8 +1544,14 @@ import {
       || ex.exerciseId === 'm_18_thoracic_ext';
     const showFeelPill = !ex.isMinutes && (!ex.noProgress || isMonitoredMaisonMobility);
     const curFeel = ex.feel || 'clean';
-    const feelLabel = curFeel === 'pain' ? '⚠️ Gêne' : (curFeel === 'hard' ? '⚡ Limite' : '✓ Propre');
-    const feelCls = curFeel === 'pain' ? 'feel-pain' : (curFeel === 'hard' ? 'feel-hard' : '');
+    const feelLabel = curFeel === 'pain_severe'
+      ? '🔴 Douleur ≥4 / Irrad.'
+      : (curFeel === 'pain'
+          ? '🟡 Gêne ≤3/10'
+          : (curFeel === 'hard' ? '⚡ Limite' : '✓ Propre'));
+    const feelCls = curFeel === 'pain_severe'
+      ? 'feel-pain-severe'
+      : (curFeel === 'pain' ? 'feel-pain' : (curFeel === 'hard' ? 'feel-hard' : ''));
 
     const showSymPill = Boolean(ex.perSide && !ex.isMinutes && !ex.noProgress);
     const curSym = ex.sym || null;
@@ -1577,8 +1609,8 @@ import {
       <div>${setsHtml}</div>
       ${warmupHintHtml}
 
-      <div class="flex-between flex-wrap" style="margin-top:6px;gap:6px;">
-        <div class="flex-row flex-wrap" style="gap:4px;">
+      <div class="flex-between flex-wrap" style="margin-top:8px;gap:8px;">
+        <div class="flex-row flex-wrap exo-footer-actions">
           ${!ex.isTimed && !ex.isBand && !isBw && !ex.fixedWeight ? `<button type="button" class="og-btn og-btn-xs" data-add-warmup="${exIdx}" title="Ajouter une série d’échauffement ~50 %">+ Échauff.</button>` : ''}
           <button type="button" class="og-btn og-btn-xs" data-add-set="${exIdx}">+ Série</button>
           <button type="button" class="og-btn og-btn-xs og-btn-ghost" data-del-set="${exIdx}">- Série</button>
@@ -1775,6 +1807,7 @@ import {
       activeWorkout.pausedAt = now;
       if (restEndTime > now) {
         activeWorkout.pausedRestRemMs = Math.max(0, restEndTime - now);
+        activeWorkout.pausedRestContext = lastRestContext ? { ...lastRestContext } : null;
         clearInterval(restTimerInterval);
         restTimerInterval = null;
         restEndTime = 0;
@@ -1782,6 +1815,7 @@ import {
         renderRestTimer();
       } else {
         activeWorkout.pausedRestRemMs = 0;
+        activeWorkout.pausedRestContext = null;
       }
       if (activeTimedSet && !activeTimedSet.paused) {
         toggleTimedPause();
@@ -1796,10 +1830,15 @@ import {
       activeWorkout.paused = false;
       activeWorkout.pausedAt = null;
       const remRestMs = Number(activeWorkout.pausedRestRemMs) || 0;
+      const savedCtx = activeWorkout.pausedRestContext ? { ...activeWorkout.pausedRestContext } : null;
       activeWorkout.pausedRestRemMs = 0;
+      activeWorkout.pausedRestContext = null;
       saveActiveWorkout();
       if (remRestMs >= 1000) {
-        startRestTimer(Math.ceil(remRestMs / 1000));
+        if (savedCtx && savedCtx.startedAtMs) {
+          savedCtx.startedAtMs = Number(savedCtx.startedAtMs) + pauseDelta;
+        }
+        startRestTimer(Math.ceil(remRestMs / 1000), savedCtx);
       }
       renderActiveWorkout();
       startWorkoutClock();
@@ -1848,6 +1887,7 @@ import {
     restEndTime = now + sec * 1000;
     if (activeWorkout) {
       activeWorkout.restEndTime = restEndTime;
+      activeWorkout.lastRestContext = lastRestContext;
       saveActiveWorkout();
     }
     tickRestTimer();
@@ -1891,6 +1931,7 @@ import {
     lastRestContext = null;
     if (activeWorkout) {
       activeWorkout.restEndTime = 0;
+      activeWorkout.lastRestContext = null;
       saveActiveWorkout();
     }
     renderRestTimer();
@@ -1940,8 +1981,9 @@ import {
       clock.textContent = formatDuration(restSecondsLeft);
       clock.classList.remove('idle');
       skipBtn.classList.remove('hidden');
+      const showMeta = Boolean(lastRestContext);
+      document.body.classList.toggle('has-adaptive-rest', showMeta);
       if (metaBar) {
-        const showMeta = Boolean(lastRestContext);
         metaBar.classList.toggle('hidden', !showMeta);
         if (showMeta && reasonEl) {
           const prefix = lastRestContext.isWarmup ? '🔥 ' : '⚡ Repos adaptatif : ';
@@ -1953,7 +1995,9 @@ import {
           if (showRir) {
             rirRow.querySelectorAll('[data-set-rir]').forEach((btn) => {
               const v = Number(btn.dataset.setRir);
-              btn.classList.toggle('active', lastRestContext.rir === v);
+              const isAct = lastRestContext.rir === v;
+              btn.classList.toggle('active', isAct);
+              btn.setAttribute('aria-pressed', String(isAct));
             });
           }
         }
@@ -1963,6 +2007,7 @@ import {
       clock.classList.add('idle');
       skipBtn.classList.add('hidden');
       metaBar?.classList.add('hidden');
+      document.body.classList.remove('has-adaptive-rest');
     }
   }
 
@@ -2637,6 +2682,7 @@ import {
 
     const setsToSave = [];
     const cardioBpmMap = {};
+    const setRirMap = {};
     const exoFeelMap = {};
     const exoSymMap = {};
     activeWorkout.exercises.forEach((ex) => {
@@ -2650,6 +2696,12 @@ import {
         if (isCardioExercise(ex) && bpmVal > 0) {
           cardioBpmMap[`${ex.exerciseId}:${setNum}`] = bpmVal;
         }
+        if (s.rir !== undefined && s.rir !== null && s.rir !== '') {
+          const rirNum = Number(s.rir);
+          if (Number.isFinite(rirNum) && rirNum >= 0 && rirNum <= 5) {
+            setRirMap[`${ex.exerciseId}:${setNum}`] = Math.round(rirNum);
+          }
+        }
         const rawWeight = parseFloat(s.weight_kg) || 0;
         const finalWeight = (ex.fixedWeight && Number(ex.defaultWeight) > 0 && rawWeight <= 0)
           ? Number(ex.defaultWeight)
@@ -2661,7 +2713,7 @@ import {
           set_number: setNum,
           weight_kg: finalWeight,
           reps: parseInt(s.reps, 10) || 0,
-          is_failure: (s.is_failure || ex.isMaxTest) ? 1 : 0,
+          is_failure: (s.is_failure || s.rir === 0 || ex.isMaxTest) ? 1 : 0,
           is_warmup: s.warmup ? 1 : 0,
           created_at: toIsoUtc(s.completed_at, endedAt)
         });
@@ -2691,6 +2743,9 @@ import {
     };
     if (Object.keys(cardioBpmMap).length > 0) {
       metaPayload.cardioBpm = cardioBpmMap;
+    }
+    if (Object.keys(setRirMap).length > 0) {
+      metaPayload.setRir = setRirMap;
     }
     if (Object.keys(exoFeelMap).length > 0) {
       metaPayload.exoFeel = exoFeelMap;
@@ -3434,14 +3489,18 @@ import {
         const ex = activeWorkout.exercises[Number(feelBtn.dataset.cycleFeel)];
         if (!ex) return;
         const cur = ex.feel || 'clean';
-        ex.feel = cur === 'clean' ? 'hard' : (cur === 'hard' ? 'pain' : 'clean');
+        ex.feel = cur === 'clean'
+          ? 'hard'
+          : (cur === 'hard' ? 'pain' : (cur === 'pain' ? 'pain_severe' : 'clean'));
         saveActiveWorkout();
         renderActiveWorkout();
-        const msg = ex.feel === 'pain'
-          ? '⚠️ Gêne notée : la hausse de charge sera gelée la prochaine fois'
-          : (ex.feel === 'hard'
-              ? '⚡ Ressenti limite noté : charge consolidée la prochaine fois'
-              : '✓ Ressenti propre');
+        const msg = ex.feel === 'pain_severe'
+          ? '🔴 Douleur ≥ 4/10 ou irradiation : charge gelée 14 j (avis médical si irradiation)'
+          : (ex.feel === 'pain'
+              ? '🟡 Gêne ≤ 3/10 notée : hausse de charge gelée la prochaine fois'
+              : (ex.feel === 'hard'
+                  ? '⚡ Ressenti limite noté : charge consolidée la prochaine fois'
+                  : '✓ Ressenti propre'));
         showToast(msg);
         return;
       }
@@ -4541,6 +4600,7 @@ import {
       requestWakeLock();
       if (activeWorkout.restEndTime && activeWorkout.restEndTime > Date.now()) {
         restEndTime = activeWorkout.restEndTime;
+        lastRestContext = activeWorkout.lastRestContext || null;
         tickRestTimer();
         restTimerInterval = setInterval(tickRestTimer, 200);
       }

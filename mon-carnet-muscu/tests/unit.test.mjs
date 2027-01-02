@@ -18,17 +18,23 @@ import {
   findPlanExercise,
   getCanonicalExerciseKey,
   normalizeSetRecord,
-  parseSessionMeta
+  parseSessionMeta,
+  getSetRir
 } from '../js/plans.js';
 
 import {
   estimate1RM,
   getEffectiveLoadKg,
   getSetTonnage,
+  detectExerciseStep,
   detectSuspectedWarmupSetIndex,
   setUserBodyweightKg,
   analyzeExerciseProgression,
+  getPreviousExerciseData,
+  computeExerciseUnitPerf,
+  computeSessionPerfScore,
   computeChronologicalSessionInsights,
+  computeHistoryPulse,
   computeCardioStatus,
   computeWeeklyGoals,
   computeTimeSeriesBuckets,
@@ -77,6 +83,7 @@ import {
 import {
   getEffectiveUserId,
   isQuotaExceededError,
+  loadUserLocalCache,
   saveUserLocalCache,
   saveActiveWorkoutStorage,
   syncCloudState
@@ -1708,26 +1715,173 @@ test('engine.js — Adaptive Rest Timer (systemic class, RIR, historical collaps
   const incExo = {
     exerciseId: 'a_incline_press',
     chain: 'poussee',
+    repMin: 10,
+    repMax: 12,
     sets: [
       { weight_kg: '50', reps: '11', done: true, warmup: false },
       { weight_kg: '50', reps: '11', done: false, warmup: false },
       { weight_kg: '50', reps: '11', done: false, warmup: false }
     ]
   };
+  // Anti-anchoring progressive nudge: raw decay 9 -> nudges up to repMin (10); raw decay 7 -> nudges +1 to 8!
   const pred2 = predictNextSetTargets(incExo, 0, [s1, s2], histSets);
   assert.equal(pred2.nextIdx, 1);
   assert.equal(pred2.source, 'history');
-  assert.equal(pred2.predictedReps, 9);
+  assert.equal(pred2.predictedReps, 10);
 
   incExo.sets[1].reps = '9';
   incExo.sets[1].done = true;
   const pred3 = predictNextSetTargets(incExo, 1, [s1, s2], histSets);
   assert.equal(pred3.nextIdx, 2);
-  assert.equal(pred3.predictedReps, 7);
+  assert.equal(pred3.predictedReps, 8);
+  assert.ok(pred3.label.includes('Cible +1'));
 
   // Respects userEditedReps (never overwrites manual edit)
   incExo.sets[2].reps = '10';
   incExo.sets[2].userEditedReps = true;
   const predLocked = predictNextSetTargets(incExo, 1, [s1, s2], histSets);
   assert.equal(predLocked.predictedReps, 10);
+});
+
+/* ═══════════════════════════════════════════════
+   11. v43 AUDIT REGRESSIONS (LOTS A, B, C) & CORE COVERAGE
+   ═══════════════════════════════════════════════ */
+test('v43 Lot A — stepKg ignores back-off drops, RIR persisted in meta & corrupt localStorage backed up', () => {
+  const plans = cloneDefaultPlans();
+  const now = new Date('2027-01-02T14:00:00Z').getTime();
+
+  // #4: Back-off session 100/90/90 x 12 must NOT derive step=10kg or trigger false nearCap!
+  const sb1 = { id: 'bo1', name: 'Séance A', started_at: new Date(now - 10 * 86400e3).toISOString(), notes: '{"plan":"A"}' };
+  const sb2 = { id: 'bo2', name: 'Séance A', started_at: new Date(now - 3 * 86400e3).toISOString(), notes: '{"plan":"A"}' };
+  const backoffSets = [
+    { id: 'b1', session_id: 'bo1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 100, reps: 12, is_warmup: 0, created_at: sb1.started_at },
+    { id: 'b2', session_id: 'bo1', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 90, reps: 12, is_warmup: 0, created_at: sb1.started_at },
+    { id: 'b3', session_id: 'bo1', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 90, reps: 12, is_warmup: 0, created_at: sb1.started_at },
+    { id: 'b4', session_id: 'bo2', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 100, reps: 12, is_warmup: 0, created_at: sb2.started_at },
+    { id: 'b5', session_id: 'bo2', exercise_id: 'a_incline_press', set_number: 2, weight_kg: 90, reps: 12, is_warmup: 0, created_at: sb2.started_at },
+    { id: 'b6', session_id: 'bo2', exercise_id: 'a_incline_press', set_number: 3, weight_kg: 90, reps: 12, is_warmup: 0, created_at: sb2.started_at }
+  ];
+  const adv = analyzeExerciseProgression([sb1, sb2], backoffSets, plans, 'a_incline_press');
+  assert.equal(adv.stepKg, 2.5, 'Back-off drop must never produce a 10 kg step');
+  assert.notEqual(adv.status, 'Prêt à tenter', 'Back-off sets at 90 kg must not satisfy nearCap at 100 kg');
+
+  // #2: setRir round-trip through parseSessionMeta & getSetRir
+  const rirSess = {
+    id: 'rs1',
+    name: 'Séance A',
+    notes: JSON.stringify({ plan: 'A', setRir: { 'a_incline_press:1': 2, 'a_incline_press:2': 1, 'a_incline_press:3': 0 } })
+  };
+  const rirMeta = parseSessionMeta(rirSess);
+  assert.equal(getSetRir(rirMeta, { exercise_id: 'a_incline_press', set_number: 1 }), 2);
+  assert.equal(getSetRir(rirMeta, { exercise_id: 'a_incline_press', set_number: 2 }), 1);
+  assert.equal(getSetRir(rirMeta, { exercise_id: 'a_incline_press', set_number: 3 }), 0);
+
+  // #3: Corrupt localStorage is preserved under __corrupt_<ts> instead of silently discarded
+  const prevLS = globalThis.localStorage;
+  try {
+    const store = new Map();
+    store.set('spinfoundry_mcm_cache_v2__usr_florian', '{BROKEN_JSON_DATA');
+    globalThis.localStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k)
+    };
+    const loaded = loadUserLocalCache('florian');
+    assert.ok(loaded.corruptBackupKey && loaded.corruptBackupKey.includes('__corrupt_'));
+    assert.equal(store.get(loaded.corruptBackupKey), '{BROKEN_JSON_DATA');
+  } finally {
+    if (prevLS === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevLS;
+  }
+});
+
+test('v43 Lot B — bounded mobility rest, Pec Deck shoulder sets, MRV legs, severe 14d pain & mastery rotation', () => {
+  const plans = cloneDefaultPlans();
+  const now = new Date('2027-01-02T14:00:00Z').getTime();
+
+  // #5: Short mobility/band rest must NEVER inflate to 45-90s
+  const elephant = findPlanExercise(plans, 'm_17_elephant_walk');
+  const extRot = findPlanExercise(plans, 'b_ext_rot_opt');
+  const cossack = findPlanExercise(plans, 'm_06_cossack_squat');
+  assert.equal(computeAdaptiveRestRecommendation({ ...elephant, sets: [{ reps: '10', done: true }] }, 0, [], []).seconds, elephant.restSec);
+  assert.equal(computeAdaptiveRestRecommendation({ ...extRot, sets: [{ reps: '15', done: true }] }, 0, [], []).seconds, extRot.restSec);
+  assert.equal(computeAdaptiveRestRecommendation({ ...cossack, sets: [{ reps: '6', done: true }] }, 0, [], []).seconds, cossack.restSec);
+
+  // #7 & #6: Pec Deck counts in shoulderHigh sets7d, and Maison Bulgarian Split Squat contributes to jambes 7d volume
+  const sGym = { id: 'sg1', name: 'Séance A', started_at: new Date(now - 20 * 3600e3).toISOString(), ended_at: new Date(now - 19 * 3600e3).toISOString(), notes: '{"plan":"A"}' };
+  const sMai = { id: 'sm1', name: 'Maison', started_at: new Date(now - 48 * 3600e3).toISOString(), ended_at: new Date(now - 47 * 3600e3).toISOString(), notes: '{"plan":"M"}' };
+  const ovSets = [
+    { id: 'o1', session_id: 'sg1', exercise_id: 'a_pec_deck', set_number: 1, weight_kg: 45, reps: 12, is_warmup: 0, created_at: sGym.ended_at },
+    { id: 'o2', session_id: 'sg1', exercise_id: 'a_pec_deck', set_number: 2, weight_kg: 45, reps: 12, is_warmup: 0, created_at: sGym.ended_at },
+    { id: 'o3', session_id: 'sg1', exercise_id: 'a_pec_deck', set_number: 3, weight_kg: 45, reps: 12, is_warmup: 0, created_at: sGym.ended_at },
+    { id: 'o4', session_id: 'sm1', exercise_id: 'm_07b_bulgarian_split_squat', set_number: 1, weight_kg: 6, reps: 10, is_warmup: 0, created_at: sMai.ended_at },
+    { id: 'o5', session_id: 'sm1', exercise_id: 'm_07b_bulgarian_split_squat', set_number: 2, weight_kg: 6, reps: 10, is_warmup: 0, created_at: sMai.ended_at },
+    { id: 'o6', session_id: 'sm1', exercise_id: 'm_07b_bulgarian_split_squat', set_number: 3, weight_kg: 6, reps: 10, is_warmup: 0, created_at: sMai.ended_at }
+  ];
+  const ctx = buildOverloadContext([sGym, sMai], ovSets, plans, now);
+  assert.equal(ctx.shoulderHigh.sets7d, 3, 'Pec Deck sets must count toward shoulderHigh.sets7d');
+  assert.equal(ctx.byChainSets7d.get('jambes'), 3, 'Maison Bulgarian Split Squat must contribute to jambes 7d volume');
+
+  // #8: pain_severe freezes for 14 days even after a newer clean session!
+  const sSev = { id: 'sv1', name: 'Séance A', started_at: new Date(now - 12 * 86400e3).toISOString(), ended_at: new Date(now - 12 * 86400e3).toISOString(), notes: JSON.stringify({ plan: 'A', exoFeel: { a_incline_press: 'pain_severe' } }) };
+  const sNew = { id: 'sv2', name: 'Séance A', started_at: new Date(now - 3 * 86400e3).toISOString(), ended_at: new Date(now - 3 * 86400e3).toISOString(), notes: '{"plan":"A"}' };
+  const sevSets = [
+    { id: 'svs1', session_id: 'sv1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sSev.ended_at },
+    { id: 'svs2', session_id: 'sv2', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 45, reps: 10, is_warmup: 0, created_at: sNew.ended_at }
+  ];
+  const ctxSev = buildOverloadContext([sSev, sNew], sevSets, plans, now);
+  assert.ok(ctxSev.shoulderHigh.recentPain && ctxSev.shoulderHigh.recentPain.severe === true);
+  const sevAlert = computeExerciseOverloadAlert(ctxSev, 'a_incline_press', findPlanExercise(plans, 'a_incline_press'));
+  assert.ok(sevAlert && sevAlert.severity === 'danger' && sevAlert.title.includes('14 j'));
+
+  // #10: Mastery-aware rotation holds variant when previous session was hard/pain
+  const coreSlot = plans.M.exercises.find((e) => e.id === 'm_09c_dead_bug');
+  const sHardCore = { id: 'hc1', name: 'Maison', started_at: new Date(now - 3 * 86400e3).toISOString(), ended_at: new Date(now - 3 * 86400e3).toISOString(), notes: JSON.stringify({ plan: 'M', exoFeel: { m_09c_dead_bug: 'hard' } }) };
+  const holdPick = pickInitialVariant(coreSlot, [sHardCore], [
+    { session_id: 'hc1', exercise_id: 'm_09c_dead_bug', is_warmup: 0, reps: 8, created_at: sHardCore.ended_at }
+  ]);
+  assert.equal(holdPick.variant.id, 'm_09c_dead_bug', 'Must hold on current variant after hard/pain execution');
+  assert.ok(holdPick.adaptedReason && holdPick.adaptedReason.includes('Consolidation'));
+
+  // #11: Preliminary Dose-Response (7 weeks) must NEVER claim personal MEV/MAV/MRV bounds
+  const premSess = [];
+  const premSets = [];
+  for (let w = 6; w >= 0; w--) {
+    const ts = new Date(now - w * 7 * 86400e3).toISOString();
+    const sid = `pr_${w}`;
+    const nSets = w >= 4 ? 4 : (w >= 2 ? 10 : 16);
+    premSess.push({ id: sid, name: 'Séance A', started_at: ts, duration_seconds: 3600, notes: '{"plan":"A"}' });
+    for (let sn = 1; sn <= nSets; sn++) {
+      premSets.push({ id: `prs_${w}_${sn}`, session_id: sid, exercise_id: 'a_incline_press', set_number: sn, weight_kg: 50 + (w === 3 ? 5 : 0), reps: 10, is_warmup: 0, created_at: ts });
+    }
+  }
+  const drPrem = computeDoseResponseAnalysis(premSess, premSets, plans, { group: 'poussee', windowWeeks: 4, nowMs: now });
+  assert.notEqual(drPrem.maturity, 'reliable');
+  assert.equal(drPrem.estimatedMav, null, 'Preliminary maturity must not publish personal MAV/MEV/MRV bounds');
+});
+
+test('v43 Lot C — Core engine coverage (computeSessionPerfScore, computeHistoryPulse, computeExerciseUnitPerf, getPreviousExerciseData)', () => {
+  const plans = cloneDefaultPlans();
+  setUserBodyweightKg(90);
+  const now = new Date('2027-01-02T14:00:00Z').getTime();
+
+  const sA1 = { id: 'c_a1', name: 'Séance A', started_at: new Date(now - 9 * 86400e3).toISOString(), duration_seconds: 3600, notes: JSON.stringify({ plan: 'A', sauna: true }) };
+  const sA2 = { id: 'c_a2', name: 'Séance A', started_at: new Date(now - 2 * 86400e3).toISOString(), duration_seconds: 3600, notes: JSON.stringify({ plan: 'A', sauna: false }) };
+  const sets = [
+    { id: 'cs1', session_id: 'c_a1', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 50, reps: 10, is_warmup: 0, created_at: sA1.started_at },
+    { id: 'cs2', session_id: 'c_a2', exercise_id: 'a_incline_press', set_number: 1, weight_kg: 55, reps: 10, is_warmup: 0, created_at: sA2.started_at }
+  ];
+
+  const incEx = findPlanExercise(plans, 'a_incline_press');
+  assert.ok(computeExerciseUnitPerf(incEx, [sets[1]]) > computeExerciseUnitPerf(incEx, [sets[0]]));
+  assert.ok(computeSessionPerfScore(plans, [sets[1]]) > computeSessionPerfScore(plans, [sets[0]]));
+
+  const prev = getPreviousExerciseData([sA1, sA2], sets, plans, 'a_incline_press');
+  assert.equal(prev.lastSets.length, 1);
+  assert.equal(prev.lastSets[0].weight_kg, 55);
+
+  const { insights, prevScoreByPlan } = computeChronologicalSessionInsights(plans, [sA1, sA2], sets);
+  const pulse = computeHistoryPulse([sA1, sA2], insights, prevScoreByPlan);
+  assert.equal(pulse.streakWeeks >= 1, true);
+  assert.ok(pulse.saunaSummary.includes('1 / 2'));
 });

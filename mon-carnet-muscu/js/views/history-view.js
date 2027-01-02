@@ -358,6 +358,9 @@ export function createHistoryView({
     if (origMeta.exoSym && Object.keys(origMeta.exoSym).length > 0) {
       metaPayload.exoSym = origMeta.exoSym;
     }
+    if (origMeta.setRir && Object.keys(origMeta.setRir).length > 0) {
+      metaPayload.setRir = origMeta.setRir;
+    }
     if (Object.keys(cardioBpmMap).length > 0) {
       metaPayload.cardioBpm = cardioBpmMap;
     }

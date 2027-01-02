@@ -31,11 +31,11 @@ export function convertRawWeightToKg(rawWeight, ex) {
 }
 
 export const ACCENTS = [
-  { id: 'blue', label: 'Bleu', hex: '#3b82f6' },
-  { id: 'emerald', label: 'Émeraude', hex: '#10b981' },
-  { id: 'orange', label: 'Orange', hex: '#f97316' },
-  { id: 'rose', label: 'Rose', hex: '#f43f5e' },
-  { id: 'purple', label: 'Violet', hex: '#a855f7' }
+  { id: 'blue', label: 'Bleu', hex: '#2563eb' },
+  { id: 'emerald', label: 'Émeraude', hex: '#059669' },
+  { id: 'orange', label: 'Orange', hex: '#ea580c' },
+  { id: 'rose', label: 'Rose', hex: '#e11d48' },
+  { id: 'purple', label: 'Violet', hex: '#7c3aed' }
 ];
 
 export const CHAIN_LABELS = {
@@ -1971,7 +1971,7 @@ export function inferPlanFromName(name) {
 }
 
 export function parseSessionMeta(session) {
-  if (!session) return { plan: null, sauna: false, options: false, text: '', cardioBpm: {}, exoFeel: {}, exoSym: {}, updatedAt: 0 };
+  if (!session) return { plan: null, sauna: false, options: false, text: '', cardioBpm: {}, exoFeel: {}, exoSym: {}, setRir: {}, updatedAt: 0 };
   const raw = session.notes || '';
   if (raw.startsWith('{')) {
     try {
@@ -1985,6 +1985,9 @@ export function parseSessionMeta(session) {
       const exoSym = (parsed.exoSym && typeof parsed.exoSym === 'object' && !Array.isArray(parsed.exoSym))
         ? parsed.exoSym
         : {};
+      const setRir = (parsed.setRir && typeof parsed.setRir === 'object' && !Array.isArray(parsed.setRir))
+        ? parsed.setRir
+        : {};
       return {
         plan: parsed.plan || inferPlanFromName(session.name),
         sauna: Boolean(parsed.sauna),
@@ -1993,6 +1996,7 @@ export function parseSessionMeta(session) {
         cardioBpm,
         exoFeel,
         exoSym,
+        setRir,
         updatedAt: Number(parsed.updatedAt) || 0
       };
     } catch (_) { /* fallback below */ }
@@ -2005,8 +2009,18 @@ export function parseSessionMeta(session) {
     cardioBpm: {},
     exoFeel: {},
     exoSym: {},
+    setRir: {},
     updatedAt: 0
   };
+}
+
+export function getSetRir(sessionMeta, set) {
+  if (!sessionMeta?.setRir || !set) return null;
+  const key = `${set.exercise_id}:${set.set_number || 1}`;
+  const raw = sessionMeta.setRir[key];
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) && num >= 0 && num <= 5 ? Math.round(num) : null;
 }
 
 export function getCardioSetBpm(sessionMeta, set) {
@@ -2148,23 +2162,33 @@ export function mergeExerciseVariant(ex, v) {
   return merged;
 }
 
-function getPerfTestFatigueReason(varId, overloadCtx) {
+function getVariantFatigueReason(varId, overloadCtx) {
   if (!overloadCtx) return null;
-  if (varId === 'm_test_pushups_max') {
+  if (varId === 'm_test_pushups_max' || varId === 'm_12e_decline_pushups') {
     if (overloadCtx.shoulderHigh?.recentPain) return 'Gêne épaule récente';
     if (overloadCtx.shoulderHigh?.lastHours !== null && overloadCtx.shoulderHigh.lastHours < 36) {
       return 'Pecs/Épaule < 36h';
     }
     return null;
   }
-  if (varId === 'm_test_wall_sit_max') {
+  if (varId === 'm_11b_crow_pose' || varId === 'm_12b_pseudo_planche_lean') {
+    if (overloadCtx.shoulderHigh?.recentPain) return 'Gêne épaule récente';
+    if (overloadCtx.shoulderHigh?.lastHours !== null && overloadCtx.shoulderHigh.lastHours < 36) {
+      return 'Épaule < 36h';
+    }
+    if (overloadCtx.wristHeavy?.lastHours !== null && overloadCtx.wristHeavy.lastHours < 36) {
+      return 'Poignets < 36h';
+    }
+    return null;
+  }
+  if (varId === 'm_test_wall_sit_max' || varId === 'm_07b_bulgarian_split_squat') {
     if (overloadCtx.l5s1Heavy?.recentPain) return 'Gêne L5-S1 récente';
     if (overloadCtx.l5s1Heavy?.lastHours !== null && overloadCtx.l5s1Heavy.lastHours < 36) {
       return 'Jambes/L5-S1 < 36h';
     }
     return null;
   }
-  if (varId === 'm_test_plank_max') {
+  if (varId === 'm_test_plank_max' || varId === 'm_11c_hollow_body_hold' || varId === 'm_12c_lsit') {
     if (overloadCtx.l5s1Heavy?.recentPain) return 'Gêne L5-S1 récente';
     return null;
   }
@@ -2177,37 +2201,40 @@ export function pickInitialVariant(ex, sessions, allSets, overloadCtx = null) {
     return { variant: ex.variants[0], rotatedFromLabel: null, adaptedReason: null };
   }
   const varIds = new Set(ex.variants.map((v) => v.id));
-  const sessTs = new Map();
+  const sessMap = new Map();
   (sessions || []).forEach((s) => {
     const ts = new Date(s.ended_at || s.started_at).getTime();
-    if (!Number.isNaN(ts)) sessTs.set(s.id, ts);
+    if (!Number.isNaN(ts)) sessMap.set(s.id, { ts, meta: parseSessionMeta(s) });
   });
 
   let latestTs = -1;
   let latestVarId = null;
+  let latestFeel = 'clean';
   (allSets || []).forEach((st) => {
     if (st.is_warmup || !varIds.has(st.exercise_id)) return;
-    const ts = sessTs.has(st.session_id)
-      ? sessTs.get(st.session_id)
-      : new Date(st.created_at).getTime();
+    const sInfo = sessMap.get(st.session_id);
+    const ts = sInfo ? sInfo.ts : new Date(st.created_at).getTime();
     if (!Number.isNaN(ts) && ts >= latestTs) {
       latestTs = ts;
       latestVarId = st.exercise_id;
+      latestFeel = sInfo?.meta?.exoFeel?.[st.exercise_id] || 'clean';
     }
   });
 
   const lastIdx = latestVarId ? ex.variants.findIndex((v) => v.id === latestVarId) : -1;
-  const baseIdx = lastIdx === -1 ? 0 : (lastIdx + 1) % ex.variants.length;
-  const rotatedFromLabel = lastIdx === -1
+  // Do not escalate to a harder variant (higher index) if the last execution felt hard or painful
+  const holdForMastery = lastIdx !== -1 && (latestFeel === 'hard' || latestFeel === 'pain' || latestFeel === 'pain_severe');
+  const baseIdx = lastIdx === -1 ? 0 : (holdForMastery ? lastIdx : (lastIdx + 1) % ex.variants.length);
+  const rotatedFromLabel = (lastIdx === -1 || holdForMastery)
     ? null
     : (ex.variants[lastIdx].label || ex.variants[lastIdx].name);
 
-  if (ex.isMaxTest && overloadCtx) {
-    const baseReason = getPerfTestFatigueReason(ex.variants[baseIdx].id, overloadCtx);
+  if (overloadCtx) {
+    const baseReason = getVariantFatigueReason(ex.variants[baseIdx].id, overloadCtx);
     if (baseReason) {
       for (let offset = 1; offset < ex.variants.length; offset++) {
         const cand = ex.variants[(baseIdx + offset) % ex.variants.length];
-        if (!getPerfTestFatigueReason(cand.id, overloadCtx)) {
+        if (!getVariantFatigueReason(cand.id, overloadCtx)) {
           return {
             variant: cand,
             rotatedFromLabel,
@@ -2221,7 +2248,7 @@ export function pickInitialVariant(ex, sessions, allSets, overloadCtx = null) {
   return {
     variant: ex.variants[baseIdx],
     rotatedFromLabel,
-    adaptedReason: null
+    adaptedReason: holdForMastery ? `Consolidation (${latestFeel === 'hard' ? 'ressenti limite' : 'gêne récente'})` : null
   };
 }
 

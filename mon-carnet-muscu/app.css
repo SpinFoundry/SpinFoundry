@@ -11,7 +11,7 @@
   --text-muted: #a1a1aa;
   --label: #9ca3af;
   --press-fill: rgba(255, 255, 255, 0.06);
-  --accent: #3b82f6;
+  --accent: #2563eb;
   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
   --accent-text: #ffffff;
   --ok: #10b981;
@@ -189,8 +189,8 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
 }
 .og-btn-primary:active { opacity: 0.9; background: var(--accent); }
 .og-btn-ok {
-  background: #059669;
-  border-color: #059669;
+  background: #047857;
+  border-color: #047857;
   color: #ffffff;
 }
 .og-btn-danger {
@@ -1656,7 +1656,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   display: grid;
   grid-template-rows: 14px repeat(7, 1fr);
   gap: 4px;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   color: var(--label);
   text-align: center;
@@ -1668,7 +1668,7 @@ button, input, select, textarea { font-family: inherit; color: inherit; }
   gap: 4px;
   height: 14px;
   margin-bottom: 4px;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   color: var(--label);
 }
@@ -2383,16 +2383,17 @@ details.health-accordion[open] > summary .health-acc-chevron {
   gap: 5px;
 }
 .rir-chip {
-  min-height: 30px;
-  padding: 3px 9px;
+  min-height: 36px;
+  padding: 5px 11px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-muted);
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
+  touch-action: manipulation;
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 .rir-chip.active {
@@ -2411,11 +2412,28 @@ details.health-accordion[open] > summary .health-acc-chevron {
 }
 .set-predicted-tag {
   display: block;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 800;
   color: var(--accent);
-  line-height: 1.15;
+  line-height: 1.2;
   margin-top: 2px;
+}
+
+/* Adaptive Rest Bar Clearance & Non-Overlapping Card Footer Hit Targets */
+body.has-adaptive-rest .og-main {
+  padding-bottom: 184px;
+}
+body.has-adaptive-rest.has-timed-banner .og-main {
+  padding-bottom: 296px;
+}
+.exo-footer-actions {
+  gap: 8px;
+}
+.feel-pill-btn.feel-pain-severe {
+  border-color: rgba(239, 68, 68, 0.65);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 800;
 }
 
 
