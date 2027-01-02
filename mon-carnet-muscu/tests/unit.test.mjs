@@ -42,7 +42,10 @@ import {
   evaluateLongevitySnapshot,
   computePerformanceTestsSummary,
   computeSymmetrySummary,
-  computeAnatomyMapData
+  computeAnatomyMapData,
+  fitQuadraticCurve,
+  computeDoseResponseAnalysis,
+  computeMotivationDashboard
 } from '../js/engine.js';
 
 import {
@@ -56,7 +59,9 @@ import {
   buildWeekdaysSvgHtml,
   buildMuscleRadarSvg,
   buildAnatomyBodySvg,
-  buildPerformanceTestsHtml
+  buildPerformanceTestsHtml,
+  buildDoseResponseSvgHtml,
+  buildMotivationDashboardHtml
 } from '../js/charts.js';
 
 import {
@@ -1495,4 +1500,126 @@ test('sync.js — localStorage QuotaExceededError is surfaced (never swallowed s
     if (prevLS === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = prevLS;
   }
+});
+
+/* ═══════════════════════════════════════════════
+   9. v41 ANALYTICS: DOSE-RESPONSE (MEV/MRV) & MOTIVATION DASHBOARD
+   ═══════════════════════════════════════════════ */
+test('engine.js + charts.js — Dose-Response quadratic fit, calibration guardrail & reliable multi-month curve', () => {
+  const plans = cloneDefaultPlans();
+  setUserBodyweightKg(90);
+
+  // 1. Exact inverted-U parabola y = -0.08*(x - 10)^2 + 2.5 -> peak at x=10, roots at 10 ± sqrt(31.25) ≈ 4.4 & 15.6
+  const synthPts = [4, 6, 8, 10, 12, 14, 16].map((x) => ({
+    x,
+    y: -0.08 * (x - 10) * (x - 10) + 2.5
+  }));
+  const fit = fitQuadraticCurve(synthPts);
+  assert.ok(fit && fit.isInvertedU);
+  assert.equal(fit.peakX, 10);
+  assert.ok(fit.mevX >= 4.2 && fit.mevX <= 4.6, `Expected MEV ~4.4, got ${fit.mevX}`);
+  assert.ok(fit.mrvX >= 15.4 && fit.mrvX <= 15.8, `Expected MRV ~15.6, got ${fit.mrvX}`);
+  assert.equal(fit.r2, 1);
+
+  // 2. Short 3-week history -> stays honestly in Calibration mode (no fake oracle MEV/MRV)
+  const now = new Date('2027-01-02T10:00:00Z').getTime();
+  const shortSess = [0, 7, 14].map((dAgo, i) => ({
+    id: `sh_${i}`,
+    name: 'Séance A',
+    started_at: new Date(now - dAgo * 86400e3).toISOString(),
+    duration_seconds: 3600,
+    notes: '{"plan":"A"}'
+  }));
+  const shortSets = shortSess.flatMap((s, i) => [1, 2, 3].map((sn) => ({
+    id: `shs_${i}_${sn}`,
+    session_id: s.id,
+    exercise_id: 'a_incline_press',
+    set_number: sn,
+    weight_kg: 50 + (2 - i) * 2.5,
+    reps: 10,
+    is_warmup: 0,
+    created_at: s.started_at
+  })));
+  const drCal = computeDoseResponseAnalysis(shortSess, shortSets, plans, { group: 'poussee', windowWeeks: 4, nowMs: now });
+  assert.equal(drCal.maturity, 'calibration');
+  assert.equal(drCal.estimatedMav, null);
+  assert.ok(drCal.currentWeeklySets > 0);
+  assert.ok(drCal.caveat.includes('pas un oracle'));
+  const svgCal = buildDoseResponseSvgHtml(drCal, 0);
+  assert.ok(svgCal.includes('<svg') && svgCal.includes('Repère MAV'));
+
+  // 3. 16-week multi-volume history -> reaches 'reliable' maturity with valid scatter points & SVG
+  const longSess = [];
+  const longSets = [];
+  let load = 50;
+  for (let w = 15; w >= 0; w--) {
+    const ts = new Date(now - w * 7 * 86400e3).toISOString();
+    const sid = `lg_${w}`;
+    // Vary weekly push volume across mesocycles: 4 sets (low) -> 10 sets (sweet spot) -> 16 sets (high)
+    const setsThisWeek = w >= 11 ? 4 : (w >= 5 ? 10 : 16);
+    const gain = w >= 11 ? 0.3 : (w >= 5 ? 1.8 : -0.4);
+    load = Math.max(45, load + gain);
+    longSess.push({ id: sid, name: 'Séance A', started_at: ts, duration_seconds: 3900, notes: '{"plan":"A"}' });
+    for (let sn = 1; sn <= setsThisWeek; sn++) {
+      longSets.push({
+        id: `lgs_${w}_${sn}`,
+        session_id: sid,
+        exercise_id: 'a_incline_press',
+        set_number: sn,
+        weight_kg: Math.round(load * 2) / 2,
+        reps: 10,
+        is_warmup: 0,
+        created_at: ts
+      });
+    }
+  }
+  const drRel = computeDoseResponseAnalysis(longSess, longSets, plans, { group: 'poussee', windowWeeks: 4, nowMs: now });
+  assert.equal(drRel.maturity, 'reliable');
+  assert.ok(drRel.points.length >= 10);
+  assert.ok(drRel.fit && drRel.fit.isInvertedU, 'Multi-cycle low/sweet/high data should produce inverted-U curve');
+  const svgRel = buildDoseResponseSvgHtml(drRel, drRel.points.length - 1);
+  assert.ok(svgRel.includes('<polyline') && svgRel.includes('MAV'));
+});
+
+test('engine.js + charts.js — Motivation Dashboard (ACWR, Relative Strength, Density, Consistency & Milestones)', () => {
+  const plans = cloneDefaultPlans();
+  setUserBodyweightKg(90);
+  const now = new Date('2027-01-02T10:00:00Z').getTime();
+  const sess = [];
+  const sets = [];
+  // 4 consecutive weeks with 2 sessions/week (8 sessions)
+  for (let w = 3; w >= 0; w--) {
+    for (let j = 0; j < 2; j++) {
+      const daysAgo = w * 7 + (j === 0 ? 4 : 1);
+      const ts = new Date(now - daysAgo * 86400e3).toISOString();
+      const sid = `m_${w}_${j}`;
+      sess.push({ id: sid, name: j === 0 ? 'Séance A' : 'Séance B', started_at: ts, duration_seconds: 3600, notes: JSON.stringify({ plan: j === 0 ? 'A' : 'B' }) });
+      const rowW = 100 + (3 - w) * 5;
+      for (let sn = 1; sn <= 3; sn++) {
+        sets.push({
+          id: `ms_${w}_${j}_${sn}`,
+          session_id: sid,
+          exercise_id: j === 0 ? 'a_horiz_row' : 'b_hip_thrust_opt',
+          set_number: sn,
+          weight_kg: j === 0 ? rowW : 80 + (3 - w) * 5,
+          reps: 12,
+          is_warmup: 0,
+          created_at: new Date(new Date(ts).getTime() + sn * 120000).toISOString()
+        });
+      }
+    }
+  }
+  const dash = computeMotivationDashboard(sess, sets, plans, { nowMs: now, bodyweightKg: 90 });
+  assert.equal(dash.acwr.zone, 'optimal');
+  assert.ok(dash.acwr.ratio >= 0.8 && dash.acwr.ratio <= 1.3);
+  assert.ok(dash.relStrength.composite > 1.2, `Expected relative strength > 1.2×BW, got ${dash.relStrength.composite}`);
+  assert.ok(dash.density.avgKgPerMin > 0);
+  assert.equal(dash.consistency.bestStreakWeeks, 4);
+  assert.equal(dash.consistency.pct, 100);
+  assert.ok(dash.milestone.totalTonnageKg > 20000);
+  assert.ok(dash.milestone.unlocked && dash.milestone.next);
+  assert.ok(dash.momentum.topRiser && dash.momentum.topRiser.gainPct > 0);
+
+  const html = buildMotivationDashboardHtml(dash);
+  assert.ok(html.includes('ACWR') && html.includes('Force relative') && html.includes('Palier atteint'));
 });

@@ -3012,3 +3012,627 @@ export function computeAnatomyMapData(sessions, allSets, plans, options = {}) {
     }
   };
 }
+
+/* ═══════════════════════════════════════════════
+   EMPIRICAL DOSE-RESPONSE (PERSONAL MEV / MAV / MRV)
+   Rolling 4-6 week effective weekly volume vs Δe1RM/week
+   ═══════════════════════════════════════════════ */
+export const DOSE_RESPONSE_GROUPS = [
+  { id: 'all', label: 'Global Salle', refMev: 4, refMavMin: 8, refMavMax: 14, refMrv: 18 },
+  { id: 'poussee', label: 'Poussée / Pecs', refMev: 4, refMavMin: 8, refMavMax: 14, refMrv: 18 },
+  { id: 'tirage', label: 'Tirage / Dos', refMev: 6, refMavMin: 10, refMavMax: 16, refMrv: 20 },
+  { id: 'jambes', label: 'Jambes / Fessiers', refMev: 4, refMavMin: 8, refMavMax: 14, refMrv: 18 },
+  { id: 'epaules', label: 'Épaules / Coiffe', refMev: 4, refMavMin: 8, refMavMax: 14, refMrv: 18 },
+  { id: 'bras', label: 'Bras', refMev: 4, refMavMin: 6, refMavMax: 12, refMrv: 16 }
+];
+
+const DOSE_RESPONSE_ELIGIBLE_CHAINS = new Set(['poussee', 'tirage', 'jambes', 'epaules', 'bras']);
+
+/**
+ * Solves ordinary least squares quadratic regression y = a*x^2 + b*x + c via 3x3 Gaussian elimination.
+ * Returns null if points are insufficient or collinear.
+ */
+export function fitQuadraticCurve(points) {
+  if (!Array.isArray(points) || points.length < 4) return null;
+  const distinctX = new Set(points.map((p) => Math.round(p.x * 10)));
+  if (distinctX.size < 3) return null;
+
+  let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;
+  let t0 = 0, t1 = 0, t2 = 0;
+  for (const p of points) {
+    const x = p.x;
+    const y = p.y;
+    const x2 = x * x;
+    s0 += 1;
+    s1 += x;
+    s2 += x2;
+    s3 += x2 * x;
+    s4 += x2 * x2;
+    t0 += y;
+    t1 += x * y;
+    t2 += x2 * y;
+  }
+
+  // Solve M * [c, b, a]^T = [t0, t1, t2]^T
+  const m = [
+    [s0, s1, s2, t0],
+    [s1, s2, s3, t1],
+    [s2, s3, s4, t2]
+  ];
+
+  for (let col = 0; col < 3; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < 3; r++) {
+      if (Math.abs(m[r][col]) > Math.abs(m[pivot][col])) pivot = r;
+    }
+    if (Math.abs(m[pivot][col]) < 1e-9) return null;
+    if (pivot !== col) {
+      const tmp = m[col];
+      m[col] = m[pivot];
+      m[pivot] = tmp;
+    }
+    const div = m[col][col];
+    for (let j = col; j < 4; j++) m[col][j] /= div;
+    for (let r = 0; r < 3; r++) {
+      if (r === col) continue;
+      const factor = m[r][col];
+      for (let j = col; j < 4; j++) m[r][j] -= factor * m[col][j];
+    }
+  }
+
+  const c = m[0][3];
+  const b = m[1][3];
+  const a = m[2][3];
+  if (![a, b, c].every(Number.isFinite)) return null;
+
+  const meanY = t0 / s0;
+  let ssTot = 0;
+  let ssRes = 0;
+  for (const p of points) {
+    const pred = a * p.x * p.x + b * p.x + c;
+    ssRes += (p.y - pred) ** 2;
+    ssTot += (p.y - meanY) ** 2;
+  }
+  const r2 = ssTot > 1e-6 ? Math.max(0, Math.round((1 - ssRes / ssTot) * 100) / 100) : 0;
+
+  const isInvertedU = a < -0.002;
+  let peakX = null;
+  let peakY = null;
+  let mevX = null;
+  let mrvX = null;
+
+  if (isInvertedU) {
+    const vx = -b / (2 * a);
+    const vy = a * vx * vx + b * vx + c;
+    if (vx >= 1 && vx <= 30 && vy > 0) {
+      peakX = Math.round(vx * 10) / 10;
+      peakY = Math.round(vy * 100) / 100;
+      const disc = b * b - 4 * a * c;
+      if (disc > 0) {
+        const sqrtD = Math.sqrt(disc);
+        const r1 = (-b + sqrtD) / (2 * a);
+        const r2Root = (-b - sqrtD) / (2 * a);
+        const low = Math.min(r1, r2Root);
+        const high = Math.max(r1, r2Root);
+        if (low >= 0.5 && low < vx) mevX = Math.round(low * 10) / 10;
+        if (high > vx && high <= 32) mrvX = Math.round(high * 10) / 10;
+      }
+    }
+  }
+
+  return { a, b, c, r2, isInvertedU, peakX, peakY, mevX, mrvX };
+}
+
+function computeOlsSlopePerWeek(samples) {
+  if (!Array.isArray(samples) || samples.length < 2) return null;
+  const minT = Math.min(...samples.map((s) => s.tWeeks));
+  const maxT = Math.max(...samples.map((s) => s.tWeeks));
+  if (maxT - minT < 0.5) return null; // need at least ~3.5 days span
+  const n = samples.length;
+  const meanX = samples.reduce((a, p) => a + p.tWeeks, 0) / n;
+  const meanY = samples.reduce((a, p) => a + p.value, 0) / n;
+  let num = 0;
+  let den = 0;
+  for (const p of samples) {
+    const dx = p.tWeeks - meanX;
+    num += dx * (p.value - meanY);
+    den += dx * dx;
+  }
+  if (den < 1e-6) return null;
+  return num / den;
+}
+
+/**
+ * Crosses rolling 4-6 week effective weekly volume (sets/week) with normalized
+ * strength derivative (Δ e1RM %/week) per muscle group to explore personal MEV/MAV/MRV.
+ */
+export function computeDoseResponseAnalysis(sessions, allSets, plans, options = {}) {
+  const { group = 'all', windowWeeks = 4, nowMs = Date.now() } = options;
+  const winLen = Math.max(4, Math.min(6, Number(windowWeeks) || 4));
+  const groupSpec = DOSE_RESPONSE_GROUPS.find((g) => g.id === group) || DOSE_RESPONSE_GROUPS[0];
+
+  const sessMap = new Map();
+  const weekTsSet = new Set();
+  (sessions || []).forEach((s) => {
+    const ts = new Date(s.started_at).getTime();
+    if (Number.isNaN(ts)) return;
+    const plan = parseSessionMeta(s).plan;
+    sessMap.set(s.id, { s, ts, plan, weekKey: getIsoWeekKey(new Date(ts)) });
+  });
+
+  // Collect eligible weighted / assisted sets belonging to the selected group
+  const records = [];
+  const allTrackedWeeks = new Set();
+  (allSets || []).forEach((st) => {
+    if (st.is_warmup) return;
+    const sInfo = sessMap.get(st.session_id);
+    if (!sInfo) return;
+    const ex = findPlanExercise(plans, st.exercise_id);
+    if (!ex || ex.noProgress || ex.isCardio || ex.isMinutes || ex.isTimed || ex.isBand || ex.isBodyweight) return;
+    const chain = ex.chain || 'poussee';
+    if (!DOSE_RESPONSE_ELIGIBLE_CHAINS.has(chain)) return;
+    allTrackedWeeks.add(sInfo.weekKey);
+    if (group !== 'all' && chain !== group) return;
+
+    const loadKg = getEffectiveLoadKg(st.weight_kg, ex);
+    const reps = Number(st.reps) || 0;
+    if (loadKg <= 0 || reps <= 0) return;
+    const e1rm = estimate1RM(loadKg, reps);
+    if (e1rm <= 0) return;
+
+    weekTsSet.add(sInfo.weekKey);
+    records.push({
+      ts: sInfo.ts,
+      sessionId: sInfo.s.id,
+      weekKey: sInfo.weekKey,
+      canonId: getCanonicalExerciseKey(st.exercise_id),
+      chain,
+      e1rm
+    });
+  });
+
+  const totalTrackedWeeks = allTrackedWeeks.size;
+  const targetWeeksForReliable = 12;
+  const calibrationPct = Math.min(100, Math.round((totalTrackedWeeks / targetWeeksForReliable) * 100));
+
+  const baseCaveat = 'Piste exploratoire, pas un oracle : sommeil, stress, nutrition et récupération créent du bruit. Il faut ~12+ semaines de logs propres pour dégager un MEV / MRV personnel fiable.';
+
+  if (records.length === 0) {
+    return {
+      group: groupSpec,
+      windowWeeks: winLen,
+      totalTrackedWeeks,
+      targetWeeksForReliable,
+      calibrationPct,
+      maturity: 'calibration',
+      maturityLabel: 'Calibration (données insuffisantes)',
+      points: [],
+      fit: null,
+      currentWeeklySets: 0,
+      currentDeltaPctPerWeek: null,
+      estimatedMev: null,
+      estimatedMav: null,
+      estimatedMrv: null,
+      insight: `Enregistrez vos séances sur ${groupSpec.label} pour commencer à tracer votre courbe Dose-Réponse.`,
+      caveat: baseCaveat
+    };
+  }
+
+  // Group records by (session, canonId) -> best e1RM per exercise per session
+  const minTs = Math.min(...records.map((r) => r.ts));
+  const maxTs = Math.max(nowMs, ...records.map((r) => r.ts));
+  const firstMonday = getMondayStart(new Date(minTs));
+  const lastMonday = getMondayStart(new Date(maxTs));
+
+  const weekStarts = [];
+  for (let cur = new Date(firstMonday); cur.getTime() <= lastMonday.getTime(); cur.setDate(cur.getDate() + 7)) {
+    weekStarts.push(new Date(cur));
+  }
+
+  const MONTH_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  const points = [];
+
+  // For early histories (< winLen weeks), still emit 1 live rolling point covering observed weeks
+  const effectiveStepStarts = weekStarts.length >= winLen
+    ? weekStarts.slice(winLen - 1)
+    : [weekStarts[weekStarts.length - 1]];
+
+  effectiveStepStarts.forEach((endWeekMon) => {
+    const winEndMs = endWeekMon.getTime() + 7 * 86400000;
+    const spanWeeks = Math.min(winLen, Math.max(1, weekStarts.length));
+    const winStartMs = winEndMs - spanWeeks * 7 * 86400000;
+
+    const inWin = records.filter((r) => r.ts >= winStartMs && r.ts < winEndMs);
+    if (inWin.length < 3) return;
+
+    // Effective weekly sets for this group (for 'all', normalize per active muscle group so scale stays 4..20 sets/wk)
+    let weeklySets = 0;
+    if (group === 'all') {
+      const byChain = new Map();
+      inWin.forEach((r) => byChain.set(r.chain, (byChain.get(r.chain) || 0) + 1));
+      const chainAvg = Array.from(byChain.values()).reduce((a, b) => a + b, 0) / Math.max(1, byChain.size);
+      weeklySets = Math.round((chainAvg / spanWeeks) * 10) / 10;
+    } else {
+      weeklySets = Math.round((inWin.length / spanWeeks) * 10) / 10;
+    }
+
+    // Per-exercise best e1RM per session inside this window
+    const byExoSess = new Map();
+    inWin.forEach((r) => {
+      if (!byExoSess.has(r.canonId)) byExoSess.set(r.canonId, new Map());
+      const sm = byExoSess.get(r.canonId);
+      const prev = sm.get(r.sessionId);
+      if (!prev || r.e1rm > prev.e1rm) {
+        sm.set(r.sessionId, { ts: r.ts, e1rm: r.e1rm });
+      }
+    });
+
+    const pctSlopes = [];
+    const kgSlopes = [];
+    byExoSess.forEach((sm) => {
+      const samples = Array.from(sm.values())
+        .sort((a, b) => a.ts - b.ts)
+        .map((it) => ({ tWeeks: (it.ts - winStartMs) / (7 * 86400000), value: it.e1rm }));
+      if (samples.length < 2) return;
+      const slopeKg = computeOlsSlopePerWeek(samples);
+      if (slopeKg === null) return;
+      const base = samples[0].value;
+      if (base <= 0) return;
+      const pct = Math.max(-8, Math.min(10, (slopeKg / base) * 100));
+      pctSlopes.push(pct);
+      kgSlopes.push(slopeKg);
+    });
+
+    if (pctSlopes.length === 0) return;
+    const avgPct = Math.round((pctSlopes.reduce((a, b) => a + b, 0) / pctSlopes.length) * 100) / 100;
+    const avgKg = Math.round((kgSlopes.reduce((a, b) => a + b, 0) / kgSlopes.length) * 100) / 100;
+
+    const endSun = new Date(winEndMs - 86400000);
+    const label = `Fin ${endSun.getDate()} ${MONTH_SHORT[endSun.getMonth()]}`;
+    points.push({
+      weekKey: getIsoWeekKey(endWeekMon),
+      label,
+      x: weeklySets,
+      y: avgPct,
+      weeklySets,
+      deltaPctPerWeek: avgPct,
+      deltaKgPerWeek: avgKg,
+      exerciseCount: pctSlopes.length,
+      totalSetsInWindow: inWin.length
+    });
+  });
+
+  // Compute current active rolling 4-week volume even if no derivative yet
+  const recentCutoff = nowMs - winLen * 7 * 86400000;
+  const recentRecs = records.filter((r) => r.ts >= recentCutoff);
+  let currentWeeklySets = 0;
+  if (recentRecs.length > 0) {
+    const recentSpanWeeks = Math.max(1, Math.min(winLen, totalTrackedWeeks));
+    if (group === 'all') {
+      const byChain = new Map();
+      recentRecs.forEach((r) => byChain.set(r.chain, (byChain.get(r.chain) || 0) + 1));
+      const chainAvg = Array.from(byChain.values()).reduce((a, b) => a + b, 0) / Math.max(1, byChain.size);
+      currentWeeklySets = Math.round((chainAvg / recentSpanWeeks) * 10) / 10;
+    } else {
+      currentWeeklySets = Math.round((recentRecs.length / recentSpanWeeks) * 10) / 10;
+    }
+  }
+
+  const latestPt = points.length ? points[points.length - 1] : null;
+  const currentDeltaPctPerWeek = latestPt ? latestPt.deltaPctPerWeek : null;
+
+  let maturity = 'calibration';
+  let maturityLabel = `Calibration (${totalTrackedWeeks}/${targetWeeksForReliable} sem.)`;
+  if (points.length >= 8 && totalTrackedWeeks >= targetWeeksForReliable) {
+    maturity = 'reliable';
+    maturityLabel = `Signal exploitable (${points.length} fenêtres)`;
+  } else if (points.length >= 4 && totalTrackedWeeks >= 6) {
+    maturity = 'preliminary';
+    maturityLabel = `Tendance préliminaire (${points.length} fenêtres)`;
+  }
+
+  const fit = points.length >= 4 ? fitQuadraticCurve(points) : null;
+  const showPersonalBounds = Boolean(fit && fit.isInvertedU && fit.peakX !== null && maturity !== 'calibration');
+  const estimatedMev = showPersonalBounds ? fit.mevX : null;
+  const estimatedMav = showPersonalBounds ? fit.peakX : null;
+  const estimatedMrv = showPersonalBounds ? fit.mrvX : null;
+
+  let insight = '';
+  if (maturity === 'calibration') {
+    const refZone = `${groupSpec.refMavMin}–${groupSpec.refMavMax} sér./sem.`;
+    const curSign = currentDeltaPctPerWeek !== null
+      ? ` (tendance actuelle : ${currentDeltaPctPerWeek >= 0 ? '+' : ''}${String(currentDeltaPctPerWeek).replace('.', ',')} % e1RM/sem.)`
+      : '';
+    insight = `Volume actuel sur ${groupSpec.label} : ~${String(currentWeeklySets).replace('.', ',')} sér./sem.${curSign}. Repère littérature MAV : ${refZone}. Continuez à logger pour calibrer votre courbe personnelle.`;
+  } else if (showPersonalBounds) {
+    const r2Str = `R² = ${String(fit.r2).replace('.', ',')}`;
+    const mevTxt = estimatedMev !== null ? `MEV ~${String(estimatedMev).replace('.', ',')} · ` : '';
+    const mrvTxt = estimatedMrv !== null ? ` · MRV ~${String(estimatedMrv).replace('.', ',')}` : '';
+    insight = `Zone optimale empirique estimée : ${mevTxt}Sweet spot ~${String(estimatedMav).replace('.', ',')} sér./sem.${mrvTxt} (${r2Str}).`;
+  } else {
+    const bestPt = [...points].sort((a, b) => b.deltaPctPerWeek - a.deltaPctPerWeek)[0];
+    insight = bestPt
+      ? `Phase ascendante ou plateau doux : aucun plafond MRV atteint jusqu’ici. Meilleure réponse observée autour de ${String(bestPt.weeklySets).replace('.', ',')} sér./sem. (${bestPt.deltaPctPerWeek >= 0 ? '+' : ''}${String(bestPt.deltaPctPerWeek).replace('.', ',')} %/sem.).`
+      : 'Volume encore trop homogène pour tracer une courbe en cloche — variez légèrement le volume par cycle pour explorer la réponse.';
+  }
+
+  return {
+    group: groupSpec,
+    windowWeeks: winLen,
+    totalTrackedWeeks,
+    targetWeeksForReliable,
+    calibrationPct,
+    maturity,
+    maturityLabel,
+    points,
+    fit,
+    currentWeeklySets,
+    currentDeltaPctPerWeek,
+    estimatedMev,
+    estimatedMav,
+    estimatedMrv,
+    insight,
+    caveat: baseCaveat
+  };
+}
+
+/* ═══════════════════════════════════════════════
+   MOTIVATION & PERFORMANCE ANALYTICS DASHBOARD
+   ACWR (7d/28d), Relative Strength (×PDC), Work Density,
+   Consistency, Tonnage Milestones & 30-day Momentum
+   ═══════════════════════════════════════════════ */
+const TONNAGE_MILESTONES = [
+  { kg: 5000, icon: '🚐', label: 'Camionnette (5 t)' },
+  { kg: 15000, icon: '🚌', label: 'Bus urbain (15 t)' },
+  { kg: 30000, icon: '🚛', label: 'Semi-remorque (30 t)' },
+  { kg: 55000, icon: '🐋', label: 'Baleine grise (55 t)' },
+  { kg: 100000, icon: '✈️', label: 'Airbus A320 (100 t)' },
+  { kg: 250000, icon: '🚀', label: 'Fusée Ariane 6 (250 t)' },
+  { kg: 500000, icon: '🛫', label: 'Airbus A380 (500 t)' },
+  { kg: 1000000, icon: '🗼', label: '1 000 tonnes !' }
+];
+
+export function computeMotivationDashboard(sessions, allSets, plans, options = {}) {
+  const { nowMs = Date.now(), bodyweightKg = userBodyweightKg } = options;
+  const bw = Math.max(35, Number(bodyweightKg) || 90);
+  const allSess = Array.isArray(sessions) ? sessions : [];
+  const allSt = Array.isArray(allSets) ? allSets : [];
+
+  const sessById = new Map();
+  allSess.forEach((s) => {
+    const ts = new Date(s.started_at).getTime();
+    if (!Number.isNaN(ts)) sessById.set(s.id, { s, ts, meta: parseSessionMeta(s) });
+  });
+
+  // 1. ACWR (Acute 7d vs Chronic 28d weekly avg effective active sets)
+  const d7 = nowMs - 7 * 86400000;
+  const d28 = nowMs - 28 * 86400000;
+  let acuteSets = 0;
+  let chronic28Sets = 0;
+  const activeWeeks28 = new Set();
+  let totalTonnageKg = 0;
+
+  // 2. Relative Strength (best effective e1RM / BW across key patterns)
+  const bestE1rmByExo = new Map();
+
+  allSt.forEach((st) => {
+    if (st.is_warmup) return;
+    const sInfo = sessById.get(st.session_id);
+    if (!sInfo) return;
+    const ex = findPlanExercise(plans, st.exercise_id);
+    totalTonnageKg += getSetTonnage(st, ex);
+
+    if (!ex?.noProgress && !ex?.isCardio && ex?.chain !== 'cardio') {
+      if (sInfo.ts >= d7 && sInfo.ts <= nowMs) acuteSets++;
+      if (sInfo.ts >= d28 && sInfo.ts <= nowMs) {
+        chronic28Sets++;
+        activeWeeks28.add(getIsoWeekKey(new Date(sInfo.ts)));
+      }
+    }
+
+    if (ex && !ex.noProgress && !ex.isCardio && !ex.isMinutes && !ex.isTimed && !ex.isBand && !ex.isBodyweight) {
+      const loadKg = getEffectiveLoadKg(st.weight_kg, ex, bw);
+      const reps = Number(st.reps) || 0;
+      if (loadKg > 0 && reps > 0) {
+        const rm = estimate1RM(loadKg, reps);
+        const canon = getCanonicalExerciseKey(st.exercise_id);
+        const prev = bestE1rmByExo.get(canon);
+        if (!prev || rm > prev.e1rm) {
+          bestE1rmByExo.set(canon, { e1rm: rm, name: ex.name, chain: ex.chain || 'poussee', ratio: Math.round((rm / bw) * 100) / 100 });
+        }
+      }
+    }
+  });
+
+  const chronicWeeklySets = Math.round((chronic28Sets / 4) * 10) / 10;
+  let acwr = { ratio: null, acuteSets, chronicWeeklySets, zone: 'calibration', label: 'Calibration', hint: '3+ sem. requises' };
+  if (activeWeeks28.size >= 3 && chronicWeeklySets >= 4) {
+    const ratio = Math.round((acuteSets / chronicWeeklySets) * 100) / 100;
+    let zone = 'optimal';
+    let label = 'Zone sûre';
+    let hint = 'Charge aiguë alignée sur votre socle 28 j (0,8–1,3)';
+    if (ratio < 0.8) {
+      zone = 'underload';
+      label = 'Récup / Léger';
+      hint = 'Semaine plus légère que votre moyenne 28 j';
+    } else if (ratio > 1.35) {
+      zone = 'high';
+      label = 'Pic de charge';
+      hint = 'Volume 7 j élevé vs 28 j : vigilance épaule / L5-S1';
+    }
+    acwr = { ratio, acuteSets, chronicWeeklySets, zone, label, hint };
+  }
+
+  // Relative strength composite across main patterns (best per chain)
+  const bestByChain = new Map();
+  bestE1rmByExo.forEach((v) => {
+    const cur = bestByChain.get(v.chain);
+    if (!cur || v.ratio > cur.ratio) bestByChain.set(v.chain, v);
+  });
+  const coreRatios = ['poussee', 'tirage', 'jambes']
+    .map((c) => bestByChain.get(c))
+    .filter(Boolean);
+  const allLiftEntries = Array.from(bestE1rmByExo.values()).sort((a, b) => b.ratio - a.ratio);
+  const bestLift = allLiftEntries[0] || null;
+  const relStrengthComposite = coreRatios.length
+    ? Math.round((coreRatios.reduce((a, b) => a + b.ratio, 0) / coreRatios.length) * 100) / 100
+    : (bestLift ? bestLift.ratio : null);
+
+  // 3. Work Density (kg/min over recent 4 gym sessions vs previous 4)
+  const { insights } = computeChronologicalSessionInsights(plans, allSess, allSt);
+  const gymAsc = [...allSess]
+    .filter((s) => {
+      const p = parseSessionMeta(s).plan;
+      return (p === 'A' || p === 'B') && (Number(s.duration_seconds) || 0) >= 600;
+    })
+    .sort((a, b) => new Date(a.started_at) - new Date(b.started_at));
+
+  const gymDensities = gymAsc
+    .map((s) => insights.get(s.id)?.kgPerMin || 0)
+    .filter((d) => d > 0);
+  let avgDensity = null;
+  let densityDeltaPct = null;
+  if (gymDensities.length > 0) {
+    const recentSlice = gymDensities.slice(-4);
+    avgDensity = Math.round(recentSlice.reduce((a, b) => a + b, 0) / recentSlice.length);
+    const prevSlice = gymDensities.length >= 6 ? gymDensities.slice(-8, -4) : (gymDensities.length >= 2 ? [gymDensities[0]] : []);
+    if (prevSlice.length > 0) {
+      const prevAvg = prevSlice.reduce((a, b) => a + b, 0) / prevSlice.length;
+      if (prevAvg > 0) densityDeltaPct = Math.round(((avgDensity - prevAvg) / prevAvg) * 100);
+    }
+  }
+
+  // Average real inter-set rest from recent 6 gym sessions
+  const restSamples = gymAsc
+    .slice(-6)
+    .map((s) => insights.get(s.id)?.realRest?.avgRestSec)
+    .filter((v) => Number.isFinite(v) && v > 0);
+  const avgRealRestSec = restSamples.length
+    ? Math.round(restSamples.reduce((a, b) => a + b, 0) / restSamples.length)
+    : null;
+
+  // 4. Consistency & All-Time Best Streak
+  const weekCounts = new Map();
+  let earliestTs = Infinity;
+  allSess.forEach((s) => {
+    const ts = new Date(s.started_at).getTime();
+    if (Number.isNaN(ts)) return;
+    if (ts < earliestTs) earliestTs = ts;
+    const wk = getIsoWeekKey(new Date(ts));
+    weekCounts.set(wk, (weekCounts.get(wk) || 0) + 1);
+  });
+
+  let bestStreakWeeks = 0;
+  let curStreakRun = 0;
+  let totalSpanWeeks = 0;
+  let hitTargetWeeks = 0;
+  if (Number.isFinite(earliestTs)) {
+    const startMon = getMondayStart(new Date(earliestTs));
+    const endMon = getMondayStart(new Date(nowMs));
+    const allWeekKeys = [];
+    for (let cur = new Date(startMon); cur.getTime() <= endMon.getTime(); cur.setDate(cur.getDate() + 7)) {
+      allWeekKeys.push(getIsoWeekKey(cur));
+    }
+    allWeekKeys.forEach((wk) => {
+      const cnt = weekCounts.get(wk) || 0;
+      if (cnt >= 1) {
+        curStreakRun++;
+        if (curStreakRun > bestStreakWeeks) bestStreakWeeks = curStreakRun;
+      } else {
+        curStreakRun = 0;
+      }
+    });
+    const recent16 = allWeekKeys.slice(-16);
+    totalSpanWeeks = recent16.length;
+    hitTargetWeeks = recent16.filter((wk) => (weekCounts.get(wk) || 0) >= 2).length;
+  }
+  const consistencyPct = totalSpanWeeks > 0 ? Math.round((hitTargetWeeks / totalSpanWeeks) * 100) : 0;
+
+  // 5. Tonnage Milestone
+  const roundedTon = Math.round(totalTonnageKg);
+  let unlocked = null;
+  let nextMilestone = TONNAGE_MILESTONES[0];
+  for (let i = 0; i < TONNAGE_MILESTONES.length; i++) {
+    if (roundedTon >= TONNAGE_MILESTONES[i].kg) {
+      unlocked = TONNAGE_MILESTONES[i];
+      nextMilestone = TONNAGE_MILESTONES[i + 1] || null;
+    } else {
+      nextMilestone = TONNAGE_MILESTONES[i];
+      break;
+    }
+  }
+  const prevKg = unlocked ? unlocked.kg : 0;
+  const milestonePct = nextMilestone
+    ? Math.max(0, Math.min(100, Math.round(((roundedTon - prevKg) / (nextMilestone.kg - prevKg)) * 100)))
+    : 100;
+
+  // 6. 30-day PR Momentum & Fastest-Rising Exercise
+  const d30 = nowMs - 30 * 86400000;
+  let prsLast30d = 0;
+  allSess.forEach((s) => {
+    const ts = new Date(s.started_at).getTime();
+    if (!Number.isNaN(ts) && ts >= d30) {
+      prsLast30d += insights.get(s.id)?.prExerciseIds?.size || 0;
+    }
+  });
+
+  // Find fastest-rising exercise (highest positive % gain over recent 60 days, ≥ 2 sessions)
+  let topRiser = null;
+  const d60 = nowMs - 60 * 86400000;
+  const recentExoMap = new Map();
+  allSt.forEach((st) => {
+    if (st.is_warmup) return;
+    const sInfo = sessById.get(st.session_id);
+    if (!sInfo || sInfo.ts < d60) return;
+    const ex = findPlanExercise(plans, st.exercise_id);
+    if (!ex || ex.noProgress || ex.isCardio) return;
+    const canon = getCanonicalExerciseKey(st.exercise_id);
+    if (!recentExoMap.has(canon)) recentExoMap.set(canon, { ex, bySess: new Map() });
+    const entry = recentExoMap.get(canon);
+    if (!entry.bySess.has(st.session_id)) entry.bySess.set(st.session_id, { ts: sInfo.ts, sets: [] });
+    entry.bySess.get(st.session_id).sets.push(st);
+  });
+
+  recentExoMap.forEach(({ ex, bySess }) => {
+    const sessList = Array.from(bySess.values()).sort((a, b) => a.ts - b.ts);
+    if (sessList.length < 2) return;
+    const firstPerf = computeExerciseUnitPerf(ex, sessList[0].sets);
+    const lastPerf = computeExerciseUnitPerf(ex, sessList[sessList.length - 1].sets);
+    if (firstPerf <= 0 || lastPerf <= firstPerf) return;
+    const gainPct = Math.round(((lastPerf - firstPerf) / firstPerf) * 100);
+    if (gainPct >= 3 && (!topRiser || gainPct > topRiser.gainPct)) {
+      topRiser = { exerciseId: ex.id, name: ex.name, gainPct };
+    }
+  });
+
+  return {
+    acwr,
+    relStrength: {
+      composite: relStrengthComposite,
+      bestLift,
+      bodyweightKg: bw
+    },
+    density: {
+      avgKgPerMin: avgDensity,
+      deltaPct: densityDeltaPct,
+      avgRealRestSec
+    },
+    consistency: {
+      pct: consistencyPct,
+      hitTargetWeeks,
+      totalSpanWeeks,
+      bestStreakWeeks
+    },
+    milestone: {
+      totalTonnageKg: roundedTon,
+      unlocked,
+      next: nextMilestone,
+      progressPct: milestonePct,
+      remainingKg: nextMilestone ? Math.max(0, nextMilestone.kg - roundedTon) : 0
+    },
+    momentum: {
+      prsLast30d,
+      topRiser
+    }
+  };
+}

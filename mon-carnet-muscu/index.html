@@ -311,12 +311,24 @@
         <div class="og-card-header" style="margin-bottom:8px;">
           <div>
             <h2 class="og-h2">Objectifs de la semaine</h2>
-            <div class="og-label-sm">Cible : 2× Salle • 2× Maison • 10–15 min Cardio</div>
+            <div class="og-label-sm">Cible : 2× Salle • 2× Maison • Cardio Z2 progressif</div>
           </div>
           <span class="og-badge og-badge-ok" id="statsStreakBadge">🔥 0 sem.</span>
         </div>
         <div class="grid-3" id="statsWeeklyRings"></div>
         <div class="lifetime-strip" id="statsLifetimeBar"></div>
+      </div>
+
+      <!-- Performance & Motivation Dashboard (ACWR, Force Relative, Densité, Constance & Jalons) -->
+      <div class="og-card" id="statsMotivationCard">
+        <div class="og-card-header" style="margin-bottom:8px;">
+          <div>
+            <h2 class="og-h2">⚡ Performance &amp; Dynamique</h2>
+            <div class="og-label-sm">Charge aiguë/chronique (ACWR), force relative, densité &amp; paliers</div>
+          </div>
+          <span class="og-badge og-badge-accent" id="statsMotivationBadge">—</span>
+        </div>
+        <div id="statsMotivationBody"></div>
       </div>
 
       <!-- Monthly Summary Card (Bilan du mois) -->
@@ -414,6 +426,31 @@
         <div class="grid-3" id="statsExoKpis" style="margin-bottom:10px;"></div>
         <div id="statsChartPointInfo" class="chart-point-info hidden"></div>
         <div id="statsExoChart" style="width:100%;overflow:hidden;"></div>
+      </div>
+
+      <!-- Empirical Dose-Response Curve (Personal MEV / MAV / MRV) -->
+      <div class="og-card" id="statsDoseResponseCard">
+        <div class="og-card-header" style="margin-bottom:8px;">
+          <div style="min-width:0;">
+            <h2 class="og-h2">🧪 Dose-Réponse (MEV / MRV personnels)</h2>
+            <div class="og-label-sm">Volume effectif hebdo vs dérivée de force (Δ e1RM / sem.)</div>
+          </div>
+          <span class="og-badge og-badge-accent" id="statsDrBadge">Calibration</span>
+        </div>
+        <div class="dr-controls-row">
+          <select id="statsDrGroupSelect" class="og-select" aria-label="Groupe musculaire Dose-Réponse"></select>
+          <div class="seg-bar cols-3" id="statsDrWindowBar" style="margin:0;">
+            <button type="button" class="seg-btn active" data-drwin="4">4 sem.</button>
+            <button type="button" class="seg-btn" data-drwin="5">5 sem.</button>
+            <button type="button" class="seg-btn" data-drwin="6">6 sem.</button>
+          </div>
+        </div>
+        <div id="statsDrCalibrationBar"></div>
+        <div class="grid-3" id="statsDrKpis" style="margin-bottom:10px;"></div>
+        <div id="statsDrPointInfo" class="chart-point-info hidden"></div>
+        <div id="statsDrChart" style="width:100%;overflow:hidden;"></div>
+        <div id="statsDrInsight" class="monthly-tip-box" style="margin-top:8px;"></div>
+        <div id="statsDrCaveat" class="dr-caveat-box"></div>
       </div>
 
       <!-- PR & Charges Summary Table (Suivi Charges) -->

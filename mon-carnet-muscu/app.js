@@ -114,6 +114,9 @@ import {
   let selectedOverviewIdx = null;
   let selectedHeatmapDate = null;
   let selectedChartPointIdx = null;
+  let doseResponseGroup = 'all';
+  let doseResponseWindow = 4;
+  let selectedDrPointIdx = null;
   let historyFilter = 'all';
   let historyVisibleLimit = 12;
   const expandedHistoryIds = new Set();
@@ -472,6 +475,9 @@ import {
       selectedHeatmapDate,
       selectedChartPointIdx,
       selectedStatsExoId,
+      doseResponseGroup,
+      doseResponseWindow,
+      selectedDrPointIdx,
       bodyweightKg,
       longevityTests
     }),
@@ -479,6 +485,7 @@ import {
       if ('selectedStatsExoId' in patch) selectedStatsExoId = patch.selectedStatsExoId;
       if ('selectedChartPointIdx' in patch) selectedChartPointIdx = patch.selectedChartPointIdx;
       if ('selectedOverviewIdx' in patch) selectedOverviewIdx = patch.selectedOverviewIdx;
+      if ('selectedDrPointIdx' in patch) selectedDrPointIdx = patch.selectedDrPointIdx;
     }
   });
 
@@ -2677,6 +2684,7 @@ import {
   function getSelectedMonthlyReport() { return statsView.getSelectedMonthlyReport(); }
   function renderOverviewTimeSeries() { return statsView.renderOverviewTimeSeries(); }
   function renderExerciseProgression(exerciseId) { return statsView.renderExerciseProgression(exerciseId); }
+  function renderDoseResponseCard() { return statsView.renderDoseResponseCard(); }
   function renderHeatmap() { return statsView.renderHeatmap(); }
 
   function openCardioLibreModal() {
@@ -3943,6 +3951,40 @@ import {
       } catch (_) {
         showToast('Impossible de copier automatiquement');
       }
+    });
+    $('statsMotivationBody')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-monthly-exo]');
+      if (!btn) return;
+      const exId = btn.dataset.monthlyExo;
+      statsSubTab = 'charges';
+      const sel = $('statsExoSelect');
+      if (sel && !Array.from(sel.options).some((o) => o.value === exId)) {
+        statsScope = 'all';
+      }
+      selectedStatsExoId = exId;
+      selectedChartPointIdx = null;
+      renderStatsView();
+      if ($('statsExoSelect')) $('statsExoSelect').value = exId;
+      renderExerciseProgression(exId);
+      $('statsExoSelect')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    $('statsDrGroupSelect')?.addEventListener('change', (e) => {
+      doseResponseGroup = e.target.value;
+      selectedDrPointIdx = null;
+      renderDoseResponseCard();
+    });
+    document.querySelectorAll('#statsDrWindowBar .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        doseResponseWindow = Number(btn.dataset.drwin) || 4;
+        selectedDrPointIdx = null;
+        renderDoseResponseCard();
+      });
+    });
+    $('statsDrChart')?.addEventListener('click', (e) => {
+      const pt = e.target.closest('[data-dr-pt]');
+      if (!pt) return;
+      selectedDrPointIdx = Number(pt.dataset.drPt);
+      renderDoseResponseCard();
     });
     $('statsMonthlyBody')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-monthly-exo]');

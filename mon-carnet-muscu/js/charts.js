@@ -388,3 +388,243 @@ export function buildPerformanceTestsHtml(summary) {
     </div>
   `;
 }
+
+/**
+ * Empirical Dose-Response SVG Scatter + Inverted-U Curve (Weekly Sets vs Δ e1RM %/wk)
+ */
+export function buildDoseResponseSvgHtml(dr, selectedIdx = null) {
+  if (!dr) return '';
+  const pts = Array.isArray(dr.points) ? dr.points : [];
+  const grp = dr.group || { refMev: 4, refMavMin: 8, refMavMax: 14, refMrv: 18 };
+  const W = 380;
+  const H = 192;
+  const padL = 42;
+  const padR = 14;
+  const padT = 18;
+  const padB = 30;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const xs = pts.map((p) => p.x);
+  if (dr.currentWeeklySets > 0) xs.push(dr.currentWeeklySets);
+  if (dr.estimatedMrv) xs.push(dr.estimatedMrv);
+  const maxX = Math.max(grp.refMrv + 2, ...(xs.length ? xs : [16])) * 1.05;
+  const minX = 0;
+
+  const ys = pts.map((p) => p.y);
+  let minY = Math.min(-1.5, ...(ys.length ? ys : [-1]));
+  let maxY = Math.max(3.5, ...(ys.length ? ys : [3]));
+  const ySpan = Math.max(2, maxY - minY);
+  minY -= ySpan * 0.1;
+  maxY += ySpan * 0.12;
+
+  const xOf = (x) => padL + ((x - minX) / (maxX - minX)) * plotW;
+  const yOf = (y) => padT + plotH - ((y - minY) / (maxY - minY)) * plotH;
+  const yZero = yOf(0);
+
+  // Shaded sweet-spot band: personal MEV/MRV if reliable/preliminary inverted-U, else literature MAV reference band
+  const hasPersonalZone = Boolean(dr.estimatedMav !== null);
+  const bandMinX = hasPersonalZone ? (dr.estimatedMev ?? Math.max(2, dr.estimatedMav - 3)) : grp.refMavMin;
+  const bandMaxX = hasPersonalZone ? (dr.estimatedMrv ?? Math.min(maxX, dr.estimatedMav + 4)) : grp.refMavMax;
+  const bx1 = xOf(Math.max(minX, bandMinX));
+  const bx2 = xOf(Math.min(maxX, bandMaxX));
+  const bandLabel = hasPersonalZone ? 'Zone optimale (est.)' : 'Repère MAV (littérature)';
+
+  const bandSvg = `
+    <rect x="${bx1.toFixed(1)}" y="${padT}" width="${Math.max(4, bx2 - bx1).toFixed(1)}" height="${plotH}"
+      fill="${hasPersonalZone ? 'rgba(16,185,129,0.12)' : 'rgba(59,130,246,0.08)'}" rx="4" />
+    <text x="${((bx1 + bx2) / 2).toFixed(1)}" y="${padT + 11}" text-anchor="middle" font-size="9" font-weight="700"
+      fill="${hasPersonalZone ? 'var(--ok)' : 'var(--accent)'}" opacity="0.88">${esc(bandLabel)}</text>
+  `;
+
+  // Horizontal grid + zero axis
+  const yTicks = [minY, 0, maxY];
+  const yGridSvg = yTicks.map((yv) => {
+    const yy = yOf(yv);
+    const isZero = Math.abs(yv) < 1e-6;
+    const lbl = isZero ? '0%' : `${yv > 0 ? '+' : ''}${yv.toFixed(1).replace('.', ',')}%`;
+    return `
+      <line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - padR}" y2="${yy.toFixed(1)}"
+        stroke="${isZero ? 'var(--border-strong)' : 'var(--border)'}"
+        stroke-width="${isZero ? '1.3' : '1'}"
+        stroke-dasharray="${isZero ? '4 3' : '2 3'}" />
+      <text x="${padL - 5}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--label)">${lbl}</text>
+    `;
+  }).join('');
+
+  // X-axis ticks (sets/week)
+  const stepX = maxX > 24 ? 6 : 4;
+  let xGridSvg = '';
+  for (let xv = 0; xv <= maxX; xv += stepX) {
+    const xx = xOf(xv);
+    xGridSvg += `
+      <line x1="${xx.toFixed(1)}" y1="${padT}" x2="${xx.toFixed(1)}" y2="${padT + plotH}" stroke="var(--border)" stroke-dasharray="2 4" opacity="0.55" />
+      <text x="${xx.toFixed(1)}" y="${H - 13}" text-anchor="middle" font-size="9.5" fill="var(--label)">${xv}</text>
+    `;
+  }
+
+  // Fitted quadratic curve (if >= 4 points)
+  let curveSvg = '';
+  if (dr.fit && pts.length >= 4) {
+    const { a, b, c } = dr.fit;
+    const curveMinX = Math.max(0.5, Math.min(...pts.map((p) => p.x)) - 1);
+    const curveMaxX = Math.min(maxX, Math.max(...pts.map((p) => p.x)) + 1.5);
+    const samples = [];
+    const steps = 28;
+    for (let i = 0; i <= steps; i++) {
+      const cx = curveMinX + (i / steps) * (curveMaxX - curveMinX);
+      const cy = a * cx * cx + b * cx + c;
+      if (cy >= minY - 1 && cy <= maxY + 1) {
+        const clampedY = Math.max(minY, Math.min(maxY, cy));
+        samples.push(`${xOf(cx).toFixed(1)},${yOf(clampedY).toFixed(1)}`);
+      }
+    }
+    if (samples.length >= 2) {
+      const isReliable = dr.maturity === 'reliable';
+      curveSvg = `
+        <polyline fill="none" stroke="var(--accent)" stroke-width="2.2"
+          stroke-dasharray="${isReliable ? 'none' : '5 4'}"
+          stroke-linecap="round" stroke-linejoin="round"
+          points="${samples.join(' ')}" opacity="${isReliable ? '0.95' : '0.72'}" />
+      `;
+    }
+  }
+
+  // Personal MAV peak marker
+  let markersSvg = '';
+  if (dr.estimatedMav !== null) {
+    const mx = xOf(dr.estimatedMav);
+    markersSvg += `
+      <line x1="${mx.toFixed(1)}" y1="${padT + 14}" x2="${mx.toFixed(1)}" y2="${padT + plotH}" stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="3 2" />
+      <text x="${mx.toFixed(1)}" y="${padT + plotH - 4}" text-anchor="middle" font-size="9" font-weight="800" fill="var(--ok)">MAV ${String(dr.estimatedMav).replace('.', ',')}</text>
+    `;
+  }
+
+  // Current active volume vertical indicator when no scatter points yet
+  if (pts.length === 0 && dr.currentWeeklySets > 0) {
+    const cx = xOf(dr.currentWeeklySets);
+    markersSvg += `
+      <line x1="${cx.toFixed(1)}" y1="${padT + 14}" x2="${cx.toFixed(1)}" y2="${padT + plotH}" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="3 3" />
+      <circle cx="${cx.toFixed(1)}" cy="${yZero.toFixed(1)}" r="5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2" />
+      <text x="${cx.toFixed(1)}" y="${(yZero - 9).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="var(--accent)">Actuel : ${String(dr.currentWeeklySets).replace('.', ',')} sér.</text>
+    `;
+  }
+
+  // Scatter points
+  const dotsSvg = pts.map((p, idx) => {
+    const cx = xOf(p.x);
+    const cy = yOf(Math.max(minY, Math.min(maxY, p.y)));
+    const isSel = idx === selectedIdx;
+    const isLatest = idx === pts.length - 1;
+    const fill = p.y >= 0.2 ? 'var(--ok)' : (p.y <= -0.2 ? 'var(--warn)' : 'var(--accent)');
+    return `
+      ${isSel ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />` : ''}
+      ${isLatest && !isSel ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7.5" fill="none" stroke="${fill}" stroke-width="1.3" opacity="0.65" />` : ''}
+      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isSel ? '5.2' : '4.2'}" fill="${fill}" stroke="var(--surface)" stroke-width="1.8" />
+      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="16" fill="transparent" class="chart-hit-dot" data-dr-pt="${idx}" />
+    `;
+  }).join('');
+
+  return `
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">
+      ${bandSvg}
+      ${xGridSvg}
+      ${yGridSvg}
+      ${curveSvg}
+      ${markersSvg}
+      ${dotsSvg}
+      <text x="${(padL + plotW / 2).toFixed(1)}" y="${H - 2}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--text-muted)">Volume effectif (séries / semaine — fenêtre ${dr.windowWeeks} sem.)</text>
+    </svg>
+  `;
+}
+
+/**
+ * Motivation & Performance Analytics Dashboard Card Body
+ */
+export function buildMotivationDashboardHtml(dash) {
+  if (!dash) return '';
+  const { acwr, relStrength, density, consistency, milestone, momentum } = dash;
+
+  const acwrColor = acwr.zone === 'optimal'
+    ? 'var(--ok)'
+    : (acwr.zone === 'high' ? 'var(--warn)' : 'var(--accent)');
+  const acwrVal = acwr.ratio !== null ? String(acwr.ratio).replace('.', ',') : '—';
+  const acwrSub = acwr.ratio !== null
+    ? `${acwr.label} (${acwr.acuteSets} vs ${String(acwr.chronicWeeklySets).replace('.', ',')} sér./sem)`
+    : `${acwr.acuteSets} sér. (7 j) • ${acwr.hint}`;
+
+  const relVal = relStrength.composite !== null
+    ? `${String(relStrength.composite).replace('.', ',')}× PDC`
+    : '—';
+  const relSub = relStrength.bestLift
+    ? `Top : ${relStrength.bestLift.name.split('(')[0].trim()} (${String(relStrength.bestLift.ratio).replace('.', ',')}×)`
+    : `Base PDC ${relStrength.bodyweightKg} kg`;
+
+  const densVal = density.avgKgPerMin !== null ? `${density.avgKgPerMin} kg/m` : '—';
+  const densDelta = density.deltaPct !== null
+    ? ` (${density.deltaPct >= 0 ? '+' : ''}${density.deltaPct} %)`
+    : '';
+  const restStr = density.avgRealRestSec
+    ? `Repos réel ~${Math.floor(density.avgRealRestSec / 60)}m${String(density.avgRealRestSec % 60).padStart(2, '0')}`
+    : 'Moy. 4 dernières séances';
+
+  const consVal = `${consistency.pct} %`;
+  const consSub = `Record : 🔥 ${consistency.bestStreakWeeks} sem. de suite`;
+
+  const tonStr = milestone.totalTonnageKg >= 1000
+    ? `${(milestone.totalTonnageKg / 1000).toFixed(1).replace('.', ',')} t`
+    : `${milestone.totalTonnageKg} kg`;
+  const remStr = milestone.remainingKg >= 1000
+    ? `${(milestone.remainingKg / 1000).toFixed(1).replace('.', ',')} t`
+    : `${milestone.remainingKg} kg`;
+  const unlockedTxt = milestone.unlocked
+    ? `${milestone.unlocked.icon} Palier atteint : ${milestone.unlocked.label}`
+    : 'En route vers votre 1er palier !';
+  const nextTxt = milestone.next
+    ? `Prochain : ${milestone.next.icon} ${milestone.next.label} (reste ${remStr})`
+    : '🏆 Tous les paliers dépassés !';
+
+  const topRiserHtml = momentum.topRiser
+    ? `<button type="button" class="monthly-prog-row" data-monthly-exo="${esc(momentum.topRiser.exerciseId)}" style="margin-top:8px;">
+        <span class="monthly-prog-name">🚀 Meilleure accélération (60 j) : ${esc(momentum.topRiser.name)}</span>
+        <span class="monthly-prog-val">+${momentum.topRiser.gainPct} %</span>
+      </button>`
+    : '';
+
+  return `
+    <div class="motivation-kpi-grid">
+      <div class="kpi-tile">
+        <div class="og-label-sm">ACWR (7 j / 28 j)</div>
+        <div class="kpi-val tabular" style="color:${acwrColor};">${esc(acwrVal)}</div>
+        <div class="kpi-sub">${esc(acwrSub)}</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="og-label-sm">Force relative</div>
+        <div class="kpi-val tabular">${esc(relVal)}</div>
+        <div class="kpi-sub">${esc(relSub)}</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="og-label-sm">Densité salle</div>
+        <div class="kpi-val tabular">${esc(densVal)}<span style="font-size:12px;color:${(density.deltaPct || 0) >= 0 ? 'var(--ok)' : 'var(--warn)'};">${esc(densDelta)}</span></div>
+        <div class="kpi-sub">${esc(restStr)}</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="og-label-sm">Constance (≥2×/sem)</div>
+        <div class="kpi-val tabular">${esc(consVal)}</div>
+        <div class="kpi-sub">${esc(consSub)} • 🏆 ${momentum.prsLast30d} PR (30 j)</div>
+      </div>
+    </div>
+
+    <div class="milestone-box">
+      <div class="flex-between" style="gap:8px;margin-bottom:4px;">
+        <span style="font-size:12px;font-weight:800;">${esc(unlockedTxt)}</span>
+        <span class="og-badge og-badge-accent tabular">${esc(tonStr)} soulevées</span>
+      </div>
+      <div class="progress-track" style="height:7px;">
+        <div class="progress-fill" style="width:${milestone.progressPct}%;background:var(--ok);"></div>
+      </div>
+      <div class="og-label-sm" style="margin-top:4px;">${esc(nextTxt)}</div>
+    </div>
+    ${topRiserHtml}
+  `;
+}

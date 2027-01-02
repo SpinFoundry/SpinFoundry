@@ -31,7 +31,10 @@ import {
   evaluateLongevitySnapshot,
   computePerformanceTestsSummary,
   computeSymmetrySummary,
-  computeAnatomyMapData
+  computeAnatomyMapData,
+  DOSE_RESPONSE_GROUPS,
+  computeDoseResponseAnalysis,
+  computeMotivationDashboard
 } from '../engine.js';
 
 import {
@@ -40,7 +43,9 @@ import {
   buildWeekdaysSvgHtml,
   buildMuscleRadarSvg,
   buildAnatomyBodySvg,
-  buildPerformanceTestsHtml
+  buildPerformanceTestsHtml,
+  buildDoseResponseSvgHtml,
+  buildMotivationDashboardHtml
 } from '../charts.js';
 
 const QUICK_LONGEVITY_ORDER = [
@@ -224,6 +229,7 @@ export function createStatsView({
     }).join('');
 
     renderWeeklyGoalsCard();
+    renderMotivationDashboardCard();
     renderMonthlySummaryCard();
     renderOverviewTimeSeries();
     renderDistributionAndWeekdays(countA, countB, countM);
@@ -240,6 +246,7 @@ export function createStatsView({
     ).join('');
 
     renderExerciseProgression(selectedExo);
+    renderDoseResponseCard();
     renderPrSummaryTable(allExos);
     renderPerformanceTestsCard();
     renderLongevityCard();
@@ -1318,6 +1325,137 @@ export function createStatsView({
     `;
   }
 
+  function renderMotivationDashboardCard() {
+    const { sessions, allSets, plans, bodyweightKg } = getState();
+    const bodyEl = $('statsMotivationBody');
+    const badgeEl = $('statsMotivationBadge');
+    if (!bodyEl) return;
+
+    const dash = computeMotivationDashboard(sessions, allSets, plans, { bodyweightKg });
+    if (badgeEl) {
+      const z = dash.acwr.zone;
+      badgeEl.textContent = z === 'optimal'
+        ? '🟢 ACWR optimal'
+        : (z === 'high' ? '🟠 Pic charge' : (z === 'underload' ? '🔵 Récup.' : `🏆 ${dash.momentum.prsLast30d} PR / 30j`));
+      badgeEl.className = 'og-badge ' + (z === 'optimal' ? 'og-badge-ok' : (z === 'high' ? 'og-badge-warn' : 'og-badge-accent'));
+    }
+    bodyEl.innerHTML = buildMotivationDashboardHtml(dash);
+  }
+
+  function renderDoseResponseCard() {
+    const { sessions, allSets, plans, doseResponseGroup = 'all', doseResponseWindow = 4, selectedDrPointIdx = null } = getState();
+    const chartEl = $('statsDrChart');
+    if (!chartEl) return;
+
+    const sel = $('statsDrGroupSelect');
+    if (sel) {
+      sel.innerHTML = DOSE_RESPONSE_GROUPS.map((g) =>
+        `<option value="${escapeHtml(g.id)}" ${g.id === doseResponseGroup ? 'selected' : ''}>${escapeHtml(g.label)}</option>`
+      ).join('');
+    }
+    document.querySelectorAll('#statsDrWindowBar .seg-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.drwin) === Number(doseResponseWindow));
+    });
+
+    const dr = computeDoseResponseAnalysis(sessions, allSets, plans, {
+      group: doseResponseGroup,
+      windowWeeks: doseResponseWindow
+    });
+
+    const badgeEl = $('statsDrBadge');
+    if (badgeEl) {
+      badgeEl.textContent = dr.maturityLabel;
+      badgeEl.className = 'og-badge ' + (dr.maturity === 'reliable'
+        ? 'og-badge-ok'
+        : (dr.maturity === 'preliminary' ? 'og-badge-accent' : 'og-badge-warn'));
+    }
+
+    const calEl = $('statsDrCalibrationBar');
+    if (calEl) {
+      if (dr.maturity === 'reliable') {
+        calEl.innerHTML = '';
+      } else {
+        calEl.innerHTML = `
+          <div class="dr-calibration-box">
+            <div class="flex-between" style="gap:6px;margin-bottom:4px;">
+              <span style="font-size:11.5px;font-weight:700;">⏳ Maturité des données (${dr.totalTrackedWeeks} / ${dr.targetWeeksForReliable} sem. propres)</span>
+              <span class="og-label-sm tabular">${dr.calibrationPct} %</span>
+            </div>
+            <div class="progress-track" style="height:5px;">
+              <div class="progress-fill" style="width:${dr.calibrationPct}%;"></div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    const kpisEl = $('statsDrKpis');
+    if (kpisEl) {
+      const curVolStr = `${String(dr.currentWeeklySets).replace('.', ',')} sér.`;
+      const curDeltaStr = dr.currentDeltaPctPerWeek !== null
+        ? `${dr.currentDeltaPctPerWeek >= 0 ? '+' : ''}${String(dr.currentDeltaPctPerWeek).replace('.', ',')}%`
+        : '—';
+      const mavStr = dr.estimatedMav !== null
+        ? `${String(dr.estimatedMav).replace('.', ',')} sér.`
+        : `${dr.group.refMavMin}–${dr.group.refMavMax}`;
+      const mevMrvSub = dr.estimatedMav !== null
+        ? `${dr.estimatedMev ? `MEV ${dr.estimatedMev}` : ''}${dr.estimatedMev && dr.estimatedMrv ? ' · ' : ''}${dr.estimatedMrv ? `MRV ${dr.estimatedMrv}` : ''}`
+        : 'Repère littérature';
+      kpisEl.innerHTML = `
+        <div class="kpi-tile">
+          <div class="og-label-sm">Volume actuel</div>
+          <div class="kpi-val tabular">${escapeHtml(curVolStr)}</div>
+          <div class="kpi-sub">par semaine (${dr.windowWeeks} sem.)</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="og-label-sm">Δ e1RM / sem.</div>
+          <div class="kpi-val tabular" style="color:${dr.currentDeltaPctPerWeek === null ? 'var(--text)' : (dr.currentDeltaPctPerWeek >= 0 ? 'var(--ok)' : 'var(--warn)')};">${escapeHtml(curDeltaStr)}</div>
+          <div class="kpi-sub">${dr.points.length} fenêtre${dr.points.length > 1 ? 's' : ''}</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="og-label-sm">${dr.estimatedMav !== null ? 'MAV perso' : 'Zone MAV'}</div>
+          <div class="kpi-val tabular" style="color:var(--accent);">${escapeHtml(mavStr)}</div>
+          <div class="kpi-sub">${escapeHtml(mevMrvSub)}</div>
+        </div>
+      `;
+    }
+
+    let selIdx = selectedDrPointIdx;
+    if (dr.points.length > 0 && (selIdx === null || selIdx >= dr.points.length)) {
+      selIdx = dr.points.length - 1;
+      setState({ selectedDrPointIdx: selIdx });
+    } else if (dr.points.length === 0) {
+      selIdx = null;
+    }
+
+    const infoEl = $('statsDrPointInfo');
+    if (infoEl) {
+      const pt = (selIdx !== null && dr.points[selIdx]) ? dr.points[selIdx] : null;
+      if (!pt) {
+        infoEl.classList.add('hidden');
+      } else {
+        const sign = pt.deltaPctPerWeek >= 0 ? '+' : '';
+        const kgSign = pt.deltaKgPerWeek >= 0 ? '+' : '';
+        infoEl.classList.remove('hidden');
+        infoEl.innerHTML = `
+          <div>
+            <strong>${escapeHtml(pt.label)}</strong>
+            <span style="color:${pt.deltaPctPerWeek >= 0 ? 'var(--ok)' : 'var(--warn)'};font-weight:800;margin-left:6px;" class="tabular">${sign}${String(pt.deltaPctPerWeek).replace('.', ',')} %/sem.</span>
+          </div>
+          <div class="og-label-sm tabular">${String(pt.weeklySets).replace('.', ',')} sér./sem. • ${kgSign}${String(pt.deltaKgPerWeek).replace('.', ',')} kg e1RM/sem. (${pt.exerciseCount} exo${pt.exerciseCount > 1 ? 's' : ''})</div>
+        `;
+      }
+    }
+
+    chartEl.innerHTML = buildDoseResponseSvgHtml(dr, selIdx);
+
+    const insEl = $('statsDrInsight');
+    if (insEl) insEl.innerHTML = `<div>💡 ${escapeHtml(dr.insight)}</div>`;
+
+    const cavEl = $('statsDrCaveat');
+    if (cavEl) cavEl.textContent = `ℹ️ ${dr.caveat}`;
+  }
+
   return {
     renderStatsView,
     renderAnatomyCard,
@@ -1325,6 +1463,8 @@ export function createStatsView({
     renderLongevityCard,
     renderSymmetryCard,
     renderWeeklyGoalsCard,
+    renderMotivationDashboardCard,
+    renderDoseResponseCard,
     renderMonthlySummaryCard,
     getSelectedMonthlyReport,
     renderOverviewTimeSeries,

@@ -2315,3 +2315,47 @@ details.health-accordion[open] > summary .health-acc-chevron {
   color: var(--text);
 }
 
+/* Motivation Dashboard & Empirical Dose-Response (MEV/MRV) */
+.motivation-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.milestone-box {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.dr-controls-row {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+@media (max-width: 440px) {
+  .dr-controls-row {
+    grid-template-columns: 1fr;
+  }
+}
+.dr-calibration-box {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+}
+.dr-caveat-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+
