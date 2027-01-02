@@ -26,7 +26,7 @@ import {
   playGarageReopenJingle,
   playVehicleGiggle
 } from './js/garage-audio.js';
-import { renderGoodbyeMiloSVG, renderPipiMiloSVG } from './js/garage-tools.js';
+import { renderGoodbyeMiloSVG, renderPipiMiloSVG, renderDodoGarageMiloSVG } from './js/garage-tools.js';
 
 const STORAGE_KEY = 'spinfoundry_boite_a_jeux_v1';
 
@@ -146,6 +146,12 @@ function initApp() {
   const pipiSpeakBtn = document.getElementById('pipiSpeakBtn');
   const pipiReopenBtn = document.getElementById('pipiReopenBtn');
   const pipiReopenFill = document.getElementById('pipiReopenFill');
+  const garageDodoPauseBtn = document.getElementById('garageDodoPauseBtn');
+  const garageDodoOverlay = document.getElementById('garageDodoOverlay');
+  const dodoMiloBtn = document.getElementById('dodoMiloBtn');
+  const dodoSpeakBtn = document.getElementById('dodoSpeakBtn');
+  const dodoReopenBtn = document.getElementById('dodoReopenBtn');
+  const dodoReopenFill = document.getElementById('dodoReopenFill');
   const muteToggleBtn = document.getElementById('muteToggleBtn');
   const volumeSlider = document.getElementById('volumeSlider');
   const garageVoiceToggle = document.getElementById('garageVoiceToggle');
@@ -220,6 +226,7 @@ function initApp() {
     if (pipiMiloBtn && !pipiMiloBtn.innerHTML.trim()) {
       pipiMiloBtn.innerHTML = renderPipiMiloSVG();
     }
+    if (garageDodoOverlay) garageDodoOverlay.hidden = true;
     closeParentDrawer();
     garagePipiOverlay.hidden = false;
     playPipiPauseJingle();
@@ -237,6 +244,36 @@ function initApp() {
     }, 280);
   }
 
+  const DODO_PHRASE = 'Chut… le garage fait dodo ! Les camions dorment jusqu’à demain !';
+
+  function speakDodoAnnouncement() {
+    speakGarageWord(DODO_PHRASE, { force: true, alwaysSpeak: true });
+  }
+
+  function openGarageDodoPause() {
+    if (!garageDodoOverlay) return;
+    unlockAudio();
+    if (dodoMiloBtn && !dodoMiloBtn.innerHTML.trim()) {
+      dodoMiloBtn.innerHTML = renderDodoGarageMiloSVG();
+    }
+    if (garagePipiOverlay) garagePipiOverlay.hidden = true;
+    closeParentDrawer();
+    garageDodoOverlay.hidden = false;
+    playGarageGoodbyeLullaby();
+    setTimeout(() => {
+      if (!garageDodoOverlay.hidden) speakDodoAnnouncement();
+    }, 520);
+  }
+
+  function closeGarageDodoPause() {
+    if (!garageDodoOverlay) return;
+    garageDodoOverlay.hidden = true;
+    playGarageReopenJingle();
+    setTimeout(() => {
+      speakGarageWord('Coucou ! Le garage est réveillé !', { force: true, alwaysSpeak: true });
+    }, 280);
+  }
+
   setInterval(() => {
     if (store.sessionMaxMinutes <= 0) return;
     if (
@@ -244,6 +281,7 @@ function initApp() {
       || !parentOverlay.hidden
       || (timeUpOverlay && !timeUpOverlay.hidden)
       || (garagePipiOverlay && !garagePipiOverlay.hidden)
+      || (garageDodoOverlay && !garageDodoOverlay.hidden)
     ) return;
     if (garageController && garageController.sessionComplete) return;
 
@@ -773,6 +811,80 @@ function initApp() {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         closeGaragePipiPause();
+      }
+    });
+  }
+
+  // Adult-triggered cozy "Le garage fait dodo" controls
+  if (garageDodoPauseBtn) {
+    garageDodoPauseBtn.addEventListener('click', () => {
+      openGarageDodoPause();
+    });
+  }
+
+  if (dodoMiloBtn) {
+    dodoMiloBtn.addEventListener('click', () => {
+      unlockAudio();
+      playGarageGoodbyeLullaby();
+      dodoMiloBtn.classList.remove('is-waving-pop');
+      void dodoMiloBtn.offsetWidth;
+      dodoMiloBtn.classList.add('is-waving-pop');
+      const r = dodoMiloBtn.getBoundingClientRect();
+      celebrationStage.burstAt(r.left + r.width * 0.5, r.top + r.height * 0.35, '#FDE047', 12);
+      setTimeout(() => {
+        if (garageDodoOverlay && !garageDodoOverlay.hidden) speakDodoAnnouncement();
+      }, 420);
+    });
+  }
+
+  if (dodoSpeakBtn) {
+    dodoSpeakBtn.addEventListener('click', () => {
+      unlockAudio();
+      playGarageGoodbyeLullaby();
+      if (dodoMiloBtn) {
+        dodoMiloBtn.classList.remove('is-waving-pop');
+        void dodoMiloBtn.offsetWidth;
+        dodoMiloBtn.classList.add('is-waving-pop');
+      }
+      setTimeout(() => {
+        if (garageDodoOverlay && !garageDodoOverlay.hidden) speakDodoAnnouncement();
+      }, 420);
+    });
+  }
+
+  if (dodoReopenBtn && dodoReopenFill) {
+    const DODO_HOLD_MS = 1200;
+    let dodoStart = 0;
+    let dodoRaf = null;
+    const resetDodoHold = () => {
+      if (dodoRaf) cancelAnimationFrame(dodoRaf);
+      dodoRaf = null;
+      dodoStart = 0;
+      dodoReopenFill.style.transform = 'scaleX(0)';
+    };
+    const stepDodoHold = (ts) => {
+      if (!dodoStart) return;
+      const pct = Math.min(1, (ts - dodoStart) / DODO_HOLD_MS);
+      dodoReopenFill.style.transform = `scaleX(${pct.toFixed(3)})`;
+      if (pct >= 1) {
+        resetDodoHold();
+        closeGarageDodoPause();
+        return;
+      }
+      dodoRaf = requestAnimationFrame(stepDodoHold);
+    };
+    dodoReopenBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      dodoStart = performance.now();
+      dodoRaf = requestAnimationFrame(stepDodoHold);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => {
+      dodoReopenBtn.addEventListener(ev, resetDodoHold);
+    });
+    dodoReopenBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        closeGarageDodoPause();
       }
     });
   }

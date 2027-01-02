@@ -2047,6 +2047,136 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   50% { transform: rotate(7deg); }
 }
 
+/* ==========================================================================
+   ADULT-TRIGGERED COZY "LE GARAGE FAIT DODO" OVERLAY & NIGHT ANIMATIONS
+   ========================================================================== */
+.parent-card-dodo {
+  background: #F0F6FF;
+  border-color: #60A5FA;
+}
+
+.parent-mini-dodo {
+  background: #DBEAFE;
+  border-color: #2563EB;
+  color: #1E3A8A;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.garage-dodo-overlay {
+  z-index: 79;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.78) 0%, rgba(30, 58, 95, 0.78) 100%);
+}
+
+.garage-dodo-card {
+  max-width: 820px;
+  background: linear-gradient(180deg, #F8FAFC 0%, #EFF6FF 100%);
+}
+
+.garage-dodo-awning {
+  background: repeating-linear-gradient(
+    90deg,
+    #1E3A8A 0px,
+    #1E3A8A 46px,
+    #E0F2FE 46px,
+    #E0F2FE 92px,
+    #3B82F6 92px,
+    #3B82F6 138px,
+    #E0F2FE 138px,
+    #E0F2FE 184px
+  );
+}
+
+.garage-dodo-body {
+  gap: clamp(12px, 2.6vw, 28px);
+}
+
+.dodo-milo-btn {
+  flex: none;
+  width: clamp(176px, 38vh, 290px);
+  max-width: 44%;
+  display: grid;
+  place-items: center;
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.dodo-milo-btn:active {
+  transform: scale(0.95);
+}
+
+.dodo-milo-btn.is-waving-pop {
+  animation: vehicleHop 0.46s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.dodo-milo-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.dodo-milo-breathe {
+  animation: dodoBreathe 3.4s ease-in-out infinite;
+}
+
+.dodo-sign-swing {
+  animation: pipiSignSwing 3.4s ease-in-out infinite;
+}
+
+.dodo-zzz {
+  animation: zzzFloat 2.6s ease-in-out infinite;
+}
+
+.dodo-stars {
+  animation: dodoTwinkle 2.8s ease-in-out infinite alternate;
+}
+
+.dodo-badge {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #DBEAFE;
+  border: 2.5px solid var(--ink);
+  color: #1E3A8A;
+  font-size: clamp(11px, 1.5vw, 13px);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.dodo-speak-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: clamp(46px, 9.5vh, 56px);
+  padding: 0 22px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #60A5FA 0%, #2563EB 100%);
+  color: #FFFFFF;
+  border: 3.5px solid var(--ink);
+  box-shadow: 0 5px 0 #1E3A8A;
+  font-size: clamp(15px, 2.2vw, 19px);
+  font-weight: 900;
+}
+
+.dodo-speak-btn:active {
+  transform: translateY(3px) scale(0.96);
+  box-shadow: 0 2px 0 #1E3A8A;
+}
+
+@keyframes dodoBreathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.015, 1.03); }
+}
+
+@keyframes dodoTwinkle {
+  0% { opacity: 0.65; }
+  100% { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pipi-milo-dance,
   .pipi-sign-swing,

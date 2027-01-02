@@ -431,7 +431,7 @@ export function playVehicleArrive(vehicleId = 'firetruck') {
     return;
   }
 
-  if (vehicleId === 'excavator' || vehicleId === 'dumptruck' || vehicleId === 'mixer') {
+  if (vehicleId === 'excavator' || vehicleId === 'dumptruck' || vehicleId === 'mixer' || vehicleId === 'towtruck') {
     // Deep heavy diesel construction truck rumble!
     [0, 0.14, 0.28].forEach((off, idx) => {
       const t = now + off;
@@ -639,6 +639,29 @@ export function playHornPreview(vehicleId) {
       gain.connect(ac.destination);
       osc.start(t);
       osc.stop(t + 0.17);
+    });
+  } else if (vehicleId === 'towtruck') {
+    // Cheerful two-tone tow-truck air horn TUUUT!
+    [0, 0.22].forEach((off, idx) => {
+      const t = now + off;
+      const freqs = idx === 0 ? [220.0, 277.18] : [261.63, 329.63];
+      freqs.forEach((f) => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        const lp = ac.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(980, t);
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.14 * g, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + 0.21);
+      });
     });
   } else if (vehicleId === 'tractor') {
     [246.94, 311.13].forEach((f) => {
@@ -932,6 +955,29 @@ export function playVehicleHorn(vehicleId, celebrationIdx = 0) {
         gain.connect(ac.destination);
         osc.start(t);
         osc.stop(t + 0.19);
+      });
+    } else if (vehicleId === 'towtruck') {
+      [0, 0.26].forEach((off, idx) => {
+        const t = now + off;
+        const dur = idx === 0 ? 0.22 : 0.36;
+        const freqs = idx === 0 ? [220.0, 277.18] : [261.63, 329.63];
+        freqs.forEach((f) => {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          const lp = ac.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(1040, t);
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(f, t);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.exponentialRampToValueAtTime(0.15 * g, t + 0.022);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          osc.connect(lp);
+          lp.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.03);
+        });
       });
     } else if (vehicleId === 'tractor') {
       [0, 0.28].forEach((offset) => {

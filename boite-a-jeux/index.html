@@ -470,6 +470,31 @@
     </div>
   </div>
 
+  <!-- ADULT-TRIGGERED COZY "LE GARAGE FAIT DODO" SCREEN -->
+  <div id="garageDodoOverlay" class="garage-end-overlay garage-dodo-overlay" hidden>
+    <div class="garage-end-card garage-dodo-card" role="dialog" aria-modal="true" aria-labelledby="dodoTitle">
+      <div class="garage-end-awning garage-dodo-awning" aria-hidden="true"></div>
+      <div class="garage-end-body garage-dodo-body">
+        <button type="button" class="dodo-milo-btn" id="dodoMiloBtn" aria-label="Toucher Milo qui dort pour réécouter la berceuse"></button>
+        <div class="end-content dodo-content">
+          <span class="dodo-badge" aria-hidden="true">🌙 BONNE NUIT</span>
+          <h2 class="end-title dodo-title" id="dodoTitle">Le garage fait dodo !</h2>
+          <p class="end-sub dodo-sub" id="dodoSub">Chut… Milo et tous les camions dorment bien au chaud. À demain !</p>
+          <div class="end-actions dodo-actions">
+            <button type="button" class="dodo-speak-btn" id="dodoSpeakBtn">
+              <span aria-hidden="true">🔊</span>
+              <span>Réécouter</span>
+            </button>
+            <button type="button" class="end-replay-btn dodo-reopen-btn" id="dodoReopenBtn" title="Parents : maintenir 1,2s pour réveiller le garage">
+              <span class="end-replay-fill" id="dodoReopenFill" aria-hidden="true"></span>
+              <span class="end-replay-txt">☀️ Réveiller le garage (maintenir)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- PARENT DRAWER (Gated behind 1.2s hold) -->
   <div id="parentOverlay" class="parent-overlay" hidden>
     <div class="parent-sheet" role="dialog" aria-modal="true" aria-labelledby="parentTitle">
@@ -506,6 +531,17 @@
               <div class="parent-row-desc">Ferme le garage temporairement avec une illustration rigolote et la voix (maintenir pour rouvrir).</div>
             </div>
             <button type="button" id="garagePipiPauseBtn" class="parent-mini-btn parent-mini-pipi">🚧 Fermer</button>
+          </div>
+        </div>
+
+        <!-- Adult Quick Action: Cozy "Le garage fait dodo" Screen -->
+        <div class="parent-card parent-card-dodo">
+          <div class="parent-row">
+            <div>
+              <div class="parent-row-title">Le garage fait dodo 🌙</div>
+              <div class="parent-row-desc">Endort le garage avec Milo sous sa couette, une douce berceuse et la voix (maintenir pour réveiller).</div>
+            </div>
+            <button type="button" id="garageDodoPauseBtn" class="parent-mini-btn parent-mini-dodo">🌙 Dodo</button>
           </div>
         </div>
 

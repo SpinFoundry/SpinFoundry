@@ -1865,5 +1865,189 @@ export const VEHICLES = [
         </svg>
       `;
     }
+  },
+  {
+    id: 'towtruck',
+    name: 'Dépanneuse',
+    standardized: false,
+    accent: '#F59E0B',
+    palettes: [
+      { primary: '#FACC15', dark: '#CA8A04', cab: '#F59E0B', stripe: '#334155', boom: '#EF4444', accent: '#EAB308' },
+      { primary: '#F87171', dark: '#B91C1C', cab: '#EF4444', stripe: '#FEF08A', boom: '#FACC15', accent: '#EF4444' },
+      { primary: '#38BDF8', dark: '#0284C7', cab: '#0EA5E9', stripe: '#FEF08A', boom: '#F97316', accent: '#0284C7' },
+      { primary: '#34D399', dark: '#047857', cab: '#10B981', stripe: '#FEF08A', boom: '#F59E0B', accent: '#059669' },
+      { primary: '#FB923C', dark: '#C2410C', cab: '#F97316', stripe: '#FFFFFF', boom: '#38BDF8', accent: '#EA580C' }
+    ],
+    hornLabel: 'TUUUT !',
+    departure: 'drive',
+    tiltDeg: 2.8, // leans down toward front-right flat tire!
+    tireHotspot: { x: 0.743, y: 0.81, side: 'right' },
+    brokenHotspot: { x: 0.355, y: 0.365 },
+    // Clips mud strictly to rear flatbed toolbox & lower cab skirt (windshield & rear wheel excluded!)
+    mudClipPath:
+      'M 64 148 L 264 148 L 264 156 L 398 156 L 404 174 Q 406 188 394 200 L 64 200 Z M 134 170 A 36 36 0 1 0 134 242 A 36 36 0 1 0 134 170 Z',
+    mudClipRule: 'evenodd',
+    mudSpots: [
+      { cx: 0.22, cy: 0.68, r: 0.125 },
+      { cx: 0.43, cy: 0.67, r: 0.135 },
+      { cx: 0.57, cy: 0.68, r: 0.125 },
+      { cx: 0.70, cy: 0.69, r: 0.115 }
+    ],
+    renderSVG(palette = null) {
+      const p = palette || this.palettes[0];
+      return `
+        <svg class="vehicle-svg" viewBox="0 0 460 260" aria-hidden="true">
+          <defs>
+            <clipPath id="twShineClip">
+              <path d="M 60 148 L 260 148 L 260 86 L 356 86 Q 388 86 396 124 L 406 166 Q 410 186 398 202 L 60 202 Z"/>
+            </clipPath>
+          </defs>
+
+          <ellipse cx="232" cy="240" rx="178" ry="13" fill="#3D2616" opacity="0.14"/>
+
+          <!-- Tilting Tow Truck Body (pivots around healthy rear wheel 134,206) -->
+          <g class="veh-chassis-tilt" style="transform-origin: 134px 206px;">
+            <!-- Sturdy A-frame gantry mast mounted solidly on rear bed -->
+            <path d="M 192 150 L 222 86 L 244 150 Z"
+                  fill="${p.dark}" stroke="#3D2616" stroke-width="4.5" stroke-linejoin="round"/>
+
+            <!-- Amber roof safety beacon on cab -->
+            <g class="veh-siren">
+              <path d="M304 76 C304 56 334 56 334 76 Z" fill="#F97316" stroke="#3D2616" stroke-width="3.8"/>
+              <path d="M312 71 Q313 63 319 62" fill="none" stroke="#FEF08A" stroke-width="2.8" stroke-linecap="round"/>
+              <rect x="298" y="74" width="42" height="10" rx="4" fill="#CBD5E1" stroke="#3D2616" stroke-width="3.4"/>
+              <g class="veh-ready-glow">
+                <line x1="319" y1="46" x2="319" y2="28" stroke="#FACC15" stroke-width="5.5" stroke-linecap="round"/>
+                <line x1="294" y1="54" x2="280" y2="40" stroke="#F97316" stroke-width="5.2" stroke-linecap="round"/>
+                <line x1="344" y1="54" x2="358" y2="40" stroke="#F97316" stroke-width="5.2" stroke-linecap="round"/>
+              </g>
+            </g>
+
+            <!-- Sturdy rear wrecker flatbed & side tool locker -->
+            <rect x="56" y="146" width="212" height="56" rx="12" fill="${p.primary}" stroke="#3D2616" stroke-width="5"/>
+            <rect x="170" y="156" width="76" height="28" rx="7" fill="${p.dark}" stroke="#3D2616" stroke-width="3.2"/>
+            <rect x="196" y="164" width="24" height="5" rx="2.5" fill="#FEF08A"/>
+            <!-- Hazard rear stripe -->
+            <rect x="64" y="156" width="90" height="14" rx="5" fill="${p.stripe}" stroke="#3D2616" stroke-width="3"/>
+
+            <!-- Broken/Loose part (drawn IN FRONT of flatbed so crane boom & steel tow hook stay 100% visible even when sagging!) -->
+            <g class="veh-broken-part" style="transform-origin: 214px 136px;">
+              <g class="part-loose-fx">
+                <path d="M72 22 Q86 12 102 20" fill="none" stroke="#F59E0B" stroke-width="3.8" stroke-linecap="round"/>
+                <path d="M156 42 Q170 34 182 44" fill="none" stroke="#F59E0B" stroke-width="3.8" stroke-linecap="round"/>
+              </g>
+              <!-- Steel cable dropping cleanly behind the rear bed to the chunky tow hook -->
+              <line x1="66" y1="48" x2="58" y2="86" stroke="#3D2616" stroke-width="4.6" stroke-linecap="round"/>
+              <!-- Chunky curved steel tow hook (clearly visible behind the truck!) -->
+              <path d="M 58 84 C 72 84 76 102 62 110 C 48 116 38 106 44 95"
+                    fill="none" stroke="#3D2616" stroke-width="11.5" stroke-linecap="round"/>
+              <path d="M 58 84 C 72 84 76 102 62 110 C 48 116 38 106 44 95"
+                    fill="none" stroke="#E2E8F0" stroke-width="5.2" stroke-linecap="round"/>
+              <!-- Rear pulley wheel at top of boom -->
+              <circle cx="70" cy="46" r="11" fill="#FDE047" stroke="#3D2616" stroke-width="3.8"/>
+              <circle cx="70" cy="46" r="3.6" fill="#3D2616"/>
+
+              <!-- Diagonal towing crane boom arm -->
+              <path d="M 220 134 L 84 38 Q 71 30 62 42 L 72 57 L 200 144 Z"
+                    fill="${p.boom}" stroke="#3D2616" stroke-width="4.8" stroke-linejoin="round"/>
+
+              <!-- Prominent hex bolt right on the crane boom elbow! -->
+              <g class="veh-bolt" style="transform-origin: 152px 92px;">
+                <polygon points="152,78 164,85 164,99 152,106 140,99 140,85" fill="#F8FAFC" stroke="#3D2616" stroke-width="3.8" stroke-linejoin="round"/>
+                <circle cx="152" cy="92" r="4.8" fill="#94A3B8" stroke="#3D2616" stroke-width="2.4"/>
+              </g>
+            </g>
+
+            <!-- Friendly Tow Truck Cab -->
+            <path d="M 260 86 L 356 86 Q 388 86 396 124 L 406 164 Q 410 184 398 202 L 260 202 Z"
+                  fill="${p.cab}" stroke="#3D2616" stroke-width="5" stroke-linejoin="round"/>
+            <rect x="264" y="156" width="136" height="16" rx="6" fill="${p.stripe}" stroke="#3D2616" stroke-width="3.4"/>
+
+            <g clip-path="url(#twShineClip)" class="veh-shine-sweep">
+              <polygon points="-80,70 -10,70 -70,220 -140,220" fill="#FFFFFF" opacity="0.55"/>
+            </g>
+
+            <!-- Expressive Windshield (ALWAYS 100% spotless!) -->
+            <path d="M 278 98 L 350 98 Q 374 98 380 126 L 384 146 L 278 146 Z"
+                  fill="#E0F2FE" stroke="#3D2616" stroke-width="4" stroke-linejoin="round"/>
+
+            <g class="veh-face veh-face-0">
+              <path d="M304 116 Q312 110 320 112" fill="none" stroke="#3D2616" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M360 116 Q352 110 344 112" fill="none" stroke="#3D2616" stroke-width="2.8" stroke-linecap="round"/>
+              <circle cx="313" cy="123" r="5" fill="#3D2616"/>
+              <circle cx="315" cy="121" r="1.8" fill="#FFFFFF"/>
+              <circle cx="351" cy="123" r="5" fill="#3D2616"/>
+              <circle cx="353" cy="121" r="1.8" fill="#FFFFFF"/>
+              <path d="M322 139 Q332 132 342 139" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-1">
+              <circle cx="313" cy="122" r="5.2" fill="#3D2616"/>
+              <circle cx="315" cy="120" r="1.8" fill="#FFFFFF"/>
+              <circle cx="351" cy="122" r="5.2" fill="#3D2616"/>
+              <circle cx="353" cy="120" r="1.8" fill="#FFFFFF"/>
+              <path d="M324 135 Q332 139 340 135" fill="none" stroke="#3D2616" stroke-width="3.2" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-2">
+              <circle cx="313" cy="120" r="5.5" fill="#3D2616"/>
+              <circle cx="315" cy="118" r="2.2" fill="#FFFFFF"/>
+              <circle cx="351" cy="120" r="5.5" fill="#3D2616"/>
+              <circle cx="353" cy="118" r="2.2" fill="#FFFFFF"/>
+              <ellipse cx="302" cy="129" rx="5.5" ry="3" fill="#FDA4AF" opacity="0.65"/>
+              <ellipse cx="362" cy="129" rx="5.5" ry="3" fill="#FDA4AF" opacity="0.65"/>
+              <path d="M320 131 Q332 142 344 131" fill="none" stroke="#3D2616" stroke-width="3.5" stroke-linecap="round"/>
+            </g>
+            <g class="veh-face veh-face-3">
+              <path d="M304 123 Q313 111 322 123" fill="none" stroke="#3D2616" stroke-width="4.2" stroke-linecap="round"/>
+              <path d="M342 123 Q351 111 360 123" fill="none" stroke="#3D2616" stroke-width="4.2" stroke-linecap="round"/>
+              <ellipse cx="300" cy="131" rx="6.5" ry="3.8" fill="#FDA4AF" opacity="0.88"/>
+              <ellipse cx="364" cy="131" rx="6.5" ry="3.8" fill="#FDA4AF" opacity="0.88"/>
+              <path d="M319 129 Q332 144 345 129 Z" fill="#F87171" stroke="#3D2616" stroke-width="3.2" stroke-linejoin="round"/>
+            </g>
+
+            <circle cx="399" cy="174" r="10" fill="#FEF08A" stroke="#3D2616" stroke-width="3.5"/>
+            <rect x="46" y="190" width="370" height="16" rx="8" fill="#E2E8F0" stroke="#3D2616" stroke-width="4"/>
+
+            <g class="veh-sparkle-stars">
+              <text x="128" y="64" font-size="22" fill="#FACC15" stroke="#3D2616" stroke-width="1">✦</text>
+              <text x="380" y="96" font-size="20" fill="#38BDF8" stroke="#3D2616" stroke-width="0.9">✦</text>
+            </g>
+          </g>
+
+          <!-- Rear healthy wheel -->
+          <g class="veh-wheel veh-wheel-spin" style="transform-origin: 134px 206px;">
+            <circle cx="134" cy="206" r="34" fill="#334155" stroke="#3D2616" stroke-width="5"/>
+            <circle cx="134" cy="206" r="17" fill="#F8FAFC" stroke="#3D2616" stroke-width="4"/>
+            <line x1="134" y1="191" x2="134" y2="221" stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round"/>
+            <line x1="119" y1="206" x2="149" y2="206" stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round"/>
+            <circle cx="134" cy="206" r="6.5" fill="${p.cab}" stroke="#3D2616" stroke-width="2.5"/>
+          </g>
+
+          <!-- Front inflatable wheel -->
+          <g class="veh-tire-flat" style="transform-origin: 342px 240px;">
+            <g class="tire-deflated-folds">
+              <path d="M294 236 Q292 222 308 214 Q324 205 342 205 Q360 205 376 214 Q392 222 390 236 Q386 242 342 242 Q298 242 294 236 Z"
+                    fill="#334155" stroke="#3D2616" stroke-width="5" stroke-linejoin="round"/>
+              <path d="M304 233 Q313 227 320 233" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+              <path d="M364 233 Q371 227 380 233" fill="none" stroke="#1E293B" stroke-width="3.2" stroke-linecap="round"/>
+              <ellipse cx="342" cy="224" rx="14" ry="9" fill="#CBD5E1" stroke="#3D2616" stroke-width="3.5"/>
+              <ellipse cx="342" cy="224" rx="5" ry="3.4" fill="${p.cab}" stroke="#3D2616" stroke-width="2"/>
+            </g>
+            <g class="tire-plump-wheel" style="transform-origin: 342px 240px;">
+              <g class="veh-wheel veh-wheel-spin" style="transform-origin: 342px 206px;">
+                <circle cx="342" cy="206" r="34" fill="#334155" stroke="#3D2616" stroke-width="5"/>
+                <circle cx="342" cy="206" r="17" fill="#F8FAFC" stroke="#3D2616" stroke-width="4"/>
+                <line x1="342" y1="191" x2="342" y2="221" stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round"/>
+                <line x1="327" y1="206" x2="357" y2="206" stroke="#94A3B8" stroke-width="3.5" stroke-linecap="round"/>
+                <circle cx="342" cy="206" r="6.5" fill="${p.cab}" stroke="#3D2616" stroke-width="2.5"/>
+              </g>
+            </g>
+          </g>
+          <g class="tire-flat-fx">
+            <path d="M392 228 Q402 223 410 229" fill="none" stroke="#0EA5E9" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M395 216 Q406 209 414 214" fill="none" stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round"/>
+          </g>
+        </svg>
+      `;
+    }
   }
 ];

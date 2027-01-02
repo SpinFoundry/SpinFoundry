@@ -416,11 +416,11 @@ console.log('All Cache-Cache au Jardin engine tests passed!');
 // STATION DE LAVAGE — 11 VEHICLES, RANDOM ORDER & COLOR VARIATION TESTS
 // ============================================================================
 
-// 11. Fleet contains 11 vehicles (including excavator, dumptruck, mixer) & strict standardized color locks
+// 11. Fleet contains 12 vehicles (including excavator, dumptruck, mixer, towtruck) & strict standardized color locks
 {
-  assert.equal(VEHICLES.length, 11, 'Garage must define 11 vehicles');
+  assert.equal(VEHICLES.length, 12, 'Garage must define 12 vehicles');
   const ids = VEHICLES.map((v) => v.id);
-  for (const requiredId of ['firetruck', 'ambulance', 'police', 'excavator', 'dumptruck', 'mixer']) {
+  for (const requiredId of ['firetruck', 'ambulance', 'police', 'excavator', 'dumptruck', 'mixer', 'towtruck']) {
     assert.ok(ids.includes(requiredId), `Missing vehicle: ${requiredId}`);
   }
 
@@ -453,7 +453,7 @@ console.log('All Cache-Cache au Jardin engine tests passed!');
   }
 }
 
-// 12. Shuffled appearance queue covers all 11 vehicles per bag with zero back-to-back repeats across refills
+// 12. Shuffled appearance queue covers all 12 vehicles per bag with zero back-to-back repeats across refills
 {
   const rng = makeSeededRng(31415);
   let lastIdx = -1;
@@ -461,7 +461,7 @@ console.log('All Cache-Cache au Jardin engine tests passed!');
   for (let bag = 0; bag < 5; bag += 1) {
     const q = createShuffledQueue(VEHICLES.length, lastIdx, rng);
     assert.equal(q.length, VEHICLES.length);
-    assert.equal(new Set(q).size, VEHICLES.length, 'Every bag must visit all 11 vehicles exactly once');
+    assert.equal(new Set(q).size, VEHICLES.length, 'Every bag must visit all 12 vehicles exactly once');
     if (lastIdx >= 0) {
       assert.notEqual(q[0], lastIdx, 'New shuffled bag must never repeat previous bag tail');
     }

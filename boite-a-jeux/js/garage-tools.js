@@ -180,7 +180,7 @@ export function renderHornIconSVG(vehicleId) {
       </svg>
     `;
   }
-  if (vehicleId === 'excavator' || vehicleId === 'dumptruck' || vehicleId === 'mixer') {
+  if (vehicleId === 'excavator' || vehicleId === 'dumptruck' || vehicleId === 'mixer' || vehicleId === 'towtruck') {
     // Bright construction amber beacon badge!
     return `
       <svg class="horn-svg" viewBox="0 0 56 56" aria-hidden="true">
@@ -275,6 +275,12 @@ export function renderMiniVehicleIcon(vehicleId, palette = null) {
     const drum = (palette && palette.drum) || '#FFFFFF';
     const stripe = (palette && palette.stripe) || '#F97316';
     return `<svg viewBox="0 0 36 22" aria-hidden="true"><ellipse cx="14" cy="11" rx="8.5" ry="5.5" fill="${drum}" stroke="#3D2616" stroke-width="1.9"/><line x1="12" y1="6.5" x2="10" y2="15.5" stroke="${stripe}" stroke-width="2.4"/><line x1="17" y1="6.5" x2="15" y2="15.5" stroke="${stripe}" stroke-width="2.4"/><rect x="4" y="14" width="18" height="3" fill="#475569" stroke="#3D2616" stroke-width="1.5"/><path d="M22 7 L30 7 L33 12 L33 17 L22 17 Z" fill="${cab}" stroke="#3D2616" stroke-width="1.9" stroke-linejoin="round"/><rect x="24.5" y="9" width="5.5" height="3.5" rx="1" fill="#E0F2FE"/><circle cx="10" cy="18" r="2.8" fill="#334155"/><circle cx="27" cy="18" r="2.8" fill="#334155"/></svg>`;
+  }
+  if (vehicleId === 'towtruck') {
+    const bed = (palette && palette.primary) || '#FACC15';
+    const cab = (palette && palette.cab) || '#F59E0B';
+    const boom = (palette && palette.boom) || '#EF4444';
+    return `<svg viewBox="0 0 36 22" aria-hidden="true"><line x1="7" y1="6" x2="7" y2="12" stroke="#3D2616" stroke-width="1.6" stroke-linecap="round"/><path d="M19 14 L8 5 L6 7 L17 15 Z" fill="${boom}" stroke="#3D2616" stroke-width="1.6" stroke-linejoin="round"/><rect x="4" y="13" width="18" height="4.5" rx="1.2" fill="${bed}" stroke="#3D2616" stroke-width="1.7"/><path d="M21 7 L30 7 L33 12 L33 17 L21 17 Z" fill="${cab}" stroke="#3D2616" stroke-width="1.9" stroke-linejoin="round"/><rect x="24" y="9" width="6" height="3.5" rx="1" fill="#E0F2FE"/><circle cx="10" cy="18" r="2.8" fill="#334155"/><circle cx="27" cy="18" r="2.8" fill="#334155"/></svg>`;
   }
   // Police car
   return `<svg viewBox="0 0 36 22" aria-hidden="true"><rect x="14" y="4" width="8" height="3" rx="1" fill="#EF4444"/><rect x="18" y="4" width="4" height="3" rx="1" fill="#2563EB"/><path d="M4 13 L8 12 L12 6.5 L24 6.5 L28 12 L32 13 L32 17 L4 17 Z" fill="#1E3A8A" stroke="#3D2616" stroke-width="2" stroke-linejoin="round"/><rect x="12" y="10" width="12" height="7" fill="#FFFFFF"/><circle cx="10" cy="18" r="2.8" fill="#334155"/><circle cx="26" cy="18" r="2.8" fill="#334155"/></svg>`;
@@ -489,6 +495,123 @@ export function renderPipiMiloSVG() {
         <!-- Red mechanic bow-tie -->
         <path d="M98 113 L111 118 L98 123 Z M124 113 L111 118 L124 123 Z" fill="#EF4444" stroke="#3D2616" stroke-width="2.8" stroke-linejoin="round"/>
         <circle cx="111" cy="118" r="4" fill="#FACC15" stroke="#3D2616" stroke-width="2.2"/>
+      </g>
+    </svg>
+  `;
+}
+
+/**
+ * Cozy Starry-Night Storybook Illustration for the Adult-Triggered "Le garage fait dodo" Screen!
+ * Closed corrugated garage shutter under a smiling golden crescent moon & twinkling stars,
+ * hanging "DODO" sign, and Mechanic Milo tucked peacefully into a pillow & starry blanket with
+ * floating Zzz bubbles and a tiny plush sponge/wrench cuddly toy.
+ */
+export function renderDodoGarageMiloSVG() {
+  return `
+    <svg class="dodo-milo-svg" viewBox="0 0 264 206" aria-hidden="true">
+      <defs>
+        <linearGradient id="dodoNightBg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#1E3A5F"/>
+          <stop offset="68%" stop-color="#314E78"/>
+          <stop offset="100%" stop-color="#435E8C"/>
+        </linearGradient>
+      </defs>
+
+      <!-- Rounded cozy starry night sky backdrop window -->
+      <rect x="8" y="8" width="248" height="186" rx="26" fill="url(#dodoNightBg)" stroke="#3D2616" stroke-width="4.2"/>
+
+      <!-- Smiling golden crescent moon + twinkling bedtime stars -->
+      <g class="dodo-moon">
+        <path d="M36 26 A20 20 0 1 0 58 52 A15 15 0 1 1 36 26 Z" fill="#FDE047" stroke="#3D2616" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M32 45 Q36 49 41 46" fill="none" stroke="#3D2616" stroke-width="2" stroke-linecap="round"/>
+      </g>
+      <g class="dodo-stars" fill="#FEF08A">
+        <text x="76" y="34" font-size="16">✦</text>
+        <text x="196" y="32" font-size="18">✦</text>
+        <text x="226" y="54" font-size="13" fill="#BAE6FD">✦</text>
+        <circle cx="110" cy="24" r="2.6" fill="#FEF9C3"/>
+        <circle cx="236" cy="26" r="2.4" fill="#FEF9C3"/>
+      </g>
+
+      <!-- Closed Garage Building in background with lowered shutter & swinging DODO plaque -->
+      <g>
+        <rect x="84" y="42" width="152" height="148" rx="12" fill="#94A3B8" stroke="#3D2616" stroke-width="4"/>
+        <line x1="92" y1="68" x2="228" y2="68" stroke="#64748B" stroke-width="3.2" stroke-linecap="round"/>
+        <line x1="92" y1="90" x2="228" y2="90" stroke="#64748B" stroke-width="3.2" stroke-linecap="round"/>
+        <line x1="92" y1="112" x2="228" y2="112" stroke="#64748B" stroke-width="3.2" stroke-linecap="round"/>
+        <line x1="92" y1="134" x2="228" y2="134" stroke="#64748B" stroke-width="3.2" stroke-linecap="round"/>
+        <!-- Night-tinted striped garage awning -->
+        <rect x="78" y="36" width="164" height="16" rx="8" fill="#1D4ED8" stroke="#3D2616" stroke-width="3.8"/>
+        <rect x="104" y="38" width="24" height="12" fill="#E0F2FE"/>
+        <rect x="152" y="38" width="24" height="12" fill="#E0F2FE"/>
+        <rect x="200" y="38" width="24" height="12" fill="#E0F2FE"/>
+
+        <!-- Swinging Moon DODO sign -->
+        <g class="dodo-sign-swing" style="transform-origin: 192px 54px;">
+          <line x1="170" y1="74" x2="192" y2="54" stroke="#3D2616" stroke-width="2.6" stroke-linecap="round"/>
+          <line x1="214" y1="74" x2="192" y2="54" stroke="#3D2616" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="192" cy="54" r="3.2" fill="#FDE047" stroke="#3D2616" stroke-width="2"/>
+          <rect x="156" y="72" width="72" height="30" rx="10" fill="#1E3A8A" stroke="#3D2616" stroke-width="3.4"/>
+          <text x="192" y="92" text-anchor="middle" font-size="13.5" font-weight="900" fill="#FEF08A" letter-spacing="1">DODO</text>
+        </g>
+      </g>
+
+      <!-- Soft bedtime ground floor -->
+      <path d="M 10 166 L 254 166 L 254 170 Q 254 192 232 192 L 32 192 Q 10 192 10 170 Z" fill="#2A3E63"/>
+
+      <!-- Floating gentle Zzz bubbles rising above Milo -->
+      <g class="dodo-zzz" font-weight="900" fill="#BAE6FD" stroke="#1E3A5F" stroke-width="1.2">
+        <text x="128" y="92" font-size="18">Z</text>
+        <text x="142" y="76" font-size="22">z</text>
+        <text x="156" y="62" font-size="15">z</text>
+      </g>
+
+      <!-- Cozy Milo sleeping peacefully on a plump pillow under a starry blanket! -->
+      <g class="dodo-milo-breathe" style="transform-origin: 108px 170px;">
+        <!-- Plump cream pillow on left -->
+        <rect x="20" y="132" width="74" height="44" rx="20" fill="#FFF8EB" stroke="#3D2616" stroke-width="4" transform="rotate(-8 57 154)"/>
+        <path d="M30 144 Q52 138 74 142" fill="none" stroke="#E2E8F0" stroke-width="3" stroke-linecap="round"/>
+
+        <!-- Milo's bear ears & sleeping head resting on pillow -->
+        <circle cx="48" cy="108" r="13" fill="#C4824E" stroke="#3D2616" stroke-width="3.8"/>
+        <circle cx="48" cy="108" r="6" fill="#F4B6A1"/>
+        <circle cx="102" cy="106" r="13" fill="#C4824E" stroke="#3D2616" stroke-width="3.8"/>
+        <circle cx="102" cy="106" r="6" fill="#F4B6A1"/>
+        <ellipse cx="75" cy="128" rx="34" ry="30" fill="#D9945E" stroke="#3D2616" stroke-width="4"/>
+
+        <!-- Cozy sky-blue nightcap with golden star pom-pom! -->
+        <path d="M44 106 Q72 68 110 92 Q126 102 128 116 Q106 102 98 106 Q76 98 44 106 Z"
+              fill="#0EA5E9" stroke="#3D2616" stroke-width="3.8" stroke-linejoin="round"/>
+        <rect x="42" y="100" width="66" height="12" rx="6" fill="#FFFFFF" stroke="#3D2616" stroke-width="3.4" transform="rotate(-5 75 106)"/>
+        <circle cx="129" cy="118" r="8.5" fill="#FDE047" stroke="#3D2616" stroke-width="3.2"/>
+        <circle cx="78" cy="88" r="3.5" fill="#BAE6FD"/>
+        <circle cx="98" cy="94" r="3" fill="#BAE6FD"/>
+
+        <!-- Peaceful closed sleeping eyes (gentle downward arcs) + rosy cheeks + serene smile -->
+        <ellipse cx="52" cy="136" rx="7.5" ry="4.5" fill="#FDA4AF" opacity="0.72"/>
+        <ellipse cx="98" cy="136" rx="7.5" ry="4.5" fill="#FDA4AF" opacity="0.72"/>
+        <path d="M54 128 Q61 135 68 128" fill="none" stroke="#3D2616" stroke-width="3.8" stroke-linecap="round"/>
+        <path d="M82 128 Q89 135 96 128" fill="none" stroke="#3D2616" stroke-width="3.8" stroke-linecap="round"/>
+        <ellipse cx="75" cy="140" rx="15" ry="11" fill="#FDE6C4"/>
+        <ellipse cx="75" cy="135" rx="5.2" ry="3.6" fill="#3D2616"/>
+        <path d="M68 144 Q75 149 82 144" fill="none" stroke="#3D2616" stroke-width="2.8" stroke-linecap="round"/>
+
+        <!-- Starry cozy duvet blanket tucked snugly over Milo -->
+        <path d="M 86 134 Q 146 116 218 140 Q 232 152 224 184 L 74 184 Q 72 150 86 134 Z"
+              fill="#38BDF8" stroke="#3D2616" stroke-width="4.2" stroke-linejoin="round"/>
+        <!-- Folded white top duvet cuff -->
+        <path d="M 80 138 Q 108 124 124 140 L 112 162 Q 92 152 76 158 Z"
+              fill="#FFFDF7" stroke="#3D2616" stroke-width="3.6" stroke-linejoin="round"/>
+        <!-- Golden stars printed on the cozy blanket -->
+        <text x="136" y="158" font-size="16" fill="#FEF08A">★</text>
+        <text x="172" y="172" font-size="14" fill="#FEF08A">★</text>
+        <text x="196" y="156" font-size="15" fill="#FEF08A">✦</text>
+
+        <!-- Milo's cozy paw hugging a tiny sponge-doudou outside the blanket! -->
+        <g transform="translate(92, 146)">
+          <rect x="8" y="2" width="24" height="15" rx="6" fill="#FDE047" stroke="#3D2616" stroke-width="3" transform="rotate(10 20 9)"/>
+          <ellipse cx="10" cy="12" rx="11" ry="9" fill="#D9945E" stroke="#3D2616" stroke-width="3.6"/>
+        </g>
       </g>
     </svg>
   `;
