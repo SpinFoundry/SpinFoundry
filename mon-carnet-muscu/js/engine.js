@@ -11,6 +11,7 @@ import {
   LONGEVITY_TESTS_CATALOG,
   PERF_TESTS_CATALOG,
   PERF_TEST_IDS,
+  CARDIO_EXERCISE_IDS,
   formatDuration
 } from './plans.js';
 
@@ -70,6 +71,12 @@ export function getPeriodCutoff(period) {
 
 export function getSetTonnage(set, planExo) {
   if (set.is_warmup) return 0;
+  if (
+    planExo?.isCardio
+    || planExo?.isMinutes
+    || planExo?.chain === 'cardio'
+    || CARDIO_EXERCISE_IDS.has(set.exercise_id)
+  ) return 0;
   if (planExo?.isTimed || planExo?.isBand) return 0;
   const mult = planExo?.perSide ? 2 : 1;
   if (planExo?.isAssisted) {
@@ -951,10 +958,10 @@ export function computeSessionPerfScore(plans, sessSets) {
     const mult = ex?.perSide ? 2 : 1;
     const r = Number(st.reps) || 0;
     const w = Number(st.weight_kg) || 0;
-    if (ex?.isTimed && ex?.hasWeight) {
-      score += w > 0 ? w * r * mult * 0.25 : r * mult * 2;
-    } else if (ex?.isMinutes) {
+    if (ex?.isCardio || ex?.isMinutes || ex?.chain === 'cardio' || CARDIO_EXERCISE_IDS.has(st.exercise_id)) {
       score += r * 12;
+    } else if (ex?.isTimed && ex?.hasWeight) {
+      score += w > 0 ? w * r * mult * 0.25 : r * mult * 2;
     } else if (ex?.isTimed) {
       score += r * mult * 2;
     } else if (ex?.isBodyweight) {
@@ -963,7 +970,7 @@ export function computeSessionPerfScore(plans, sessSets) {
       const lvl = Math.max(1, Math.round(w || 1));
       score += lvl * 5 * r * mult;
     } else if (ex?.isAssisted) {
-      const eff = Math.max(5, DEFAULT_USER_BW_KG - w);
+      const eff = Math.max(5, userBodyweightKg - w);
       score += eff * r;
     } else {
       score += getSetTonnage(st, ex);
@@ -1605,6 +1612,9 @@ const SHOULDER_PAIN_WATCH_IDS = new Set([
   ...SHOULDER_HIGH_IDS,
   'b_ext_rot_opt',
   'b_reverse_pec',
+  'a_pec_deck',
+  'b_pec_deck',
+  'pec_deck_shared',
   'a_face_pull',
   'a_dead_hang',
   'b_dead_hang',
@@ -2700,6 +2710,7 @@ const EXERCISE_ANATOMY_MAP = {
   a_leg_press: { quads: 1, glutes: 0.7, hamstrings: 0.3 },
   a_leg_press_single: { quads: 1, glutes: 0.8, hamstrings: 0.35 },
   a_leg_curl_opt: { hamstrings: 1, calves: 0.25 },
+  a_pec_deck: { chest: 1, shoulders: 0.35 },
   a_triceps_rope: { triceps: 1 },
   a_face_pull: { shoulders: 1, upper_back: 0.8 },
   a_pallof_press: { core: 1, shoulders: 0.25 },
@@ -2717,6 +2728,7 @@ const EXERCISE_ANATOMY_MAP = {
   b_calf_raise_opt: { calves: 1 },
   b_uni_row: { lats: 1, upper_back: 0.8, biceps: 0.5, forearms: 0.4 },
   b_reverse_pec: { shoulders: 1, upper_back: 0.9 },
+  b_pec_deck: { chest: 1, shoulders: 0.35 },
   b_zottman_curl: { biceps: 1, forearms: 0.9 },
   b_cable_biceps_curl: { biceps: 1, forearms: 0.4 },
   b_plank_pull: { core: 1, shoulders: 0.5 },

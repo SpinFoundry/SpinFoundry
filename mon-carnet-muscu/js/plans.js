@@ -324,14 +324,14 @@ export const MAX_SEC_BY_EXERCISE_ID = {
   m_12c_lsit: 30
 };
 
-export const CURRENT_PLAN_MIGRATION_VERSION = 8;
+export const CURRENT_PLAN_MIGRATION_VERSION = 9;
 
 export const DEFAULT_PLANS = {
   A: {
     id: 'A',
     shortName: 'Séance A',
     title: 'Séance A — Développé Incliné 45°, Presse & Gainage',
-    subtitle: 'Full body équilibré (45–50 min socle / ~55–60 min complet) • Adapté L5-S1 & Épaules',
+    subtitle: 'Full body équilibré (~60–65 min socle / ~70–75 min complet) • Adapté L5-S1 & Épaules',
     warmup: 'Mobilité articulaire 2 min (épaules, poignets, hanches) + Kettlebell halo léger (1–2 × 8–10 / sens) + 1 série légère (~50 %) sur Développé incliné & Tirage horizontal + 1–2 séries progressives (~50 % puis ~75 %) avant la Presse à cuisses.',
     exercises: [
       {
@@ -341,7 +341,7 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'poussee',
-        sets: 3, repMin: 10, repMax: 12, restSec: 90,
+        sets: 3, repMin: 10, repMax: 12, restSec: 120,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: "Bas du dos calé, omoplates serrées ; pousse à 45° (haut des pecs + deltoïde antérieur sans risque épaule).",
         note: 'Siège : ',
@@ -357,7 +357,7 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'tirage',
-        sets: 3, repMin: 10, repMax: 12, restSec: 90,
+        sets: 3, repMin: 10, repMax: 12, restSec: 120,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Buste parfaitement fixe (appui thoracique si dispo), zéro balancier lombaire.',
         note: 'Appui : '
@@ -369,7 +369,7 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'jambes',
-        sets: 3, repMin: 10, repMax: 12, restSec: 90,
+        sets: 3, repMin: 10, repMax: 12, restSec: 120,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'L5-S1 : pieds hauts sur le plateau ; stopper avant que le sacrum ne décolle du dossier.',
         note: 'Dossier : ',
@@ -398,19 +398,31 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Option',
         chain: 'jambes',
-        sets: 3, repMin: 10, repMax: 12, restSec: 75,
+        sets: 3, repMin: 10, repMax: 12, restSec: 90,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Complète la presse à cuisses sur les ischio-jambiers sans quitter la salle machines. Hanches calées.',
         note: 'Optionnel'
       },
       {
-        id: 'a_triceps_rope',
-        name: 'Triceps poulie haute (corde)',
+        id: 'a_pec_deck',
+        name: 'Pec Deck / Butterfly (machine)',
         block: 'BLOC A4',
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
+        chain: 'poussee',
+        sets: 3, repMin: 10, repMax: 15, restSec: 90,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Omoplates fixées au dossier, coudes légèrement fléchis, contrôle sur l’ouverture sans sur-étirer l’épaule droite.',
+        note: 'Siège : '
+      },
+      {
+        id: 'a_triceps_rope',
+        name: 'Triceps poulie haute (corde)',
+        block: 'BLOC A5',
+        stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
+        priority: 'Socle',
         chain: 'bras',
-        sets: 3, repMin: 10, repMax: 12, restSec: 60,
+        sets: 3, repMin: 10, repMax: 12, restSec: 90,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Coudes verrouillés contre les côtes ; écarter légèrement la corde en bas.',
         note: 'Poulie haute'
@@ -418,11 +430,11 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_face_pull',
         name: 'Face pull (corde, hauteur front)',
-        block: 'BLOC A5',
+        block: 'BLOC A6',
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'epaules',
-        sets: 3, repMin: 12, repMax: 15, restSec: 60,
+        sets: 3, repMin: 12, repMax: 15, restSec: 75,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: "Tirer vers le front en écartant la corde, pouces vers l'arrière (rotation externe).",
         note: 'Poulie haute'
@@ -430,11 +442,11 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_pallof_press',
         name: 'Pallof press (corde, hauteur sternum)',
-        block: 'BLOC A6',
+        block: 'BLOC A7',
         stage: 'ÉTAPE 1 — SALLE MACHINES & POULIES',
         priority: 'Socle',
         chain: 'gainage',
-        sets: 3, repMin: 8, repMax: 12, restSec: 60,
+        sets: 3, repMin: 8, repMax: 12, restSec: 75,
         isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: false,
         cue: 'Gauche puis droite enchaînés = 1 série. Bloquer 2 s bras tendus, buste immobile.',
         note: 'Hauteur sternum'
@@ -442,11 +454,11 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_hammer_curl',
         name: 'Curl marteau (haltères)',
-        block: 'BLOC A7',
+        block: 'BLOC A8',
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Socle',
         chain: 'bras',
-        sets: 3, repMin: 10, repMax: 12, restSec: 45,
+        sets: 3, repMin: 10, repMax: 12, restSec: 60,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Pieds décalés, fessiers contractés pour verrouiller le bassin et éviter de cambrer.',
         note: 'Poids / haltère'
@@ -454,11 +466,11 @@ export const DEFAULT_PLANS = {
       {
         id: 'a_side_plank',
         name: 'Planche latérale (tapis)',
-        block: 'BLOC A8',
+        block: 'BLOC A9',
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Socle',
         chain: 'gainage',
-        sets: 3, repMin: 25, repMax: 30, maxSec: 45, restSec: 45,
+        sets: 3, repMin: 25, repMax: 30, maxSec: 45, restSec: 60,
         isAssisted: false, isTimed: true, perSide: true, isBand: false, isBodyweight: false,
         cue: 'Alignement strict épaules-bassin-chevilles, hanches hautes, respiration fluide.',
         note: 'Poids du corps'
@@ -470,10 +482,10 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Option',
         chain: 'gainage',
-        sets: 3, repMin: 30, repMax: 40, restSec: 45,
+        sets: 3, repMin: 30, repMax: 40, restSec: 60,
         isAssisted: false, isTimed: true, perSide: true, hasWeight: true, isBand: false, isBodyweight: false,
         cue: 'Marche lente buste parfaitement droit (zéro inclinaison latérale), épaule basse, poignée ferme et gainage actif.',
-        note: 'Optionnel · 12–20 kg'
+        note: 'Optionnel · 20–28 kg'
       },
       {
         id: 'a_dead_hang',
@@ -482,7 +494,7 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Finition',
         chain: 'epaules',
-        sets: 2, repMin: 20, repMax: 30, maxSec: 60, restSec: 45,
+        sets: 2, repMin: 40, repMax: 60, maxSec: 60, restSec: 60,
         isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Décompression axiale douce, ouverture scapulaire, pieds en appui léger si besoin.',
         note: 'Relâchement'
@@ -520,7 +532,7 @@ export const DEFAULT_PLANS = {
     id: 'B',
     shortName: 'Séance B',
     title: 'Séance B — Dominante Verticale, Isolation & Gainage',
-    subtitle: 'Full body équilibré (~50–55 min socle / ~65 min complet) • Adapté L5-S1 & Épaules',
+    subtitle: 'Full body équilibré (~70–75 min socle / ~85–90 min complet) • Adapté L5-S1 & Épaules',
     warmup: 'Mobilité articulaire 2 min + 1 série légère de rotations externes (coiffe épaule droite) + Kettlebell halo (1–2 × 8 / sens) + 1 série facile (gros contrepoids) sur Tractions & Dips + 1–2 séries progressives avant le Hip Thrust.',
     exercises: [
       {
@@ -571,7 +583,7 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 1 — SALLE MACHINES',
         priority: 'Socle',
         chain: 'jambes',
-        sets: 3, repMin: 10, repMax: 12, restSec: 75,
+        sets: 3, repMin: 10, repMax: 12, restSec: 120,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Placé avant les ischios (frais pour zéro crampe/compensation L5-S1). Dos calé sous les omoplates, tibias verticaux en haut, contraction fessiers sans cambrer.',
         note: 'Siège : '
@@ -607,7 +619,7 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 1 — SALLE MACHINES',
         priority: 'Option',
         chain: 'jambes',
-        sets: 3, repMin: 12, repMax: 15, restSec: 60,
+        sets: 3, repMin: 12, repMax: 15, restSec: 90,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Amplitude complète (bon étirement en bas, pause 1 s en bas et 1 s en haut, zéro rebond) — renforce mollets/soléaire et mobilité de cheville.',
         note: 'Optionnel · Siège : '
@@ -619,7 +631,7 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 1 — SALLE MACHINES',
         priority: 'Socle',
         chain: 'tirage',
-        sets: 3, repMin: 10, repMax: 12, restSec: 60,
+        sets: 3, repMin: 10, repMax: 12, restSec: 90,
         isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: false,
         cue: 'Buste immobile (privilégier une machine avec appui thoracique pour L5-S1).',
         note: 'Appui thoracique'
@@ -627,14 +639,26 @@ export const DEFAULT_PLANS = {
       {
         id: 'b_reverse_pec',
         name: 'Oiseau machine (Pec Deck inversé)',
-        block: 'BLOC B6',
+        block: 'SUPERSET B6',
         stage: 'ÉTAPE 1 — SALLE MACHINES',
         priority: 'Socle',
         chain: 'epaules',
-        sets: 3, repMin: 12, repMax: 15, restSec: 60,
+        sets: 3, repMin: 12, repMax: 15, restSec: 90,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
-        cue: 'Prise neutre (paumes face à face), mouvement lent sans hausser les épaules.',
+        cue: 'Prise neutre (paumes face à face), mouvement lent sans hausser les épaules. Enchaînez directement avec Pec Deck sur la même machine.',
         note: 'Prise neutre'
+      },
+      {
+        id: 'b_pec_deck',
+        name: 'Pec Deck / Butterfly (machine)',
+        block: 'SUPERSET B6',
+        stage: 'ÉTAPE 1 — SALLE MACHINES',
+        priority: 'Socle',
+        chain: 'poussee',
+        sets: 3, repMin: 10, repMax: 15, restSec: 90,
+        isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
+        cue: 'Même machine que l’oiseau : basculez les bras devant, omoplates fixées, contrôle sur l’ouverture sans sur-étirer l’épaule droite.',
+        note: 'Siège : '
       },
       {
         id: 'b_zottman_curl',
@@ -643,7 +667,7 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Socle',
         chain: 'bras',
-        sets: 3, repMin: 10, repMax: 12, restSec: 45,
+        sets: 3, repMin: 10, repMax: 12, restSec: 60,
         isAssisted: false, isTimed: false, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Montée supination, rotation en haut, descente pronation lente (~3 s). Pieds décalés.',
         note: '~15-20% < marteau',
@@ -670,7 +694,7 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Socle',
         chain: 'gainage',
-        sets: 3, repMin: 6, repMax: 8, restSec: 45,
+        sets: 3, repMin: 6, repMax: 8, restSec: 60,
         isAssisted: false, isTimed: false, perSide: true, isBand: false, isBodyweight: false,
         cue: "Planche haute, pieds largeur d'épaules ; tirer l'haltère (6–10 kg) sous le buste sans vriller le bassin.",
         note: 'Haltère 6–10 kg'
@@ -694,7 +718,7 @@ export const DEFAULT_PLANS = {
         stage: 'ÉTAPE 2 — SALLE HALTÈRES, TAPIS & BARRES',
         priority: 'Finition',
         chain: 'epaules',
-        sets: 2, repMin: 20, repMax: 30, maxSec: 60, restSec: 45,
+        sets: 2, repMin: 40, repMax: 60, maxSec: 60, restSec: 60,
         isAssisted: false, isTimed: true, perSide: false, isBand: false, isBodyweight: false,
         cue: 'Décompression de fin de séance (enchaîner avec le sauna ensuite si disponible).',
         note: 'Relâchement'
@@ -732,7 +756,7 @@ export const DEFAULT_PLANS = {
     id: 'M',
     shortName: 'Séance Maison',
     title: 'Séance Maison — Mobilité, Épaules & Décompression',
-    subtitle: 'Complet ~32–38 min / Rush ~20–24 min • Renfo athlétique, mobilité & décompression • Rotation auto',
+    subtitle: 'Complet ~50–60 min / Rush ~30–35 min • Renfo athlétique, mobilité & décompression • Rotation auto',
     warmup: 'Voix & enchaînement automatique actifs sur tous les exercices timés : utilisez « Lancer le bloc » sur chaque étape ou ▶ sur un exercice.',
     exercises: [
       {
@@ -763,7 +787,7 @@ export const DEFAULT_PLANS = {
         id: 'm_01_band_pull_apart',
         name: 'Band Pull-Apart (paumes vers le haut)',
         block: '#1',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Socle',
         chain: 'tirage',
         autoRotateVariants: true,
@@ -798,7 +822,7 @@ export const DEFAULT_PLANS = {
         id: 'm_02_band_dislocates',
         name: 'Band Dislocates partiels',
         block: '#2',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Socle',
         chain: 'epaules',
         sets: 2, repMin: 8, repMax: 12, restSec: 30,
@@ -810,7 +834,7 @@ export const DEFAULT_PLANS = {
         id: 'm_04_bow_thoracic',
         name: "Tir à l'arc thoracique (suivi du regard)",
         block: '#3',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Socle',
         chain: 'tirage',
         sets: 2, repMin: 6, repMax: 10, restSec: 30,
@@ -822,7 +846,7 @@ export const DEFAULT_PLANS = {
         id: 'm_05_kb_halo',
         name: 'Kettlebell Halo',
         block: '#4',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Socle',
         chain: 'epaules',
         autoRotateVariants: true,
@@ -855,7 +879,7 @@ export const DEFAULT_PLANS = {
         id: 'm_test_pushups_max',
         name: 'Test Perf — Pompes classiques max',
         block: '#5 · TEST',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Option',
         keepInRush: true,
         isMaxTest: true,
@@ -902,7 +926,7 @@ export const DEFAULT_PLANS = {
         id: 'm_06_cossack_squat',
         name: 'Cossack Squat lent',
         block: '#6',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Option',
         chain: 'jambes',
         sets: 2, repMin: 6, repMax: 8, defaultWeight: 6, fixedWeight: true, restSec: 45,
@@ -914,7 +938,7 @@ export const DEFAULT_PLANS = {
         id: 'm_07_wall_sit',
         name: 'Chaise contre le mur',
         block: '#7',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Socle',
         chain: 'jambes',
         autoRotateVariants: true,
@@ -949,7 +973,7 @@ export const DEFAULT_PLANS = {
         id: 'm_08_tibialis_raises',
         name: 'Tibialis Raises au mur',
         block: '#8',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Option',
         chain: 'jambes',
         sets: 2, repMin: 15, repMax: 20, restSec: 30,
@@ -961,7 +985,7 @@ export const DEFAULT_PLANS = {
         id: 'm_09_shin_box',
         name: 'Shin Box Switches (90/90)',
         block: '#9',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Socle',
         chain: 'jambes',
         autoRotateVariants: true,
@@ -992,7 +1016,7 @@ export const DEFAULT_PLANS = {
         id: 'm_09b_glute_bridge',
         name: 'Pont fessier unilatéral (Single-Leg)',
         block: '#10',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Socle',
         chain: 'jambes',
         autoRotateVariants: true,
@@ -1025,7 +1049,7 @@ export const DEFAULT_PLANS = {
         id: 'm_09c_dead_bug',
         name: 'Dead Bug pressé (tension / KB 6 kg)',
         block: '#11',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Socle',
         chain: 'gainage',
         autoRotateVariants: true,
@@ -1067,7 +1091,7 @@ export const DEFAULT_PLANS = {
         id: 'm_12_scapular_pushups',
         name: 'Scapular Push-ups',
         block: '#12',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Socle',
         chain: 'poussee',
         sets: 2, repMin: 12, repMax: 12, restSec: 30,
@@ -1079,7 +1103,7 @@ export const DEFAULT_PLANS = {
         id: 'm_12d_tempo_pushups',
         name: 'Pompes tempo lent (poignées neutres)',
         block: '#12b',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Socle',
         chain: 'poussee',
         autoRotateVariants: true,
@@ -1112,7 +1136,7 @@ export const DEFAULT_PLANS = {
         id: 'm_11_knuckle_raises',
         name: 'First Knuckle Raises',
         block: '#13',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Option',
         chain: 'bras',
         sets: 2, repMin: 10, repMax: 10, restSec: 30,
@@ -1124,7 +1148,7 @@ export const DEFAULT_PLANS = {
         id: 'm_12b_pseudo_planche_lean',
         name: 'Pseudo-Planche Lean',
         block: '#14',
-        stage: '1. SOCLE ACTIF (~20–26 min complet / ~13–16 min rush)',
+        stage: '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)',
         priority: 'Option',
         chain: 'poussee',
         autoRotateVariants: true,
@@ -1169,7 +1193,7 @@ export const DEFAULT_PLANS = {
         id: 'm_13_chevalier_3t',
         name: 'Chevalier servant en 3 temps',
         block: '#15',
-        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~12–14 min complet / ~8–10 min rush)',
         priority: 'Socle',
         chain: 'jambes',
         sets: 1, repMin: 70, repMax: 70, defaultReps: 70, restSec: 0, noProgress: true,
@@ -1186,7 +1210,7 @@ export const DEFAULT_PLANS = {
         id: 'm_14_cat_cow',
         name: 'Chat-vache',
         block: '#16',
-        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~12–14 min complet / ~8–10 min rush)',
         priority: 'Socle',
         chain: 'gainage',
         sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0, noProgress: true,
@@ -1198,7 +1222,7 @@ export const DEFAULT_PLANS = {
         id: 'm_15_child_pose',
         name: "Posture de l'enfant",
         block: '#17',
-        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~12–14 min complet / ~8–10 min rush)',
         priority: 'Socle',
         chain: 'gainage',
         sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0, noProgress: true,
@@ -1210,7 +1234,7 @@ export const DEFAULT_PLANS = {
         id: 'm_16_frog_rocking',
         name: 'Frog Rocking (en sortie de #17)',
         block: '#18',
-        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~12–14 min complet / ~8–10 min rush)',
         priority: 'Socle',
         chain: 'jambes',
         sets: 1, repMin: 60, repMax: 60, defaultReps: 60, restSec: 0, noProgress: true,
@@ -1222,7 +1246,7 @@ export const DEFAULT_PLANS = {
         id: 'm_17_elephant_walk',
         name: 'Elephant Walk',
         block: '#19',
-        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~12–14 min complet / ~8–10 min rush)',
         priority: 'Option',
         chain: 'jambes',
         sets: 2, repMin: 10, repMax: 12, restSec: 20, noProgress: true,
@@ -1234,7 +1258,7 @@ export const DEFAULT_PLANS = {
         id: 'm_18_thoracic_ext',
         name: 'Extension thoracique',
         block: '#20',
-        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~12–14 min complet / ~8–10 min rush)',
         priority: 'Socle',
         chain: 'epaules',
         sets: 2, repMin: 6, repMax: 8, restSec: 20, noProgress: true,
@@ -1246,7 +1270,7 @@ export const DEFAULT_PLANS = {
         id: 'm_19_decomp_90_90',
         name: 'Décompression 90/90',
         block: '#21',
-        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~10–12 min complet / ~7–8 min rush)',
+        stage: '2. ÉTIREMENTS & DÉCOMPRESSION (~12–14 min complet / ~8–10 min rush)',
         priority: 'Finition',
         chain: 'gainage',
         sets: 1, repMin: 120, repMax: 120, defaultReps: 120, restSec: 0, noProgress: true,
@@ -1261,6 +1285,10 @@ export const DEFAULT_PLANS = {
 export const EXERCISE_ALIASES = {
   a_leg_curl_opt: 'leg_curl_shared',
   b_leg_curl: 'leg_curl_shared',
+  a_pec_deck: 'pec_deck_shared',
+  b_pec_deck: 'pec_deck_shared',
+  lib_pec_fly: 'pec_deck_shared',
+  lib_calf_raise: 'b_calf_raise_opt',
   a_dead_hang: 'dead_hang_shared',
   b_dead_hang: 'dead_hang_shared',
   a_cardio_z2_opt: 'cardio_z2_shared',
@@ -1503,7 +1531,82 @@ export function hydratePlanDefaults(plans) {
     plans.M.subtitle = DEFAULT_PLANS.M.subtitle;
   };
 
-  // Incremental non-destructive migrations for already-migrated plans (v1..v7 -> v8)
+  const upgradeGymPecDeckAndHygieneV9 = () => {
+    const defA = DEFAULT_PLANS.A;
+    const defB = DEFAULT_PLANS.B;
+    const defM = DEFAULT_PLANS.M;
+
+    // 1. Séance A: insert a_pec_deck before a_triceps_rope, renumber blocks, align restSec, notes & dead_hang
+    const listA = plans.A?.exercises;
+    if (Array.isArray(listA)) {
+      if (!listA.some((e) => e.id === 'a_pec_deck')) {
+        const defPecA = defA.exercises.find((e) => e.id === 'a_pec_deck');
+        if (defPecA) {
+          const triIdx = listA.findIndex((e) => e.id === 'a_triceps_rope');
+          const copy = JSON.parse(JSON.stringify(defPecA));
+          if (triIdx !== -1) listA.splice(triIdx, 0, copy);
+          else listA.push(copy);
+        }
+      }
+      const defAById = new Map(defA.exercises.map((d) => [d.id, d]));
+      listA.forEach((ex) => {
+        const d = defAById.get(ex.id);
+        if (!d) return;
+        if (/^BLOC A[4-9]$/.test(d.block || '') && /^BLOC A[4-8]$/.test(ex.block || '')) {
+          ex.block = d.block;
+        }
+        if (d.restSec && (Number(ex.restSec) || 0) < d.restSec) ex.restSec = d.restSec;
+        if (ex.id === 'a_suitcase_carry_opt' && ex.note === 'Optionnel · 12–20 kg') {
+          ex.note = d.note;
+        }
+        if (ex.id === 'a_dead_hang' && ex.repMin === 20 && ex.repMax === 30) {
+          ex.repMin = d.repMin;
+          ex.repMax = d.repMax;
+        }
+      });
+      plans.A.subtitle = defA.subtitle;
+    }
+
+    // 2. Séance B: Superset Oiseau / Pec Deck (SUPERSET B6), align restSec & dead_hang
+    const listB = plans.B?.exercises;
+    if (Array.isArray(listB)) {
+      const revIdx = listB.findIndex((e) => e.id === 'b_reverse_pec');
+      if (revIdx !== -1) {
+        listB[revIdx].block = 'SUPERSET B6';
+        if (!listB.some((e) => e.id === 'b_pec_deck')) {
+          const defPecB = defB.exercises.find((e) => e.id === 'b_pec_deck');
+          if (defPecB) {
+            listB.splice(revIdx + 1, 0, JSON.parse(JSON.stringify(defPecB)));
+          }
+        }
+      }
+      const defBById = new Map(defB.exercises.map((d) => [d.id, d]));
+      listB.forEach((ex) => {
+        const d = defBById.get(ex.id);
+        if (!d) return;
+        if (d.restSec && (Number(ex.restSec) || 0) < d.restSec) ex.restSec = d.restSec;
+        if (ex.id === 'b_dead_hang' && ex.repMin === 20 && ex.repMax === 30) {
+          ex.repMin = d.repMin;
+          ex.repMax = d.repMax;
+        }
+      });
+      plans.B.subtitle = defB.subtitle;
+    }
+
+    // 3. Séance Maison: align realistic duration subtitle & stage headers
+    if (plans.M && Array.isArray(plans.M.exercises)) {
+      plans.M.subtitle = defM.subtitle;
+      plans.M.exercises.forEach((ex) => {
+        if ((ex.stage || '').startsWith('1. SOCLE ACTIF')) {
+          ex.stage = '1. SOCLE ACTIF (~35–42 min complet / ~20–25 min rush)';
+        } else if ((ex.stage || '').startsWith('2. ÉTIREMENTS')) {
+          ex.stage = '2. ÉTIREMENTS & DÉCOMPRESSION (~12–14 min complet / ~8–10 min rush)';
+        }
+      });
+    }
+  };
+
+  // Incremental non-destructive migrations for already-migrated plans (v1..v8 -> v9)
   if (currentVer >= 1) {
     if (currentVer < 2) {
       const curThoracic = (plans.M?.exercises || []).find((e) => e.id === 'm_18_thoracic_ext');
@@ -1528,6 +1631,9 @@ export function hydratePlanDefaults(plans) {
     }
     if (currentVer < 8) {
       upgradeMaisonAthleticV8();
+    }
+    if (currentVer < 9) {
+      upgradeGymPecDeckAndHygieneV9();
     }
     plans.migrationVersion = CURRENT_PLAN_MIGRATION_VERSION;
     return;
@@ -1740,6 +1846,8 @@ export function hydratePlanDefaults(plans) {
     upgradeMaisonAthleticV8();
   }
 
+  upgradeGymPecDeckAndHygieneV9();
+
   // Re-run flag backfill for any newly inserted exercises & stamp migrationVersion
   ['A', 'B', 'M'].forEach((pKey) => {
     (plans[pKey]?.exercises || []).forEach((ex) => {
@@ -1784,12 +1892,17 @@ export function normalizeSessionRecord(s) {
 }
 
 export function normalizeSetRecord(st) {
+  const exerciseId = st.exercise_id === 'lib_calf_raise' ? 'b_calf_raise_opt' : st.exercise_id;
+  let weightKg = Number(st.weight_kg) || 0;
+  if (FIXED_WEIGHT_EXERCISE_IDS.has(exerciseId) && weightKg <= 0) {
+    weightKg = 6;
+  }
   return {
     id: st.id,
     session_id: st.session_id,
-    exercise_id: st.exercise_id,
+    exercise_id: exerciseId,
     set_number: Number(st.set_number) || 1,
-    weight_kg: Number(st.weight_kg) || 0,
+    weight_kg: weightKg,
     reps: parseInt(st.reps, 10) || 0,
     is_failure: st.is_failure ? 1 : 0,
     is_warmup: st.is_warmup ? 1 : 0,

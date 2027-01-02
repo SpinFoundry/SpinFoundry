@@ -17,6 +17,7 @@ import {
   pickInitialVariant,
   findPlanExercise,
   getCanonicalExerciseKey,
+  normalizeSetRecord,
   parseSessionMeta
 } from '../js/plans.js';
 
@@ -109,10 +110,47 @@ test('plans.js — Hip Thrust ordered before Leg Ext/Curl, Ext Rot in Socle, Dip
   assert.equal(resolvedNeutral.isAssisted, false);
 });
 
-test('plans.js — hydratePlanDefaults migrates Maison to v8 (24 cards incl. athletic upgrades & #12b Push-ups) & respects user deletions', () => {
+test('plans.js — hydratePlanDefaults migrates to v9 (Pec Deck A, Superset B6 Oiseau/Pec Deck, restSec, dead_hang 40-60s) & respects user deletions', () => {
   const plans = cloneDefaultPlans();
   hydratePlanDefaults(plans);
-  assert.equal(plans.migrationVersion, 8);
+  assert.equal(plans.migrationVersion, 9);
+
+  // Séance A: Pec Deck (3x10-15) right before Triceps + realistic restSec + updated notes/dead_hang
+  const pecAIdx = plans.A.exercises.findIndex((e) => e.id === 'a_pec_deck');
+  const triAIdx = plans.A.exercises.findIndex((e) => e.id === 'a_triceps_rope');
+  assert.ok(pecAIdx >= 0 && pecAIdx === triAIdx - 1, 'a_pec_deck must sit directly before a_triceps_rope');
+  assert.equal(plans.A.exercises[pecAIdx].repMin, 10);
+  assert.equal(plans.A.exercises[pecAIdx].repMax, 15);
+  assert.equal(plans.A.exercises.find((e) => e.id === 'a_incline_press').restSec, 120);
+  assert.equal(plans.A.exercises.find((e) => e.id === 'a_suitcase_carry_opt').note, 'Optionnel · 20–28 kg');
+  const dhA = plans.A.exercises.find((e) => e.id === 'a_dead_hang');
+  assert.equal(dhA.repMin, 40);
+  assert.equal(dhA.repMax, 60);
+
+  // Séance B: Superset B6 Oiseau / Pec Deck + shared alias across A/B/lib
+  const revIdx = plans.B.exercises.findIndex((e) => e.id === 'b_reverse_pec');
+  const pecBIdx = plans.B.exercises.findIndex((e) => e.id === 'b_pec_deck');
+  assert.ok(revIdx >= 0 && pecBIdx === revIdx + 1, 'b_pec_deck must follow b_reverse_pec');
+  assert.equal(plans.B.exercises[revIdx].block, 'SUPERSET B6');
+  assert.equal(plans.B.exercises[pecBIdx].block, 'SUPERSET B6');
+  assert.equal(getCanonicalExerciseKey('a_pec_deck'), getCanonicalExerciseKey('b_pec_deck'));
+  assert.equal(getCanonicalExerciseKey('a_pec_deck'), getCanonicalExerciseKey('lib_pec_fly'));
+  assert.equal(getCanonicalExerciseKey('lib_calf_raise'), 'b_calf_raise_opt');
+  const dhB = plans.B.exercises.find((e) => e.id === 'b_dead_hang');
+  assert.equal(dhB.repMin, 40);
+  assert.equal(dhB.repMax, 60);
+
+  // normalizeSetRecord migrates lib_calf_raise -> b_calf_raise_opt and heals 0kg on fixedWeight 6kg KB moves
+  const normCalf = normalizeSetRecord({ id: 'nc1', session_id: 's1', exercise_id: 'lib_calf_raise', set_number: 1, weight_kg: 40, reps: 15, created_at: '2026-12-28T10:00:00Z' });
+  assert.equal(normCalf.exercise_id, 'b_calf_raise_opt');
+  const normBuh = normalizeSetRecord({ id: 'nb1', session_id: 's1', exercise_id: 'm_05b_kb_bottoms_up_hold', set_number: 1, weight_kg: 0, reps: 25, created_at: '2026-12-30T10:00:00Z' });
+  assert.equal(normBuh.weight_kg, 6);
+  const normCossack = normalizeSetRecord({ id: 'nco1', session_id: 's1', exercise_id: 'm_06_cossack_squat', set_number: 1, weight_kg: 0, reps: 8, created_at: '2026-12-30T10:00:00Z' });
+  assert.equal(normCossack.weight_kg, 6);
+
+  // Cardio watts in weight_kg MUST never count toward tonnage (even with null planExo)
+  assert.equal(getSetTonnage({ exercise_id: 'a_cardio_stairs_opt', weight_kg: 112, reps: 15, is_warmup: 0 }, null), 0);
+  assert.equal(getSetTonnage({ exercise_id: 'b_cardio_stairs_opt', weight_kg: 104, reps: 12, is_warmup: 0 }, findPlanExercise(plans, 'b_cardio_stairs_opt')), 0);
 
   const calf = plans.B.exercises.find((e) => e.id === 'b_calf_raise_opt');
   assert.ok(calf, 'Machine mollets must exist in Séance B');
@@ -234,26 +272,33 @@ test('plans.js — hydratePlanDefaults migrates Maison to v8 (24 cards incl. ath
     { id: 'm_custom_test', name: 'Exo perso Maison', chain: 'gainage', sets: 2, repMin: 10, repMax: 12, restSec: 30 }
   ];
   hydratePlanDefaults(plansV5);
-  assert.equal(plansV5.migrationVersion, 8);
+  assert.equal(plansV5.migrationVersion, 9);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_03_pull_apart_x'), false);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_10_fire_hydrant'), false);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_11b_crow_pose'), false);
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_12c_lsit'), false);
   assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_custom_test'), 'Custom user exercise must be preserved');
   assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_05_kb_halo' && e.variants.some((v) => v.id === 'm_05b_kb_bottoms_up_hold')));
-  assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_test_pushups_max'), 'v5->v8 migration must insert #5 TEST PERF');
-  assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_12d_tempo_pushups'), 'v5->v8 migration must insert #12b Push-ups');
+  assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_test_pushups_max'), 'v5->v9 migration must insert #5 TEST PERF');
+  assert.ok(plansV5.M.exercises.some((e) => e.id === 'm_12d_tempo_pushups'), 'v5->v9 migration must insert #12b Push-ups');
   assert.equal(plansV5.M.exercises.some((e) => e.id === 'm_06_cossack_squat'), false, 'Deleted slot must stay omitted');
 
-  // Incremental migration from v7 upgrades #7/#10/#11 and inserts #12b right after Scapular Push-ups
-  const plansV7 = cloneDefaultPlans();
-  plansV7.migrationVersion = 7;
-  plansV7.M.exercises = plansV7.M.exercises.filter((e) => e.id !== 'm_12d_tempo_pushups');
-  plansV7.M.exercises.find((e) => e.id === 'm_09c_dead_bug').variants = undefined;
-  hydratePlanDefaults(plansV7);
-  assert.equal(plansV7.migrationVersion, 8);
-  assert.equal(plansV7.M.exercises.findIndex((e) => e.id === 'm_12d_tempo_pushups'), plansV7.M.exercises.findIndex((e) => e.id === 'm_12_scapular_pushups') + 1);
-  assert.equal(plansV7.M.exercises.find((e) => e.id === 'm_09c_dead_bug').variants.length, 3);
+  // Incremental migration from v8 inserts Pec Deck in A & Superset B6 in B and aligns restSec/notes
+  const plansV8 = cloneDefaultPlans();
+  plansV8.migrationVersion = 8;
+  plansV8.A.exercises = plansV8.A.exercises.filter((e) => e.id !== 'a_pec_deck');
+  plansV8.B.exercises = plansV8.B.exercises.filter((e) => e.id !== 'b_pec_deck');
+  plansV8.B.exercises.find((e) => e.id === 'b_reverse_pec').block = 'BLOC B6';
+  plansV8.A.exercises.find((e) => e.id === 'a_dead_hang').repMin = 20;
+  plansV8.A.exercises.find((e) => e.id === 'a_dead_hang').repMax = 30;
+  plansV8.A.exercises.find((e) => e.id === 'a_suitcase_carry_opt').note = 'Optionnel · 12–20 kg';
+  hydratePlanDefaults(plansV8);
+  assert.equal(plansV8.migrationVersion, 9);
+  assert.equal(plansV8.A.exercises.findIndex((e) => e.id === 'a_pec_deck'), plansV8.A.exercises.findIndex((e) => e.id === 'a_triceps_rope') - 1);
+  assert.equal(plansV8.B.exercises.find((e) => e.id === 'b_reverse_pec').block, 'SUPERSET B6');
+  assert.equal(plansV8.B.exercises.find((e) => e.id === 'b_pec_deck').block, 'SUPERSET B6');
+  assert.equal(plansV8.A.exercises.find((e) => e.id === 'a_dead_hang').repMin, 40);
+  assert.equal(plansV8.A.exercises.find((e) => e.id === 'a_suitcase_carry_opt').note, 'Optionnel · 20–28 kg');
 
   const thor = plans.M.exercises.find((e) => e.id === 'm_18_thoracic_ext');
   assert.equal(thor.priority, 'Socle');
@@ -261,13 +306,16 @@ test('plans.js — hydratePlanDefaults migrates Maison to v8 (24 cards incl. ath
   assert.ok(CARDIO_LIBRE_CATALOG.some((c) => c.id === 'cardio_libre_vo2_z5'));
   assert.equal(LONGEVITY_TESTS_CATALOG.length, 6);
 
-  // User deletes Hip Thrust, Machine mollets, Pont fessier, Dead Bug, Skill slot, #5 TEST PERF & #12b Push-ups at v8
-  plans.B.exercises = plans.B.exercises.filter((e) => e.id !== 'b_hip_thrust_opt' && e.id !== 'b_calf_raise_opt');
+  // User deletes Hip Thrust, Machine mollets, Pec Deck A/B, Pont fessier, Dead Bug, Skill slot, #5 TEST PERF & #12b Push-ups at v9
+  plans.A.exercises = plans.A.exercises.filter((e) => e.id !== 'a_pec_deck');
+  plans.B.exercises = plans.B.exercises.filter((e) => e.id !== 'b_hip_thrust_opt' && e.id !== 'b_calf_raise_opt' && e.id !== 'b_pec_deck');
   plans.M.exercises = plans.M.exercises.filter((e) => e.id !== 'm_09b_glute_bridge' && e.id !== 'm_09c_dead_bug' && e.id !== 'm_12b_pseudo_planche_lean' && e.id !== 'm_test_pushups_max' && e.id !== 'm_12d_tempo_pushups');
 
   hydratePlanDefaults(plans);
+  assert.equal(plans.A.exercises.some((e) => e.id === 'a_pec_deck'), false);
   assert.equal(plans.B.exercises.some((e) => e.id === 'b_hip_thrust_opt'), false);
   assert.equal(plans.B.exercises.some((e) => e.id === 'b_calf_raise_opt'), false);
+  assert.equal(plans.B.exercises.some((e) => e.id === 'b_pec_deck'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_09b_glute_bridge'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_09c_dead_bug'), false);
   assert.equal(plans.M.exercises.some((e) => e.id === 'm_12b_pseudo_planche_lean'), false);

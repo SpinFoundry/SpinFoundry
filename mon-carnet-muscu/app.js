@@ -326,6 +326,7 @@ import {
       if (wEx.isMinutes === undefined && pEx?.isMinutes) wEx.isMinutes = true;
       if (wEx.isCardio === undefined && (pEx?.isCardio || pEx?.chain === 'cardio')) wEx.isCardio = true;
       if (wEx.fixedWeight === undefined && pEx?.fixedWeight) wEx.fixedWeight = true;
+      if (wEx.defaultWeight === undefined && pEx?.defaultWeight !== undefined) wEx.defaultWeight = pEx.defaultWeight;
       if (wEx.noProgress === undefined && pEx?.noProgress) wEx.noProgress = true;
       if (wEx.maxSec === undefined && pEx?.maxSec) wEx.maxSec = pEx.maxSec;
       if (wEx.isMaxTest === undefined && pEx?.isMaxTest) wEx.isMaxTest = true;
@@ -1052,18 +1053,22 @@ import {
       const activeNote = resolved.note || '';
       const prev = getPreviousExerciseData(sessions, allSets, plans, activeId);
       const sets = [];
-      const fallbackWeight = (resolved.isBodyweight || (resolved.isTimed && !resolved.hasWeight))
-        ? (resolved.isCardio ? '' : '0')
-        : (resolved.isBand
-            ? String(resolved.defaultWeight || 1)
-            : (resolved.defaultWeight !== undefined && resolved.defaultWeight !== null ? String(resolved.defaultWeight) : ''));
+      const fallbackWeight = (resolved.fixedWeight && Number(resolved.defaultWeight) > 0)
+        ? String(resolved.defaultWeight)
+        : ((resolved.isBodyweight || (resolved.isTimed && !resolved.hasWeight))
+            ? (resolved.isCardio ? '' : '0')
+            : (resolved.isBand
+                ? String(resolved.defaultWeight || 1)
+                : (resolved.defaultWeight !== undefined && resolved.defaultWeight !== null ? String(resolved.defaultWeight) : '')));
       const fallbackReps = String(resolved.defaultReps || resolved.repMin || 10);
       for (let i = 0; i < (resolved.sets || 3); i++) {
         const prevSet = prev.lastSets[i] || prev.lastSets[prev.lastSets.length - 1] || null;
         const prevBpm = prev.lastBpms?.[i] || prev.lastBpms?.[prev.lastBpms.length - 1] || 0;
-        const initWeight = prevSet
-          ? ((resolved.isCardio && !(Number(prevSet.weight_kg) > 0)) ? '' : String(prevSet.weight_kg))
-          : fallbackWeight;
+        const initWeight = (resolved.fixedWeight && Number(resolved.defaultWeight) > 0)
+          ? String(Number(prevSet?.weight_kg) > 0 ? prevSet.weight_kg : resolved.defaultWeight)
+          : (prevSet
+              ? ((resolved.isCardio && !(Number(prevSet.weight_kg) > 0)) ? '' : String(prevSet.weight_kg))
+              : fallbackWeight);
         sets.push({
           weight_kg: initWeight,
           reps: prevSet ? String(prevSet.reps) : fallbackReps,
@@ -2575,12 +2580,16 @@ import {
         if (isCardioExercise(ex) && bpmVal > 0) {
           cardioBpmMap[`${ex.exerciseId}:${setNum}`] = bpmVal;
         }
+        const rawWeight = parseFloat(s.weight_kg) || 0;
+        const finalWeight = (ex.fixedWeight && Number(ex.defaultWeight) > 0 && rawWeight <= 0)
+          ? Number(ex.defaultWeight)
+          : rawWeight;
         setsToSave.push({
           id: generateUid('set'),
           session_id: activeWorkout.id,
           exercise_id: ex.exerciseId,
           set_number: setNum,
-          weight_kg: parseFloat(s.weight_kg) || 0,
+          weight_kg: finalWeight,
           reps: parseInt(s.reps, 10) || 0,
           is_failure: (s.is_failure || ex.isMaxTest) ? 1 : 0,
           is_warmup: s.warmup ? 1 : 0,
@@ -4748,11 +4757,13 @@ import {
           ex.sets = [...warmups, ...freshWork];
         }
 
-        const fallbackWeight = (ex.isBodyweight || (ex.isTimed && !ex.hasWeight))
-          ? (ex.isCardio ? '' : '0')
-          : (ex.isBand
-              ? String(ex.defaultWeight || 1)
-              : (ex.defaultWeight !== undefined && ex.defaultWeight !== null ? String(ex.defaultWeight) : ''));
+        const fallbackWeight = (ex.fixedWeight && Number(ex.defaultWeight) > 0)
+          ? String(ex.defaultWeight)
+          : ((ex.isBodyweight || (ex.isTimed && !ex.hasWeight))
+              ? (ex.isCardio ? '' : '0')
+              : (ex.isBand
+                  ? String(ex.defaultWeight || 1)
+                  : (ex.defaultWeight !== undefined && ex.defaultWeight !== null ? String(ex.defaultWeight) : '')));
         const fallbackReps = String(ex.defaultReps || ex.repMin || 10);
 
         let workIdx = 0;
@@ -4763,9 +4774,11 @@ import {
           workIdx++;
           s.prevText = formatPrevSetText(ex, prevSet, prevBpm);
           if (!s.done) {
-            s.weight_kg = prevSet
-              ? ((ex.isCardio && !(Number(prevSet.weight_kg) > 0)) ? '' : String(prevSet.weight_kg))
-              : fallbackWeight;
+            s.weight_kg = (ex.fixedWeight && Number(ex.defaultWeight) > 0)
+              ? String(Number(prevSet?.weight_kg) > 0 ? prevSet.weight_kg : ex.defaultWeight)
+              : (prevSet
+                  ? ((ex.isCardio && !(Number(prevSet.weight_kg) > 0)) ? '' : String(prevSet.weight_kg))
+                  : fallbackWeight);
             s.reps = prevSet ? String(prevSet.reps) : fallbackReps;
             s.bpm = prevBpm > 0 ? String(prevBpm) : '';
             s.customWeight = false;
